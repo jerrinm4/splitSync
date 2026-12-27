@@ -1,0 +1,285 @@
+import { readFile } from 'node:fs/promises'
+import AxeBuilder from '@axe-core/playwright'
+import { expect, test, type Page } from '@playwright/test'
+import { sampleTrip, tripId } from './fixtures'
+import { setup } from './mock-app'
+
+const upi = { trip_id: tripId, enabled: true, upi_id: 'maya.trip@okbank', payee_name: 'Maya', amount_paise: 200000, note: 'Goa advance', allow_amount_edit: false, show_qr: true, show_link: true }
+const member = (name: string, status = 'ACTIVE') => ({ ...sampleTrip.trip_members[0]!, id: crypto.randomUUID(), name, status })
+const others = [
+  { ...structuredClone(sampleTrip), id: '90000000-0000-4000-8000-000000000001', name: 'New Year party', kind: 'PARTY' as const, trip_members: [member('Zoya'), member('maya'), member('Farhan')] },
+  { ...structuredClone(sampleTrip), id: '90000000-0000-4000-8000-000000000002', name: 'Flat 4B', kind: 'HOME' as const, trip_members: [member('zoya '), member('Kabir'), member('Left Already', 'INACTIVE')] },
+]
+
+async function audit(page: Page, only = 'html') {
+  const result = await new AxeBuilder({ page }).include(only).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']).analyze()
+  expect(result.violations.map(violation => ({ id: violation.id, nodes: violation.nodes.map(node => node.failureSummary) }))).toEqual([])
+  expect(await page.evaluate(() => [document.documentElement, ...document.querySelectorAll('main, [role="dialog"]')].every(element => element.scrollWidth <= element.clientWidth + 1)), 'No horizontal overflow').toBe(true)
+}
+
+test('people from other events can be added together', async ({ page }) => {
+  const { writes } = await setup(page, true, { others })
+  await page.setViewportSize({ width: 320, height: 740 })
+  await page.goto(`/trips/${tripId}/members`)
+  await page.getByRole('button', { name: 'Add member' }).click()
+  const suggestions = page.getByRole('group', { name: 'People from your other events' })
+  await expect(suggestions.getByRole('button')).toHaveText(['Zoya', 'Farhan', 'Kabir'])
+  await page.getByLabel('Name', { exact: true }).fill('ka')
+  await expect(suggestions.getByRole('button')).toHaveText(['Kabir'])
+  await suggestions.getByRole('button', { name: 'Kabir' }).click()
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('')
+  await suggestions.getByRole('button', { name: 'Zoya' }).click()
+  await page.getByLabel('Name', { exact: true }).fill('zoya')
+  await expect(page.getByRole('button', { name: 'Add 2 people' })).toBeVisible()
+  await page.getByLabel('Name', { exact: true }).fill('Nila')
+  await audit(page)
+  await page.getByRole('button', { name: 'Add 3 people' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  for (const name of ['Kabir', 'Zoya', 'Nila']) await expect(page.getByRole('link', { name: new RegExp(name) })).toBeVisible()
+  expect(writes.map(write => write.name)).toEqual(['Kabir', 'Zoya', 'Nila'])
+})
+
+test('an event can be a wedding, a gift or a party', async ({ page }) => {
+  const { writes } = await setup(page, true, { others })
+  await page.setViewportSize({ width: 320, height: 740 })
+  await page.goto('/trips?all=true')
+  await expect(page.getByRole('main').getByText('Party ·')).toBeVisible()
+  await page.getByRole('link', { name: '+ New event' }).click()
+  await page.getByText('Gift', { exact: true }).click()
+  await expect(page.getByRole('radio', { name: 'Gift' })).toBeChecked()
+  await expect(page.getByLabel('Name', { exact: true })).toHaveAttribute('placeholder', 'Wedding gift for Asha')
+  await audit(page)
+  await page.getByLabel('Name', { exact: true }).fill('Gift for Asha')
+  await page.getByRole('button', { name: 'Create event' }).click()
+  await expect(page).toHaveURL(new RegExp(`/trips/${tripId}$`))
+  expect(writes[0]).toMatchObject({ name: 'Gift for Asha', kind: 'GIFT', currency: 'INR' })
+
+  await page.getByRole('button', { name: 'Event actions' }).click()
+  await page.getByRole('menuitem', { name: 'Edit event' }).click()
+  await expect(page.getByRole('radio', { name: 'Trip' })).toBeChecked()
+  await page.getByText('Wedding', { exact: true }).click()
+  await audit(page)
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect.poll(() => writes.at(-1)).toMatchObject({ kind: 'WEDDING' })
+})
+
+test('the UPI button sits beside Share, and its short link opens a page made for paying', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => { Object.assign(window, { copied: text }) } } })
+  })
+  const { trip } = await setup(page, true, { upi })
+  trip.share_enabled = true
+  await page.setViewportSize({ width: 320, height: 740 })
+  await page.goto(`/trips/${tripId}`)
+  await expect(page.getByRole('button', { name: 'Share', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'UPI', exact: true }).click()
+  await expect(page.getByRole('dialog').getByRole('img', { name: 'UPI QR code to pay ₹2,000 to Maya' })).toBeVisible()
+  await audit(page)
+  await page.getByRole('button', { name: 'Copy link' }).click()
+  const url = await page.evaluate(() => (window as unknown as { copied: string }).copied)
+  expect(new URL(url).pathname).toBe('/p/samplesharetoken')
+
+  await page.goto(url)
+  const card = page.getByRole('region', { name: 'Pay by UPI' })
+  await expect(card.getByRole('heading', { name: 'Pay ₹2,000' })).toBeVisible()
+  await expect(card.getByRole('link', { name: /UPI app/ })).toHaveAttribute('href', 'upi://pay?pa=maya.trip@okbank&pn=Maya&am=2000.00&cu=INR&tn=Goa%20advance')
+  await expect(page.getByText('Sunset dinner')).toHaveCount(0)
+  await audit(page)
+  await page.getByRole('link', { name: 'See all expenses' }).click()
+  await expect(page.getByText('Sunset dinner').first()).toBeVisible()
+  await page.goto('/p/0000000000000000')
+  await expect(page.getByRole('heading', { name: 'Link unavailable' })).toBeVisible()
+})
+
+for (const theme of ['light', 'dark']) {
+  test(`the UPI QR image can be downloaded, even with the shared link off: ${theme}`, async ({ page }) => {
+    await setup(page, true, { upi, theme }).then(app => { app.trip.share_enabled = false })
+    await page.setViewportSize({ width: 320, height: 740 })
+    await page.goto(`/trips/${tripId}`)
+    await page.getByRole('button', { name: 'UPI', exact: true }).click()
+    const picture = page.getByRole('dialog').getByRole('img', { name: 'UPI QR code to pay ₹2,000 to Maya' })
+    await expect(picture).toBeVisible()
+    await audit(page)
+    const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download' }).click()])
+    expect(download.suggestedFilename()).toMatch(/^Goa-Long-weekend-UPI-QR-\d{4}-\d{2}-\d{2}\.png$/)
+    const file = await readFile(await download.path())
+    expect(file.subarray(1, 4).toString()).toBe('PNG')
+    expect(file.readUInt32BE(16)).toBe(1080)
+    expect(await picture.evaluate((image: HTMLImageElement) => [image.naturalWidth, image.naturalHeight])).toEqual([1080, file.readUInt32BE(20)])
+  })
+}
+
+test('the QR image and link can be sent from a phone, with every button on one line', async ({ page }) => {
+  await page.addInitScript(() => {
+    const shared: unknown[] = []
+    Object.assign(window, { shared })
+    Object.defineProperty(navigator, 'canShare', { value: () => true })
+    Object.defineProperty(navigator, 'share', { value: async ({ files, text }: ShareData) => { shared.push([files?.[0]?.name, files?.[0]?.type, (files?.[0]?.size ?? 0) > 1000, text]) } })
+  })
+  await setup(page, true, { upi })
+  await page.setViewportSize({ width: 320, height: 740 })
+  await page.goto(`/trips/${tripId}`)
+  await page.getByRole('button', { name: 'UPI', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Download' })).toBeEnabled()
+  const boxes = await Promise.all(['Copy link', 'Share', 'Download'].map(name => page.getByRole('dialog').getByRole('button', { name, exact: true }).boundingBox()))
+  expect(new Set(boxes.map(box => box!.y)).size).toBe(1)
+  await page.getByRole('dialog').getByRole('button', { name: 'Share', exact: true }).click()
+  const [name, ...rest] = await page.evaluate(() => (window as unknown as { shared: unknown[][] }).shared[0] ?? [])
+  expect(name).toMatch(/-UPI-QR-.+\.png$/)
+  expect(rest).toEqual(['image/png', true, expect.stringMatching(/^Pay ₹2,000 for Goa advance: http.+\/p\/samplesharetoken$/)])
+  await audit(page)
+})
+
+test('the popup has no QR image when the QR code is off', async ({ page }) => {
+  await setup(page, true, { upi: { ...upi, show_qr: false } })
+  await page.goto(`/trips/${tripId}`)
+  await page.getByRole('button', { name: 'UPI', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Copy link' })).toBeVisible()
+  await expect(page.getByRole('dialog')).toContainText('₹2,000')
+  await expect(page.getByRole('button', { name: 'Download' })).toHaveCount(0)
+  await expect(page.getByRole('img', { name: /QR code/ })).toHaveCount(0)
+})
+
+test('the UPI popup explains what is missing', async ({ page }) => {
+  const { trip, writes } = await setup(page, true)
+  trip.share_enabled = false
+  await page.goto(`/trips/${tripId}`)
+  await page.getByRole('button', { name: 'UPI', exact: true }).click()
+  await audit(page)
+  await page.getByRole('link', { name: 'Set up UPI' }).click()
+  await expect(page.getByRole('heading', { name: 'UPI collection' })).toBeInViewport()
+
+  await setup(page, true, { upi }).then(app => { app.trip.share_enabled = false })
+  await page.goto(`/trips/${tripId}`)
+  await page.getByRole('button', { name: 'UPI', exact: true }).click()
+  await page.getByRole('button', { name: 'Turn on link' }).click()
+  await expect(page.getByRole('button', { name: 'Copy link' })).toBeVisible()
+  expect(writes).toHaveLength(0)
+})
+
+test('a pop-up can be closed after scrolling down', async ({ page }) => {
+  await setup(page)
+  await page.setViewportSize({ width: 320, height: 420 })
+  await page.goto(`/trips/${tripId}/expenses`)
+  await page.getByRole('button', { name: 'Manage categories' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.evaluate(element => element.scrollTo(0, element.scrollHeight))
+  expect(await dialog.evaluate(element => element.scrollTop)).toBeGreaterThan(100)
+  await expect(dialog.getByRole('button', { name: 'Close' })).toBeInViewport({ ratio: 1 })
+  await audit(page)
+  await dialog.getByRole('button', { name: 'Close' }).click()
+  await expect(dialog).toHaveCount(0)
+})
+
+test('a payment link asks for the PIN and says when payments are off', async ({ page }) => {
+  await setup(page, false, { pin: true, upi, theme: 'light' })
+  await page.goto('/p/samplesharetoken')
+  await page.getByLabel('PIN').fill('0000')
+  await page.getByRole('button', { name: 'Unlock' }).click()
+  await expect(page.getByRole('alert')).toContainText('Wrong PIN')
+  await page.getByLabel('PIN').fill('1234')
+  await page.getByRole('button', { name: 'Unlock' }).click()
+  await expect(page.getByRole('heading', { name: 'Pay ₹2,000' })).toBeVisible()
+
+  await setup(page, false, { upi: { ...upi, enabled: false }, theme: 'light' })
+  await page.goto('/shared/goa/sample-share-token/pay')
+  await expect(page.getByText('Payments are not being collected right now.')).toBeVisible()
+  await audit(page)
+})
+
+for (const { name, route, open, field, last } of [
+  { name: 'adding people', route: 'members', open: 'Add member', field: 'Name', last: 'Add Member' },
+  { name: 'categories', route: 'expenses', open: 'Manage categories', field: 'Category Name', last: '' },
+  { name: 'member groups', route: 'members', open: 'Manage member groups', field: '', last: '' },
+]) test(`an open phone keyboard does not cover the pop-up for ${name}`, async ({ page }) => {
+  await page.addInitScript(() => {
+    const viewport = Object.assign(new EventTarget(), { height: innerHeight, width: innerWidth, offsetTop: 0, offsetLeft: 0, scale: 1 })
+    Object.defineProperty(window, 'visualViewport', { value: viewport })
+    Object.assign(window, { openKeyboard: (height: number, offsetTop: number) => { Object.assign(viewport, { height, offsetTop }); viewport.dispatchEvent(new Event('resize')) } })
+  })
+  await setup(page, true, { others })
+  await page.setViewportSize({ width: 360, height: 740 })
+  await page.goto(`/trips/${tripId}/${route}`)
+  await page.getByRole('button', { name: new RegExp(open, 'i') }).first().click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toBeVisible()
+  if (field) await dialog.getByLabel(field, { exact: true }).focus()
+  const box = () => dialog.evaluate(element => { const { top, bottom } = element.getBoundingClientRect(); return { top: Math.round(top), bottom: Math.round(bottom) } })
+
+  // 390px stay visible; iOS also moves the visible part down the page.
+  for (const offset of [0, 90]) {
+    await page.evaluate(offset => (window as unknown as { openKeyboard: (height: number, top: number) => void }).openKeyboard(390, offset), offset)
+    await expect.poll(async () => { const { top, bottom } = await box(); return top >= offset && bottom <= offset + 390 }).toBe(true)
+    if (field) {
+      const input = await dialog.getByLabel(field, { exact: true }).evaluate(element => element.getBoundingClientRect().bottom)
+      expect(input).toBeLessThanOrEqual(offset + 390)
+    }
+    const end = last ? dialog.getByRole('button', { name: last, exact: true }) : dialog.getByRole('button').last()
+    await dialog.evaluate(element => element.scrollTo(0, element.scrollHeight))
+    if (last) expect(await end.evaluate(element => element.getBoundingClientRect().bottom)).toBeLessThanOrEqual(offset + 390)
+  }
+  await page.evaluate(() => (window as unknown as { openKeyboard: (height: number, top: number) => void }).openKeyboard(740, 0))
+  await expect.poll(async () => { const { top, bottom } = await box(); return Math.abs(top - (740 - bottom)) <= 1 }).toBe(true)
+})
+
+test('copying makes a group message about who has paid, and remembers the choice', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => { Object.assign(window, { copied: text }) } } })
+  })
+  const copied = () => page.evaluate(() => (window as unknown as { copied?: string }).copied || '')
+  const { trip } = await setup(page)
+  trip.fund_transactions = trip.fund_transactions.filter(fund => fund.member_id !== trip.trip_members[3]!.id)
+  await page.setViewportSize({ width: 320, height: 740 })
+  await page.goto(`/trips/${tripId}/members`)
+  const open = () => page.getByRole('button', { name: 'Copy message' }).click()
+  await open()
+  await expect(page.getByRole('menuitemradio')).toHaveText(['Everyone4', 'Paid3', 'Not paid yet1'])
+  await expect(page.getByRole('menuitemradio', { name: 'Everyone' })).toBeChecked()
+  // An open menu hides the page behind it, so only the menu is checked.
+  await audit(page, '[role="menu"]')
+  await page.getByRole('menuitem', { name: 'Copy detailed' }).click()
+  await expect.poll(copied).toMatch(/1\. Aarav - ₹7,900✅\n {4}• 20 Sep: ₹2,000 to wallet\n {4}• 20 Sep: ₹100 taken back\n {4}• 21 Sep: ₹6,000 for Beachside villa\n/)
+  await open()
+  await page.getByRole('menuitemradio', { name: 'Not paid yet' }).click()
+  await page.getByRole('menuitem', { name: 'Copy summary' }).click()
+  await expect(page.getByText('Not paid yet: 1 person', { exact: true })).toBeVisible()
+  expect(await copied()).toMatch(/1\. Rohan 🚨\n-+\n\*Paid so far: 3 of 4\*/)
+  expect(await copied()).not.toMatch(/Aarav|Maya|Neha/)
+
+  await page.reload()
+  await page.getByPlaceholder('Search members...').fill('Aarav')
+  await open()
+  await expect(page.getByRole('menuitemradio', { name: 'Not paid yet' })).toBeChecked()
+})
+
+test('the account block in the menu is short and still does everything', async ({ page }) => {
+  await setup(page)
+  await page.setViewportSize({ width: 320, height: 740 })
+  await page.goto(`/trips/${tripId}`)
+  await page.getByRole('button', { name: 'Open navigation' }).click()
+  const menu = page.getByRole('dialog', { name: 'Event navigation' })
+  const buttons = ['Select Color Theme', 'Toggle Dark/Light Mode', 'Sign Out', 'Check for updates'].map(name => menu.getByRole('button', { name, exact: true }))
+  for (const button of buttons) await expect(button).toBeInViewport({ ratio: 1 })
+  expect(740 - (await buttons[0]!.boundingBox())!.y).toBeLessThan(100)
+  await audit(page)
+  await buttons[2]!.click()
+  await expect(page).toHaveURL(/\/login/)
+})
+
+test('settings are grouped, and the UPI form stays folded away', async ({ page }) => {
+  const { writes } = await setup(page, true, { upi })
+  await page.setViewportSize({ width: 320, height: 740 })
+  await page.goto(`/trips/${tripId}/settings`)
+  for (const name of ['Event', 'Sharing and payments', 'Who can manage', 'Amounts', 'Data']) await expect(page.getByRole('region', { name, exact: true })).toBeVisible()
+  await expect(page.getByText('₹2,000 per person to maya.trip@okbank')).toBeVisible()
+  await expect(page.getByRole('img', { name: /QR code/ })).toHaveCount(0)
+  await expect(page.getByLabel('UPI ID', { exact: true })).toHaveCount(0)
+  await page.getByText('Round up', { exact: true }).click()
+  await expect(page.getByRole('radio', { name: /Round up/ })).toBeChecked()
+  await page.getByRole('switch', { name: 'Collect by UPI' }).click()
+  await expect.poll(() => writes.length).toBe(2)
+  expect(writes[0]).toEqual({ rounding_mode: 'CEIL' })
+  expect(writes[1]).toMatchObject({ enabled: false, upi_id: 'maya.trip@okbank', amount_paise: 200000 })
+  await audit(page)
+})

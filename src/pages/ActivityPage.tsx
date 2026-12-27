@@ -109,7 +109,7 @@ export default function ActivityPage() {
         <div className="flex flex-col items-center justify-center py-16 text-center text-muted-foreground">
           <History className="w-12 h-12 mb-4 opacity-30" />
           <p className="text-lg font-medium">{hasFilters ? 'No matching activity' : 'No activity yet'}</p>
-          {hasFilters ? <Button variant="link" onClick={clearFilters}>Clear filters</Button> : <p className="text-sm">Changes to this trip will appear here.</p>}
+          {hasFilters ? <Button variant="link" onClick={clearFilters}>Clear filters</Button> : <p className="text-sm">Changes will appear here.</p>}
         </div>
       ) : (
         <div className="space-y-6">

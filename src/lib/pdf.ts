@@ -46,7 +46,7 @@ function payerShares(expense: Expense) {
 }
 
 function paymentLabel(expense: Expense, trip: TripDetails) {
-  return expense.payment_source === 'TRIP_WALLET' ? 'Trip wallet' : payerShares(expense)
+  return expense.payment_source === 'TRIP_WALLET' ? 'Shared wallet' : payerShares(expense)
     .map(payer => `${nameOf(trip.trip_members, payer.member_id)}: ${formatPDFMoney(payer.amount_paise, trip.currency)}`).join('\n')
 }
 
@@ -59,7 +59,7 @@ async function report(trip: TripDetails, title: string, landscape: boolean, opti
   }
   const generatedAt = options.generatedAt || new Date()
   doc.setCreationDate(generatedAt)
-  doc.setProperties({ title: `${title} - ${trip.name}`, subject: 'SplitSync trip report', author: 'SplitSync', creator: 'SplitSync' })
+  doc.setProperties({ title: `${title} - ${trip.name}`, subject: 'SplitSync expense report', author: 'SplitSync', creator: 'SplitSync' })
   const width = doc.internal.pageSize.getWidth()
   const height = doc.internal.pageSize.getHeight()
   const contentWidth = width - MARGIN * 2
@@ -81,7 +81,7 @@ async function report(trip: TripDetails, title: string, landscape: boolean, opti
   doc.setFontSize(9)
   doc.setTextColor(...MUTED)
   const period = [trip.start_date, trip.end_date].filter((value): value is string => !!value).map(dateLabel).join(' - ')
-  doc.text(period ? `Trip dates: ${period}` : 'Trip dates: not set', MARGIN, y)
+  doc.text(period ? `Dates: ${period}` : 'Dates: not set', MARGIN, y)
   y += 7
 
   const paragraph = (text: string) => {
@@ -178,11 +178,11 @@ export async function buildMembersPDF(trip: TripDetails, members: TripMember[], 
   const balances = calculateMemberBalances(trip.trip_members, trip.expenses, trip.fund_transactions)
   const pdf = await report(trip, 'Member balances', false, options)
   pdf.cards([
-    { label: 'Paid trip expenses', amount: sum(activeExpenses(trip.expenses).filter(expense => expense.is_paid !== false)) },
-    { label: 'Remaining trip wallet', amount: calculateWalletBalance(trip.expenses, trip.fund_transactions) },
+    { label: 'Paid expenses', amount: sum(activeExpenses(trip.expenses).filter(expense => expense.is_paid !== false)) },
+    { label: 'Remaining shared wallet', amount: calculateWalletBalance(trip.expenses, trip.fund_transactions) },
   ])
   pdf.paragraph(`${members.length} members included. Balances use paid expenses and wallet deposits minus refunds. Estimated and voided entries are excluded.`)
-  if (!members.length) pdf.paragraph('No members in this trip yet.')
+  if (!members.length) pdf.paragraph('No members yet.')
   else pdf.table({
     head: [['Member', 'Paid directly', 'Wallet net', 'Expense share', 'Balance', 'Position']],
     body: members.map(member => {
@@ -195,7 +195,7 @@ export async function buildMembersPDF(trip: TripDetails, members: TripMember[], 
     }),
     columnStyles: { 0: { cellWidth: 37 }, 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' }, 5: { cellWidth: 22 } },
   })
-  pdf.paragraph('Balance = paid directly + wallet net - expense share. Positive balances are amounts to receive, including money still held in the trip wallet. This report does not record settlement transfers.')
+  pdf.paragraph('Balance = paid directly + wallet net - expense share. Positive balances are amounts to receive, including money still held in the shared wallet. This report does not record settlement transfers.')
   return pdf.finish()
 }
 

@@ -3,6 +3,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, Dialog
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { useCategories, useAddCategory, useUpdateCategory, useDeleteCategory } from '@/features/expenses/hooks/useCategories'
+import { useTrip } from '@/features/trips/hooks/useTrip'
+import { useTripAccess } from '@/features/trips/hooks/useTripAccess'
 import { ConfirmModal } from '@/components/ui/confirm-modal'
 import { useToast } from '@/hooks/use-toast'
 import { Plus, X, Edit, Save, Tag } from 'lucide-react'
@@ -21,6 +23,7 @@ interface ManageCategoriesModalProps {
 
 export function ManageCategoriesModal({ tripId, trigger }: ManageCategoriesModalProps) {
   const { data: categories = [], isLoading } = useCategories(tripId)
+  const { can } = useTripAccess(useTrip(tripId).data)
   const addCategory = useAddCategory()
   const updateCategory = useUpdateCategory()
   const deleteCategory = useDeleteCategory()
@@ -87,6 +90,8 @@ export function ManageCategoriesModal({ tripId, trigger }: ManageCategoriesModal
     setDeletingId(null)
   }
 
+  if (!can('categories.add') && !can('categories.edit') && !can('categories.delete')) return null
+
   return (
     <>
       <Dialog open={isOpen} onOpenChange={setIsOpen}>
@@ -97,14 +102,14 @@ export function ManageCategoriesModal({ tripId, trigger }: ManageCategoriesModal
             </Button>
           )}
         </DialogTrigger>
-        <DialogContent className="sm:max-w-md max-h-[85vh] flex flex-col glass border border-border/50">
+        <DialogContent className="sm:max-w-md flex flex-col glass border border-border/50">
           <DialogHeader>
             <DialogTitle>Manage Categories</DialogTitle>
             <DialogDescription>Add, rename or remove categories and set their estimated budgets.</DialogDescription>
           </DialogHeader>
 
           <div className="flex-1 overflow-y-auto pr-1 -mr-1 space-y-6 pt-2 pb-6">
-            <form onSubmit={handleAdd} className="space-y-4 bg-muted/30 p-4 rounded-xl border border-border/50">
+            {can('categories.add') && <form onSubmit={handleAdd} className="space-y-4 bg-muted/30 p-4 rounded-xl border border-border/50">
               <h3 className="text-sm font-semibold text-foreground">Add New Category</h3>
 
               <div className="grid gap-3">
@@ -155,7 +160,7 @@ export function ManageCategoriesModal({ tripId, trigger }: ManageCategoriesModal
               >
                 <Plus className="w-4 h-4 mr-2" /> Add Category
               </Button>
-            </form>
+            </form>}
 
             <div className="space-y-3">
               <h3 className="text-sm font-semibold text-foreground">Existing Categories</h3>
@@ -221,7 +226,7 @@ export function ManageCategoriesModal({ tripId, trigger }: ManageCategoriesModal
                             </div>
                           </div>
                           <div className="flex items-center gap-1">
-                            <Button
+                            {can('categories.edit') && <Button
                               size="icon"
                               variant="ghost"
                               className="w-7 h-7 text-muted-foreground hover:text-primary hover:bg-primary/10"
@@ -233,15 +238,15 @@ export function ManageCategoriesModal({ tripId, trigger }: ManageCategoriesModal
                               }}
                             >
                               <Edit className="w-3.5 h-3.5" />
-                            </Button>
-                            <Button
+                            </Button>}
+                            {can('categories.delete') && <Button
                               size="icon"
                               variant="ghost"
                               className="w-7 h-7 text-muted-foreground hover:text-destructive hover:bg-destructive/10"
                               aria-label={`Delete category ${cat.name}`} onClick={() => setDeletingId(cat.id)}
                             >
                               <X className="w-3.5 h-3.5" />
-                            </Button>
+                            </Button>}
                           </div>
                         </div>
                       )}

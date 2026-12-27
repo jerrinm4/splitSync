@@ -1,3 +1,4 @@
+import type { EventKind } from '@/lib/event-kinds'
 import type { Database } from './database'
 
 /** Set on items whose latest change is still waiting to sync. */
@@ -12,8 +13,10 @@ export type Expense = Row<'expenses'> & {
   expense_splits: ExpenseShare[]
   expense_payers: ExpenseShare[]
 } & Pending
-export type Trip = Row<'trips'> & { show_estimated_per_head?: boolean; rounding_mode?: 'PAISE' | 'FLOOR' | 'CEIL' }
+export type Trip = Row<'trips'> & { kind?: EventKind; show_estimated_per_head?: boolean; rounding_mode?: 'PAISE' | 'FLOOR' | 'CEIL' }
 export type TripDetails = Trip & {
+  /** Missing on copies saved before co-admin permissions existed. */
+  trip_admins?: { user_id: string; permissions?: string[] }[]
   trip_members: TripMember[]
   trip_member_groups: Row<'trip_member_groups'>[]
   expense_categories: Category[]

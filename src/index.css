@@ -122,18 +122,13 @@
   background-color: hsl(var(--primary) / 0.5);
 }
 
-/* Fix native date picker icon visibility in dark mode */
+/* The browser already draws this icon light or dark to match color-scheme. */
 ::-webkit-calendar-picker-indicator {
-  filter: invert(1) brightness(100%);
   opacity: 0.6;
   cursor: pointer;
 }
 ::-webkit-calendar-picker-indicator:hover {
   opacity: 1;
-}
-
-.light ::-webkit-calendar-picker-indicator {
-  filter: none;
 }
 
 :focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 3px; }

@@ -5,17 +5,17 @@ import { setup } from './mock-app'
 import { tripId, sampleTrip } from './fixtures'
 
 const screens = [
-  ['trips', '/trips?all=true', 'My Trips'],
-  ['new-trip', '/trips/new', 'Create a New Trip'],
+  ['trips', '/trips?all=true', 'My events'],
+  ['new-trip', '/trips/new', 'New event'],
   ['dashboard', `/trips/${tripId}`, sampleTrip.name],
   ['expenses', `/trips/${tripId}/expenses`, 'Expenses'],
   ['new-expense', `/trips/${tripId}/expenses/new`, 'Add Expense'],
   ['edit-expense', `/trips/${tripId}/expenses/${sampleTrip.expenses[0]!.id}/edit`, 'Edit Expense'],
   ['members', `/trips/${tripId}/members`, 'Members'],
   ['member', `/trips/${tripId}/members/${sampleTrip.trip_members[0]!.id}`, 'Aarav'],
-  ['funds', `/trips/${tripId}/funds`, 'Trip Wallet'],
+  ['funds', `/trips/${tripId}/funds`, 'Shared wallet'],
   ['activity', `/trips/${tripId}/activity`, 'Activity Log'],
-  ['settings', `/trips/${tripId}/settings`, 'Trip Settings'],
+  ['settings', `/trips/${tripId}/settings`, 'Event settings'],
   ['shared', '/shared/goa/sample-share-token', sampleTrip.name],
   ['login', '/login', 'SplitSync'],
   ['not-found', '/missing-page', 'Page not found'],

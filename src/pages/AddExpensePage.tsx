@@ -1,6 +1,8 @@
 import { LoadError } from '@/components/layout/LoadError'
+import { NoAccess } from '@/components/layout/NoAccess'
 import { useParams, useNavigate, useSearch, useRouter } from '@tanstack/react-router'
 import { useTrip } from '@/features/trips/hooks/useTrip'
+import { useTripAccess } from '@/features/trips/hooks/useTripAccess'
 import { useAddExpense } from '@/features/expenses/hooks/useExpenses'
 import { useToast } from '@/hooks/use-toast'
 import { ExpenseForm } from '@/components/expenses/ExpenseForm'
@@ -9,6 +11,7 @@ export default function AddExpensePage() {
   const { tripId } = useParams({ strict: false }) as { tripId: string }
   const search = useSearch({ strict: false }) as { prefillMemberId?: string }
   const { data: trip, isLoading, refetch } = useTrip(tripId)
+  const access = useTripAccess(trip)
   const addExpense = useAddExpense()
   const { toast } = useToast()
   const navigate = useNavigate()
@@ -55,6 +58,7 @@ export default function AddExpensePage() {
 
   if (isLoading) return <div className="flex justify-center items-center h-screen"><div className="animate-pulse text-primary">Loading...</div></div>
   if (!trip) return <LoadError retry={refetch} />
+  if (!access.can('expenses.add')) return <NoAccess tripId={tripId} action="add expenses" />
 
   return (
     <ExpenseForm

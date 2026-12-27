@@ -19,7 +19,7 @@ export function expensesToCsv(trip: TripDetails, expenses: Expense[]): string {
       expense.expense_date.slice(0, 10), expense.title, (expense.amount_paise / 100).toFixed(2), trip.currency,
       expense.is_paid === false ? 'Estimated' : 'Paid',
       trip.expense_categories.find(category => category.id === expense.category_id)?.name || 'Uncategorized',
-      expense.payment_source === 'TRIP_WALLET' ? 'Trip Wallet' : payers,
+      expense.payment_source === 'TRIP_WALLET' ? 'Shared wallet' : payers,
       (expense.expense_splits || []).map(split => `${memberName(split.member_id)}: ${(split.amount_paise / 100).toFixed(2)}`).join('; '),
       expense.note || '',
     ])
@@ -48,7 +48,7 @@ export function createTripBackup(trip: TripDetails) {
   }
 }
 
-export function downloadFile(contents: string, filename: string, type: string) {
+export function downloadFile(contents: BlobPart, filename: string, type: string) {
   const url = URL.createObjectURL(new Blob([contents], { type }))
   const link = document.createElement('a')
   link.href = url
@@ -60,5 +60,5 @@ export function downloadFile(contents: string, filename: string, type: string) {
 }
 
 export function exportFilename(name: string, suffix: string): string {
-  return `${name.replace(/[^\p{L}\p{N}_-]+/gu, '-').slice(0, 80) || 'trip'}-${toDateOnly(new Date())}.${suffix}`
+  return `${name.replace(/[^\p{L}\p{N}_-]+/gu, '-').slice(0, 80) || 'event'}-${toDateOnly(new Date())}.${suffix}`
 }

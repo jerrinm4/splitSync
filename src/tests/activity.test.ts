@@ -25,7 +25,7 @@ describe('activity descriptions', () => {
     }) }), trip)
     expect(result).toMatchObject({ kind: 'CHANGED', verb: 'changed expense', subject: 'Dinner', amount: '₹300' })
     expect(result.changes).toEqual([
-      { label: 'Amount', from: '₹200', to: '₹300' }, { label: 'Category', from: 'None', to: 'Meals' }, { label: 'Paid by', from: 'Trip wallet', to: 'Aarav' },
+      { label: 'Amount', from: '₹200', to: '₹300' }, { label: 'Category', from: 'None', to: 'Meals' }, { label: 'Paid by', from: 'Shared wallet', to: 'Aarav' },
       { label: "Aarav's share", from: '₹100', to: '₹300' }, { label: "Maya's share", from: '₹100', to: 'Not included' },
     ])
   })
@@ -43,7 +43,7 @@ describe('activity descriptions', () => {
       log({ id: 'old', before_data: before(), after_data: { title: 'Dinner', amount_paise: 20000 } }),
       log({ id: 'made', action: 'CREATE', created_at: '2026-09-24T10:00:00Z', after_data: { title: 'Dinner', amount_paise: 20000 } }),
     ], trip)
-    expect(describeActivity(logs[0]!, trip).changes).toEqual([{ label: 'Amount', from: '₹200', to: '₹300' }, { label: 'Paid by', from: 'Trip wallet', to: 'Maya' }])
+    expect(describeActivity(logs[0]!, trip).changes).toEqual([{ label: 'Amount', from: '₹200', to: '₹300' }, { label: 'Paid by', from: 'Shared wallet', to: 'Maya' }])
     expect(describeActivity(logs[1]!, trip).changes).toEqual([{ label: 'Note', from: 'None', to: 'Late' }])
     expect(describeActivity(logs[2]!, trip).details).toContainEqual({ label: 'Category', value: 'Food' })
   })

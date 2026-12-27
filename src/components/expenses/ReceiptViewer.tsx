@@ -37,12 +37,12 @@ export function ReceiptViewer({ receipt, tripId, title }: { receipt: string; tri
       <DialogContent className="sm:max-w-2xl" onClick={event => event.stopPropagation()}>
         <DialogHeader>
           <DialogTitle>Receipt: {title}</DialogTitle>
-          <DialogDescription>Available to this trip's owner and admins. Download links expire after five minutes.</DialogDescription>
+          <DialogDescription>Available to this event's owner and admins. Download links expire after five minutes.</DialogDescription>
         </DialogHeader>
         {query.isFetching && !query.data && <p role="status">Loading receipt...</p>}
         {(query.isError || imageFailed) ? (
           <div role="alert" className="space-y-3">
-            <p>{online ? 'Could not load this receipt. Check your connection and trip access, then try again.' : 'This receipt needs internet. Connect and try again.'}</p>
+            <p>{online ? 'Could not load this receipt. Check your connection and event access, then try again.' : 'This receipt needs internet. Connect and try again.'}</p>
             <Button onClick={() => { setImageFailed(false); void query.refetch() }} disabled={query.isFetching}>Retry receipt</Button>
           </div>
         ) : query.data && (

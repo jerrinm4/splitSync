@@ -65,3 +65,32 @@ export function useSharedUpi(tripId: string | undefined, shareToken: string, sha
     enabled: !!tripId
   })
 }
+
+/** Finds the token behind a short payment address, or null when no shared event has it. */
+export function usePayToken(payCode: string) {
+  return useQuery({
+    queryKey: ['shared_pay_token', payCode],
+    queryFn: async () => {
+      const { data, error } = await sharedClient().rpc('open_pay_link', { p_code: payCode })
+      if (error) throw error
+      return data as string | null
+    },
+    enabled: !!payCode
+  })
+}
+
+/** For the payment page, which needs the name and UPI details but none of the expenses. */
+export function useSharedPayment(shareToken: string, sharePin?: string) {
+  return useQuery({
+    queryKey: ['shared_payment', shareToken, sharePin],
+    queryFn: async () => {
+      const client = sharedClient(shareHeaders(shareToken, sharePin))
+      const { data: trip, error } = await client.from('trips').select('id, name').eq('share_token', shareToken).single()
+      if (error) throw error
+      const { data: upi, error: upiError } = await client.from('trip_upi_settings').select('*').eq('trip_id', trip.id).maybeSingle()
+      if (upiError) throw upiError
+      return { name: trip.name as string, upi: upi as UpiSettings | null }
+    },
+    enabled: !!shareToken
+  })
+}

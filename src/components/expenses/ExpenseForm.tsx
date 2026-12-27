@@ -5,7 +5,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { fromDateOnly, toDateOnly } from '@/lib/dates'
 import { createExpenseSchema } from '@/lib/validation'
-import { parseMoneyToPaise, formatMoney } from '@/lib/money'
+import { parseMoneyToPaise, formatMoney, isEqualSplit } from '@/lib/money'
 import { Card, CardContent } from '@/components/ui/card'
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog'
@@ -68,7 +68,7 @@ export function ExpenseForm({ trip, initialData, prefillMemberId, onSubmit, onCa
       amountString: initialData ? (initialData.amount_paise / 100).toFixed(2) : '',
       expenseDate: initialData ? fromDateOnly(initialData.expense_date) : new Date(),
       paymentSource: initialData?.payment_source || (prefillMemberId ? 'MEMBER' : 'TRIP_WALLET'),
-      payerMode: initialData && (initialData.expense_payers?.length || 0) <= 1 ? 'SINGLE' : 'MULTIPLE',
+      payerMode: initialData ? ((initialData.expense_payers?.length || 0) <= 1 ? 'SINGLE' : 'MULTIPLE') : prefillMemberId ? 'SINGLE' : 'MULTIPLE',
       paidByMemberId: initialData?.expense_payers?.[0]?.member_id || initialData?.paid_by_member_id || prefillMemberId,
       splitMethod: 'CUSTOM',
       note: initialData?.note || '',
@@ -90,6 +90,11 @@ export function ExpenseForm({ trip, initialData, prefillMemberId, onSubmit, onCa
     if (!trip?.trip_members) return []
     return [...trip.trip_members].sort((a: any, b: any) => a.name.localeCompare(b.name)).filter((m: any) => m.status !== 'INACTIVE' || initialData?.expense_splits?.some((s: any) => s.member_id === m.id))
   }, [trip, initialData])
+
+  const memberName = (id?: string) => trip?.trip_members?.find((m: any) => m.id === id)?.name || 'Unknown'
+  const paidBy = ({ paymentSource: source, payers, paidByMemberId }: any) => source === 'TRIP_WALLET' ? 'Shared wallet'
+    : payers?.length > 1 ? payers.map((payer: any) => `${memberName(payer.memberId)} ${formatMoney(payer.amountPaise, trip?.currency)}`).join(', ')
+      : memberName(payers?.[0]?.memberId || paidByMemberId)
 
   const handleSubmit = async (data: ExpenseFormValues) => {
     try {
@@ -179,7 +184,8 @@ export function ExpenseForm({ trip, initialData, prefillMemberId, onSubmit, onCa
         )}
       </div>
       <Form {...form}>
-        <form onSubmit={event => { void form.handleSubmit(handleSubmit)(event) }} className="space-y-6">
+        {/* React also passes on submits from forms in pop-ups opened here, such as Manage Categories. Those must not save the expense. */}
+        <form onSubmit={event => { if (event.target === event.currentTarget) void form.handleSubmit(handleSubmit)(event) }} className="space-y-6">
 
           <Card className="glass-card overflow-hidden border-border/50 shadow-sm">
             <CardContent className="p-0">
@@ -417,7 +423,7 @@ export function ExpenseForm({ trip, initialData, prefillMemberId, onSubmit, onCa
                         currency={trip?.currency}
                         members={payerOptions}
                         initialSplits={initialData?.expense_payers || []}
-                        initialSplitMethod="CUSTOM"
+                        initialSplitMethod={isEqualSplit(initialData?.expense_payers || []) ? 'EQUAL' : 'CUSTOM'}
                       />
                     </div>
                   )}
@@ -546,17 +552,18 @@ export function ExpenseForm({ trip, initialData, prefillMemberId, onSubmit, onCa
                 <span className="font-semibold">{confirmData.title}</span>
                 <span className="font-bold text-lg">{formatMoney(confirmData.amountPaise, trip?.currency)}</span>
               </div>
+              <div className="flex justify-between gap-4 text-sm">
+                <span className="shrink-0 font-semibold text-muted-foreground">Paid by</span>
+                <span className="text-right font-medium">{paidBy(confirmData)}</span>
+              </div>
               <div className="space-y-2 max-h-40 overflow-y-auto">
                 <p className="text-sm font-semibold text-muted-foreground">Split Breakdown</p>
-                {confirmData.splits.map((s: any) => {
-                  const member = trip?.trip_members?.find((m: any) => m.id === s.memberId)
-                  return (
-                    <div key={s.memberId} className="flex justify-between text-sm items-center">
-                      <span>{member?.name || 'Unknown'}</span>
-                      <span className="font-medium">{formatMoney(s.amountPaise, trip?.currency)}</span>
-                    </div>
-                  )
-                })}
+                {confirmData.splits.map((s: any) => (
+                  <div key={s.memberId} className="flex justify-between text-sm items-center">
+                    <span>{memberName(s.memberId)}</span>
+                    <span className="font-medium">{formatMoney(s.amountPaise, trip?.currency)}</span>
+                  </div>
+                ))}
               </div>
             </div>
           )}

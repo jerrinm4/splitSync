@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { format } from 'date-fns'
 import { Badge } from '@/components/ui/badge'
@@ -6,14 +6,16 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useOnline } from '@/hooks/use-online'
 import { describeOperation, type OutboxEntry } from '@/lib/offline/operations'
-import { discardEntry, retryEntry, useOutbox } from '@/lib/offline/outbox'
+import { discardEntry, retryEntry, useOutbox, useSaveDelayed } from '@/lib/offline/outbox'
 import type { TripDetails } from '@/types/trip'
 
 const count = (amount: number, one: string, many: string) => `${amount} ${amount === 1 ? one : many}`
 
-/** Marks an item whose latest change has not reached the server. */
+/** Marks an item whose latest change is stuck on this device. A normal online save finishes in a moment and shows nothing. */
 export function PendingBadge({ show }: { show?: boolean }) {
-  return show ? <Badge variant="outline" className="shrink-0 border-amber-500/50 text-amber-800 dark:text-amber-300">Waiting to sync</Badge> : null
+  const online = useOnline()
+  const delayed = useSaveDelayed()
+  return show && (!online || delayed) ? <Badge variant="outline" className="shrink-0 border-amber-500/50 text-amber-800 dark:text-amber-300">Waiting to sync</Badge> : null
 }
 
 export function OfflineNotice() {
@@ -27,32 +29,26 @@ export function SyncStatus() {
   const queryClient = useQueryClient()
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState<string>()
-  const [slow, setSlow] = useState(false)
+  const delayed = useSaveDelayed()
   const failed = entries.filter(entry => entry.status === 'failed').length
   const waiting = entries.length - failed
-
-  // A normal online save takes a moment; only mention it when it is taking long.
-  useEffect(() => {
-    const timer = setTimeout(() => setSlow(waiting > 0), waiting > 0 ? 3000 : 0)
-    return () => clearTimeout(timer)
-  }, [waiting])
 
   const act = async (entry: OutboxEntry, action: typeof retryEntry) => {
     setBusy(entry.id)
     try { await action(entry) } finally { setBusy(undefined) }
   }
-  if (online && !failed && !(slow && waiting)) return null
+  if (online && !failed && !(delayed && waiting)) return null
 
   return (
     <section aria-label="Sync status" className="shrink-0 bg-amber-100 text-amber-950 px-4 py-2 text-sm flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
       <p role="status">
-        {!online && 'You’re offline. Showing saved trips. '}
+        {!online && 'You’re offline. Showing what is saved on this device. '}
         {waiting > 0 && `${count(waiting, 'change is', 'changes are')} waiting to sync. `}
         {failed > 0 && <strong>{count(failed, 'change needs', 'changes need')} attention.</strong>}
       </p>
       {entries.length > 0 && <button type="button" className="font-semibold underline underline-offset-2" onClick={() => setOpen(true)}>Review</button>}
       <Dialog open={open && entries.length > 0} onOpenChange={setOpen}>
-        <DialogContent className="sm:max-w-lg max-h-[90dvh] overflow-y-auto">
+        <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>Changes not synced yet</DialogTitle>
             <DialogDescription>These are saved on this device and are sent when the app is open with internet.</DialogDescription>

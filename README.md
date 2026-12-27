@@ -1,23 +1,25 @@
 # SplitSync
 
-**Keep trip spending clear, from the first shared bill to the final balance.**
+**Keep shared spending clear, from the first bill to the final balance.**
 
-SplitSync is a responsive trip expense tracker for groups. Record expenses, split costs, manage a shared wallet, and give everyone a clear view of what they paid and owe.
+SplitSync is a shared expense tracker for trips, parties, weddings, gifts and homes. Record expenses, split costs, manage a shared wallet, and give everyone a clear view of what they paid and owe.
 
 ![SplitSync dashboard with a fictional Goa trip](docs/screenshots/dashboard.png)
 
 ## Features
 
-- **Trips and members:** multiple trips, member groups, co-admins and inactive members with preserved history.
+- **Events and members:** any number of events of any kind, people suggested from earlier events, member groups, and inactive members with preserved history.
+- **Co-admin access:** choose what each co-admin may add, edit or delete, from presets such as Expenses only, Own expenses only or View only.
 - **Flexible expenses:** equal or custom shares, one or multiple payers, wallet payments, private receipt images (JPEG/PNG/WebP, up to 10 MB before compression), categories, and paid or estimated costs.
 - **Accurate balances:** integer paise, deterministic remainder handling, separate actual and estimated spending, and wallet refunds.
-- **Search and filters:** find descriptions, notes, payers or categories; filter by date/status; sort by date or amount; see the matching total.
-- **Exports:** filtered CSV, printable PDF expense reports, all-member balances, individual member statements, and a JSON trip backup.
-- **Sharing:** a read-only trip link with an optional PIN.
-- **UPI collection:** ask everyone on the shared link to pay one amount by QR code, UPI app link or copied UPI ID. The app does not see or confirm payments.
-- **Works offline:** saved trips open without internet, and changes wait on the device until it reconnects. Creating or deleting a trip, sharing, co-admins and stored receipt images need internet.
+- **Search and filters:** find descriptions, notes, payers, categories or amounts; filter by status, category, payer, included person and dates; see the matching total. Filters stay while the app is open, and the sort order is remembered.
+- **Managing expenses:** a list by day with totals and spending against budget; who paid and each share in one tap; mark an estimate as paid; or select several to change their category, mark, export or delete them together.
+- **Exports:** filtered CSV, printable PDF expense reports, all-member balances, individual member statements, a JSON backup, and a ready-made group message about who has paid: everyone, only those who paid, or only those who have not, with each payment and its date if you want.
+- **Sharing:** a read-only link with an optional PIN.
+- **UPI collection:** ask everyone on the shared link to pay one amount by QR code, UPI app link or copied UPI ID, or send them a payment link that opens a page made for paying. **UPI** also makes a ready-to-send image with the QR code, amount and payee, which you can download. The app does not see or confirm payments.
+- **Works offline:** saved events open without internet, and changes wait on the device until it reconnects. Creating or deleting an event, sharing, co-admins and stored receipt images need internet.
 - **Clear history:** who added, changed or deleted what, with old and new values.
-- **Everyday usability:** mobile layouts, dark/light themes, installable PWA, connection status, and an update prompt.
+- **Everyday usability:** mobile layouts, dark/light themes, installable PWA, connection status, and new versions that install by themselves or ask first when something may be typed.
 - **Safer changes:** validated split/payer totals, database access rules, conflicting-edit detection and protected member history.
 
 ## Screenshots
@@ -64,12 +66,12 @@ Open [localhost:5173](http://localhost:5173). Follow the [database setup and dep
 
 ## Typical workflow
 
-1. Sign in and create a trip.
+1. Sign in and create an event.
 2. Add members and optional categories/budgets.
 3. Add funds if the group uses a shared wallet.
 4. Record an expense, choose the payer(s), and select each member's share.
 5. Review member balances, filter expenses, or export a report.
-6. Enable sharing to let others view the trip. Download a backup from **Trip Settings**.
+6. Use **Share** to let others view the event and **UPI** to collect money. Download a backup from **Event settings**.
 
 ## Development commands
 
@@ -96,7 +98,7 @@ CI runs the checks and browser tests for pushes and pull requests. The automated
 
 ## PDF reports
 
-- **Expenses → PDF:** exports the current search/filter selection and sort order. Landscape A4 pages include paid/estimated totals, categories, notes, every payer's contribution and every member's share.
+- **Expenses → Export → PDF report:** exports the current search/filter selection and sort order, or only the selected expenses. Landscape A4 pages include paid/estimated totals, categories, notes, every payer's contribution and every member's share.
 - **Members → Export:** exports all members with direct payments, net wallet deposits, paid expense shares and the amount each member owes or gets back.
 - **Member profile → Export PDF:** creates an individual statement, including expenses they paid for, their shares, wallet deposits and refunds.
 

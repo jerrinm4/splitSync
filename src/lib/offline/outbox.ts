@@ -8,6 +8,7 @@ import { SendError, sendOperation } from './send'
 import { lastUserId } from './session'
 
 const REPLY_WAIT_MS = 10_000
+const QUICK_RETRY_MS = 3_000
 const MAX_SERVER_FAILURES = 5
 const RETRY_EVERY_MS = 30_000
 
@@ -17,6 +18,10 @@ let entries: OutboxEntry[] = []
 let queryClient: QueryClient | undefined
 let running: Promise<void> | undefined
 let ready = false
+/** Online, but the latest changes are not getting through. A normal save, or one that works on the second try, is not worth a message. */
+let delayed = false
+let misses = 0
+let quickRetry: ReturnType<typeof setTimeout> | undefined
 // Some private windows block storage. Online saving must still work there.
 let storageWorks = typeof indexedDB !== 'undefined'
 let openedStore: ReturnType<typeof createStore> | undefined
@@ -82,29 +87,51 @@ async function settle(entry: OutboxEntry) {
   await remove([entry.id])
 }
 
+function setDelayed(value: boolean) {
+  if (!value) { misses = 0; clearTimeout(quickRetry) }
+  if (delayed === value) return
+  delayed = value
+  listeners.forEach(listener => listener())
+}
+
+/** The first miss is tried again quietly; phones often lose one request when they change network. */
+function missed() {
+  misses += 1
+  if (misses > 1) setDelayed(true)
+  else quickRetry = setTimeout(() => { flushOutbox().catch(error => console.error('Sync failed', error)) }, QUICK_RETRY_MS)
+}
+
+async function watchSlow<T>(work: Promise<T>): Promise<T> {
+  const timer = setTimeout(() => setDelayed(true), REPLY_WAIT_MS)
+  try { return await work } finally { clearTimeout(timer) }
+}
+
 async function sendAll() {
   await readAll()
-  if (!activeEntries(mine()).length || !navigator.onLine) return
-  const { data: { session } } = await supabase.auth.getSession()
-  if (!session || session.user.id !== lastUserId()) return
+  if (!activeEntries(mine()).length) return setDelayed(false)
+  if (!navigator.onLine) return
+  const { data: { session } } = await watchSlow(supabase.auth.getSession())
+  if (!session || session.user.id !== lastUserId()) return missed()
   const touched = new Set<string>()
   try {
     for (;;) {
       const entry = activeEntries(mine())[0]
       if (!entry) return
       try {
-        await sendOperation(entry)
+        await watchSlow(sendOperation(entry))
         await settle(entry)
         touched.add(entry.tripId)
+        setDelayed(false)
       } catch (error) {
         const failure = error instanceof SendError ? error : new SendError(error instanceof Error ? error.message : 'The change could not be saved.', 'later', false, true)
         const attempts = entry.attempts + (failure.offline ? 0 : 1)
         if (failure.outcome === 'later' && attempts < MAX_SERVER_FAILURES) {
           if (attempts !== entry.attempts) await save({ ...entry, attempts })
-          return
+          return missed()
         }
         await save({ ...entry, attempts, status: 'failed', error: failure.message, conflict: failure.conflict })
         touched.add(entry.tripId)
+        setDelayed(false)
       }
     }
   } finally { touched.forEach(refresh) }
@@ -186,6 +213,8 @@ export function useOutbox() {
   const all = useSyncExternalStore(subscribe, () => entries, () => entries)
   return useMemo(() => all.filter(entry => entry.userId === lastUserId()), [all])
 }
+/** True when waiting changes are worth mentioning although there is internet. */
+export const useSaveDelayed = () => useSyncExternalStore(subscribe, () => delayed, () => delayed)
 export const useOutboxReady = () => useSyncExternalStore(subscribe, () => ready, () => ready)
 
 export function pendingReceipt(path: string): Blob | undefined {

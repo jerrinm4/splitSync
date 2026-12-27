@@ -15,6 +15,9 @@ export function upiAmountError(amountPaise: number): string | undefined {
 
 export const parseUpiAmount = (value: string) => parseMoneyToPaise(value.replaceAll(',', ''))
 
+/** Shows 1,500.50 rather than 1,500.5, because people compare this with their UPI app. */
+export const formatUpiAmount = (amountPaise: number) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: amountPaise % 100 ? 2 : 0 }).format(amountPaise / 100)
+
 export function upiPaymentLink({ upiId, payeeName, amountPaise, note }: { upiId: string; payeeName: string; amountPaise: number; note?: string }): string {
   if (!isUpiId(upiId)) throw new Error('Invalid UPI ID')
   if (upiAmountError(amountPaise) || !Number.isSafeInteger(amountPaise)) throw new Error('Invalid UPI amount')
@@ -24,3 +27,6 @@ export function upiPaymentLink({ upiId, payeeName, amountPaise, note }: { upiId:
   if (note?.trim()) fields.push(`tn=${encodeURIComponent(note.trim())}`)
   return `upi://pay?${fields.join('&')}`
 }
+
+/** The words sent along with a payment link or QR image. */
+export const upiMessage = (amountPaise: number, note: string, eventName: string) => `Pay ${formatUpiAmount(amountPaise)} for ${note.trim() || eventName}`

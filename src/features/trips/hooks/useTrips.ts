@@ -8,6 +8,7 @@ import { upiQuery } from '@/features/upi/hooks/useUpiSettings'
 import { useOnline } from '@/hooks/use-online'
 import { supabase } from '@/lib/supabase'
 import { SAVED_QUERIES } from '@/lib/offline/cache'
+import type { EventKind } from '@/lib/event-kinds'
 import { activeEntries } from '@/lib/offline/operations'
 import { useOutbox } from '@/lib/offline/outbox'
 import { requireSession } from '@/lib/offline/session'
@@ -73,8 +74,8 @@ export function useCreateTrip() {
 
   return useMutation({
     networkMode: 'always',
-    mutationFn: async (tripData: { name: string, note?: string, currency: string }) => {
-      if (!navigator.onLine) throw new Error('Connect to the internet to create a trip.')
+    mutationFn: async (tripData: { name: string, kind: EventKind, note?: string, currency: string }) => {
+      if (!navigator.onLine) throw new Error('Connect to the internet to create an event.')
       const { data: user } = await supabase.auth.getUser()
       if (!user.user) throw new Error('Not authenticated')
 
@@ -82,6 +83,7 @@ export function useCreateTrip() {
         .from('trips')
         .insert({
           name: tripData.name,
+          kind: tripData.kind,
           note: tripData.note,
           currency: tripData.currency,
           owner_id: user.user.id

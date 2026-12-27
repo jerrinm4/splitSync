@@ -7,7 +7,8 @@ const positiveMoney = z.string().trim().refine(
 );
 
 export const createTripSchema = z.object({
-  name: z.string().trim().min(1, 'Trip name is required').max(120),
+  name: z.string().trim().min(1, 'Name is required').max(120),
+  kind: z.enum(['TRIP', 'PARTY', 'WEDDING', 'GIFT', 'HOME', 'OTHER']),
   note: z.string().optional(),
   currency: z.literal('INR'),
   startDate: z.date().optional(),

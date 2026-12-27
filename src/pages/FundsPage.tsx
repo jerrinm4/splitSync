@@ -7,6 +7,7 @@ import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { useTrip } from '@/features/trips/hooks/useTrip'
+import { useTripAccess } from '@/features/trips/hooks/useTripAccess'
 import { useManageFunds } from '@/features/funds/hooks/useFunds'
 import { addFundSchema } from '@/lib/validation'
 import { formatMoney, parseMoneyToPaise } from '@/lib/money'
@@ -24,6 +25,7 @@ type FundFormValues = z.infer<typeof addFundSchema>
 export default function FundsPage() {
   const { tripId } = useParams({ strict: false }) as { tripId: string }
   const { data: trip, isLoading, refetch } = useTrip(tripId)
+  const access = useTripAccess(trip)
   const manageFunds = useManageFunds()
   const { toast } = useToast()
   const [open, setOpen] = useState(false)
@@ -89,7 +91,7 @@ export default function FundsPage() {
     <div className="max-w-4xl mx-auto space-y-8 animate-in-up pb-20 md:pb-0">
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-black tracking-tight mb-2">Trip Wallet</h1>
+          <h1 className="text-3xl font-black tracking-tight mb-2">Shared wallet</h1>
           <p className="text-muted-foreground font-medium flex items-center">
             <Wallet className="w-4 h-4 mr-2" /> Shared Funds Management
           </p>
@@ -124,13 +126,13 @@ export default function FundsPage() {
               </div>
             )}
 
-            <div className="flex gap-2 mt-6">
+            {(access.can('wallet.add') || access.can('wallet.withdraw')) && <div className="flex gap-2 mt-6">
               <Dialog open={open} onOpenChange={setOpen}>
-                <DialogTrigger asChild>
+                {access.can('wallet.add') && <DialogTrigger asChild>
                   <Button className="w-full shadow-lg shadow-primary/20" onClick={() => setActionType('ADD')}>
                     <Plus className="w-4 h-4 mr-2" /> Add
                   </Button>
-                </DialogTrigger>
+                </DialogTrigger>}
                 <DialogContent className="glass border border-border/50">
                   <DialogHeader>
                     <DialogTitle>{actionType === 'ADD' ? 'Add Funds to Wallet' : 'Withdraw Funds'}</DialogTitle>
@@ -191,10 +193,10 @@ export default function FundsPage() {
                   </Form>
                 </DialogContent>
               </Dialog>
-              <Button variant="outline" className="w-full bg-background/50" onClick={() => { setActionType('REMOVE'); setOpen(true); }}>
+              {access.can('wallet.withdraw') && <Button variant="outline" className="w-full bg-background/50" onClick={() => { setActionType('REMOVE'); setOpen(true); }}>
                 <Minus className="w-4 h-4 mr-2" /> Withdraw
-              </Button>
-            </div>
+              </Button>}
+            </div>}
           </CardContent>
         </Card>
 
@@ -222,9 +224,9 @@ export default function FundsPage() {
                           {isAdd ? <ArrowDownToLine className="w-5 h-5" /> : <ArrowUpFromLine className="w-5 h-5" />}
                         </div>
                         <div>
-                          <p className="font-bold text-foreground flex flex-wrap items-center gap-2">
+                          <div className="font-bold text-foreground flex flex-wrap items-center gap-2">
                             {member?.name || 'Unknown Member'} <PendingBadge show={tx.pending} />
-                          </p>
+                          </div>
                           <p className="text-xs text-muted-foreground font-medium">
                             {format(new Date(tx.occurred_at), 'MMM d, h:mm a')}
                             {tx.note && <span className=""> • {tx.note}</span>}

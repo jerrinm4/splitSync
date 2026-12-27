@@ -33,3 +33,12 @@ it('never selects a disabled member who is hidden from the list', () => {
   fireEvent.click(screen.getByRole('button', { name: /^Couple/ }))
   expect(ref.current?.getSplits()).toEqual([{ memberId: 'a', amountPaise: 10000 }])
 })
+
+it('refuses to save when a selected member would get nothing, instead of leaving them out', () => {
+  const ref = createRef<SplitSelectorRef>()
+  render(<SplitSelector ref={ref} title="Shares" amountPaise={10000} currency="INR" members={[{ id: 'a', name: 'Alice' }, { id: 'b', name: 'Bob' }]}
+    initialSplits={[{ member_id: 'a', amount_paise: 10000 }]} initialSplitMethod="CUSTOM" />)
+  expect(() => ref.current?.validate(10000)).not.toThrow()
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Include Bob in Shares' }))
+  expect(() => ref.current?.validate(10000)).toThrow(/Nothing is left for Bob/)
+})

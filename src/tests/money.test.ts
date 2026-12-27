@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { formatMoney, parseMoneyToPaise, calculateEqualSplits } from '../lib/money';
+import { formatMoney, isEqualSplit, parseMoneyToPaise, calculateEqualSplits } from '../lib/money';
 
 describe('Money Engine', () => {
   describe('formatMoney', () => {
@@ -37,6 +37,14 @@ describe('Money Engine', () => {
   });
 
   describe('calculateEqualSplits', () => {
+    it('is recognised again after saving, in any order', () => {
+      const shares = (...amounts: number[]) => amounts.map(amount_paise => ({ amount_paise }));
+      expect(isEqualSplit(shares(33, 34, 33))).toBe(true);
+      expect(isEqualSplit(shares(100))).toBe(true);
+      expect(isEqualSplit([])).toBe(true);
+      expect(isEqualSplit(shares(40, 60))).toBe(false);
+    });
+
     it('splits exactly when divisible', () => {
       const splits = calculateEqualSplits(300, ['a', 'b', 'c']);
       expect(splits).toEqual([

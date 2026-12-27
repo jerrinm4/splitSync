@@ -9,7 +9,7 @@ Supabase provides authentication, PostgreSQL and receipt storage. The browser us
 | Table | Purpose |
 | --- | --- |
 | `trips` | Owner, currency, dates, sharing and display settings |
-| `trip_admins` | Additional signed-in trip managers |
+| `trip_admins` | Additional signed-in trip managers and what each may change |
 | `trip_members` | People taking part, including inactive members |
 | `trip_member_groups` | Saved member selections |
 | `expenses` | Amount, date, status, payer source and receipt reference |
@@ -36,6 +36,15 @@ Expense creation/update uses SQL RPCs so the expense, payer records, splits and 
 
 Query invalidation refreshes the relevant trip after mutations. Shared-link clients have session persistence and automatic refresh disabled so they do not reuse an admin's authentication state. See [Security](../SECURITY.md) for the receipt and sharing model.
 
+## Co-admin permissions
+
+`trip_admins.permissions` lists what a co-admin may change. The owner may always do everything. `src/lib/permissions.ts` holds the same list, the presets and the wording; `pnpm test:db` fails if the app and the database disagree, and checks every preset and every single permission against real writes.
+
+- **Database:** write policies call `can_on_trip(trip, permission)`, or `can_change_expense` where "only their own" is possible. The expense and wallet RPCs run as the caller, so the same policies apply to them.
+- **Settings and sharing** are columns of one row, which a row policy cannot tell apart, so the `protect_trip_owner` trigger checks which columns changed. The `trips` UPDATE policy must stay open to every co-admin: the RPCs lock the trip with `SELECT ... FOR UPDATE`, which silently locks nothing when that policy refuses the row.
+- **Shares and payers** can be written by someone who may edit the expense, or in the same transaction that creates it.
+- **App:** the trip query includes `trip_admins`, so access is saved with the trip for offline use. `useTripAccess` decides which buttons to show. A saved copy without permissions shows them all and leaves the decision to the server.
+
 ## Offline use
 
 `src/lib/offline` holds everything specific to working without internet.
@@ -44,6 +53,7 @@ Query invalidation refreshes the relevant trip after mutations. Shared-link clie
 - **Login:** `session.ts` keeps the last signed-in user, so an expired login that cannot be renewed offline does not close the app. Queries call `requireSession` first, because an anonymous request returns an empty list that would replace the saved trips.
 - **Writing:** hooks turn a change into an `Operation` (`operations.ts`). `outbox.ts` stores it in IndexedDB, then sends changes one at a time, in order, under a browser-wide lock. `useTrip` shows waiting changes on top of the last server data, so a refresh cannot hide them.
 - **Repeats:** new rows get their ID on the device. `create_expense`, `add_funds` and `remove_funds` use an idempotency key, and `update_expense` uses a mutation ID, so repeating a request whose reply was lost changes nothing.
+- **Messages:** a normal online save shows nothing. One lost request is tried again after 3 seconds without a message. "Waiting to sync" appears offline, after a second failure, or when a save takes over 10 seconds. Saves give up after 30 seconds, because one stuck request would hold up all later changes.
 - **Conflicts:** expense edits and deletes carry the version they were based on. A mismatch goes to "Needs attention" with Keep mine or Discard mine. Members, categories, groups and trip settings have no version, so the last change to arrive wins.
 - **Refusals:** if the server refuses a change while the form is open, the form shows the reason. If it was sent later, it goes to "Needs attention".
 
@@ -55,7 +65,7 @@ Expense RPCs save a full `expense_snapshot` before and after each change. Trigge
 
 ## UPI collection
 
-`src/lib/upi.ts` builds a `upi://pay` link from integer paise, and the QR code holds the same link. Both are made in the browser; no payment service is involved. The app cannot tell whether someone paid, so wallet additions stay manual. Whether a UPI app locks the amount, or accepts a link to a personal UPI ID, is up to that app.
+`src/lib/upi.ts` builds a `upi://pay` link from integer paise, and the QR code holds the same link. Both are made in the browser; no payment service is involved. `src/lib/upi-image.ts` draws the PNG in the **UPI** pop-up on a canvas from that same QR code, so it works offline and with the shared link off. The payment link is `/p/` and the first 16 letters and digits of the share token; the `open_pay_link` RPC returns the full token while sharing is on. Longer links that were already sent keep working. The app cannot tell whether someone paid, so wallet additions stay manual. Whether a UPI app locks the amount, or accepts a link to a personal UPI ID, is up to that app.
 
 ## Receipt storage
 

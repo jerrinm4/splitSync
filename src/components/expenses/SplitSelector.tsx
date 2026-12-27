@@ -186,16 +186,20 @@ export const SplitSelector = forwardRef<SplitSelectorRef, SplitSelectorProps>(({
       if (selectedMembers.size === 0) {
         throw new Error(`At least one member must be selected for ${title}.`)
       }
-      const splitsToUse = smartSplits.filter(s => s.amountPaise > 0)
-      const splitsTotal = splitsToUse.reduce((sum, s) => sum + s.amountPaise, 0)
+      const splitsTotal = smartSplits.reduce((sum, s) => sum + s.amountPaise, 0)
       if (Array.from(selectedMembers).some(id => !autoSplitMembers.has(id) && parseMoneyToPaise(manualAmounts[id] || '') <= 0)) {
         throw new Error('Enter a positive amount with at most two decimal places for each custom share.')
       }
       if (splitsTotal !== expectedTotal) {
         throw new Error(`Amounts for ${title} (${formatMoney(splitsTotal, currency)}) don't match the total (${formatMoney(expectedTotal, currency)}). Adjust amounts or turn on auto-split for at least one member.`)
       }
+      // The other amounts already make up the total. Saving would quietly leave these people out.
+      const empty = members.filter(member => selectedMembers.has(member.id) && !smartSplits.some(s => s.memberId === member.id && s.amountPaise > 0))
+      if (empty.length) {
+        throw new Error(`Nothing is left for ${empty.map(member => member.name).join(', ')} in ${title}. Lower another amount, or untick them.`)
+      }
     }
-  }), [smartSplits, isAllAuto, selectedMembers, autoSplitMembers, manualAmounts, title, currency])
+  }), [smartSplits, isAllAuto, selectedMembers, autoSplitMembers, manualAmounts, members, title, currency])
 
   return (
     <div className="space-y-5">

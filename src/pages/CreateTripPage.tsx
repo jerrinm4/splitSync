@@ -1,12 +1,14 @@
 import { useOnline } from '@/hooks/use-online'
 import { useNavigate } from '@tanstack/react-router'
-import { useForm } from 'react-hook-form'
+import { useForm, useWatch } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { createTripSchema } from '@/lib/validation'
 import { useCreateTrip } from '@/features/trips/hooks/useTrips'
 import { Card, CardHeader, CardTitle, CardContent, CardFooter } from '@/components/ui/card'
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
+import { EventKindPicker } from '@/components/events/EventKindPicker'
+import { eventKind } from '@/lib/event-kinds'
 import { Button } from '@/components/ui/button'
 import { useToast } from '@/hooks/use-toast'
 import { z } from 'zod'
@@ -22,21 +24,23 @@ export default function CreateTripPage() {
     resolver: zodResolver(createTripSchema),
     defaultValues: {
       name: '',
+      kind: 'TRIP',
       note: '',
       currency: 'INR',
     }
   })
 
   const online = useOnline()
+  const kind = useWatch({ control: form.control, name: 'kind' })
 
   const onSubmit = async (data: CreateTripValues) => {
     try {
       const trip = await createTrip.mutateAsync(data)
-      toast({ title: 'Trip created successfully' })
+      toast({ title: 'Event created' })
       navigate({ to: "/trips/$tripId", params: { tripId: trip.id } })
     } catch (error: any) {
       toast({
-        title: 'Error creating trip',
+        title: 'The event was not created',
         description: error.message,
         variant: 'destructive',
       })
@@ -45,22 +49,23 @@ export default function CreateTripPage() {
 
   return (
     <div className="max-w-2xl mx-auto space-y-6">
-      <h1 className="text-3xl font-bold tracking-tight">Create a New Trip</h1>
+      <h1 className="text-3xl font-bold tracking-tight">New event</h1>
       <Card>
         <Form {...form}>
           <form onSubmit={form.handleSubmit(onSubmit)}>
             <CardHeader>
-              <CardTitle>Trip Details</CardTitle>
+              <CardTitle>Event details</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
+              <EventKindPicker value={kind} onChange={value => form.setValue('kind', value)} />
               <FormField
                 control={form.control}
                 name="name"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Trip Name</FormLabel>
+                    <FormLabel>Name</FormLabel>
                     <FormControl>
-                      <Input placeholder="Enter Trip Name" {...field} />
+                      <Input placeholder={eventKind(kind).example} {...field} />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
@@ -80,13 +85,13 @@ export default function CreateTripPage() {
                 )}
               />
             </CardContent>
-            {!online && <p id="needs-internet" className="px-6 pb-4 text-sm text-foreground"><strong>Needs internet.</strong> You can create a trip when you are back online. What you typed stays here.</p>}
+            {!online && <p id="needs-internet" className="px-6 pb-4 text-sm text-foreground"><strong>Needs internet.</strong> You can create an event when you are back online. What you typed stays here.</p>}
             <CardFooter className="justify-end space-x-2">
               <Button variant="outline" type="button" onClick={() => navigate({ to: '/trips' })}>
                 Cancel
               </Button>
               <Button type="submit" disabled={createTrip.isPending || !online}>
-                {createTrip.isPending ? 'Creating...' : 'Create Trip'}
+                {createTrip.isPending ? 'Creating...' : 'Create event'}
               </Button>
             </CardFooter>
           </form>

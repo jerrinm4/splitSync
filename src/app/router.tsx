@@ -15,6 +15,7 @@ const FundsPage = lazyRouteComponent(() => import('../pages/FundsPage'))
 const ActivityPage = lazyRouteComponent(() => import('../pages/ActivityPage'))
 const TripSettingsPage = lazyRouteComponent(() => import('../pages/TripSettingsPage'))
 const SharedTripPage = lazyRouteComponent(() => import('../pages/SharedTripPage'))
+const SharedPayPage = lazyRouteComponent(() => import('../pages/SharedPayPage'))
 const NotFoundPage = lazyRouteComponent(() => import('../pages/NotFoundPage'))
 
 const rootRoute = createRootRoute({
@@ -54,6 +55,19 @@ const sharedRoute = createRoute({
   getParentRoute: () => publicRoute,
   path: '/shared/$tripName/$shareToken',
   component: SharedTripPage,
+})
+
+// The short address in payment messages. The long one below stays for links that were already sent.
+const payRoute = createRoute({
+  getParentRoute: () => publicRoute,
+  path: '/p/$payCode',
+  component: SharedPayPage,
+})
+
+const sharedPayRoute = createRoute({
+  getParentRoute: () => publicRoute,
+  path: '/shared/$tripName/$shareToken/pay',
+  component: SharedPayPage,
 })
 
 const appRoute = createRoute({
@@ -152,7 +166,7 @@ const notFoundRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
   indexRoute,
-  publicRoute.addChildren([loginRoute, sharedRoute]),
+  publicRoute.addChildren([loginRoute, sharedRoute, payRoute, sharedPayRoute]),
   appRoute.addChildren([
     tripsRoute,
     createTripRoute,

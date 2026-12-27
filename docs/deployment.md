@@ -20,6 +20,9 @@ Back up the database first and validate the upgrade on staging. Apply these migr
 3. `20260928000001_private_receipts.sql`
 4. `20261227000001_activity_details.sql`
 5. `20261227000002_upi_collection.sql`
+6. `20261227000003_event_kinds.sql`
+7. `20261227000004_admin_permissions.sql`
+8. `20261227000005_short_pay_links.sql`
 
 These migrations replace old expense RPC overloads, restrict payer and receipt mutations, remove shared-link delete access, validate trip membership, add display settings, prevent deletion of members with financial history, and correct wallet refund checks. The new edit form sends `p_expected_version` to detect concurrent edits.
 
@@ -28,6 +31,10 @@ The receipt migration changes the existing bucket to private without moving or d
 Verify on staging: upload as the owner; open as a co-admin; deny access to an unrelated account and a shared-link visitor; confirm the old public URL fails and the signed URL expires after five minutes. Do not roll back to a public bucket to work around a frontend issue.
 
 The activity and UPI migrations add optional RPC parameters, history triggers and the `trip_upi_settings` table. The previous frontend keeps working after them, but this frontend cannot save expenses without them, so apply them first. Expenses deleted earlier were never recorded and cannot appear in the history.
+
+The event kinds migration adds `trips.kind`, and existing trips stay trips. The previous frontend keeps working after it, but this frontend cannot create or edit events without it, so apply it first.
+
+The permissions migration gives existing co-admins full access, so nothing changes for them until the owner chooses otherwise. The previous frontend keeps working after it, but it still shows every button; the database refuses what a co-admin may not do. Before the migration, this frontend opens events normally but cannot add co-admins or change their access.
 
 Historical rows are not automatically rewritten. Review existing trips for mismatched payer totals, members from other trips, or expenses created through older broken multi-payer flows. Do not run the historical database dump as a deployment script.
 

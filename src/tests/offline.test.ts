@@ -1,4 +1,5 @@
 import { QueryClient } from '@tanstack/react-query'
+import { act, renderHook } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { OutboxEntry, Operation } from '@/lib/offline/operations'
 import type { TripDetails } from '@/types/trip'
@@ -90,6 +91,36 @@ describe('waiting changes', () => {
     expect(send.mock.calls[1]![0].id).toBe(send.mock.calls[0]![0].id)
     expect(queue()).toHaveLength(0)
   })
+  it('mentions waiting changes only when they really do not get through', async () => {
+    vi.useFakeTimers()
+    try {
+      const lost = () => new SendError('Failed to fetch', 'later', false, true)
+      const { result: delayed } = renderHook(() => outbox.useSaveDelayed())
+      const add = (id: string) => outbox.submitOperation('trip-1', { kind: 'expense.create', id, fields })
+      send.mockRejectedValueOnce(lost())
+      expect(await add('e2')).toBe('waiting')
+      await act(() => vi.advanceTimersByTimeAsync(3000))
+      expect([queue().length, delayed.current]).toEqual([0, false])
+
+      send.mockRejectedValueOnce(lost()).mockRejectedValueOnce(lost())
+      await add('e3')
+      expect(delayed.current).toBe(false)
+      await act(() => vi.advanceTimersByTimeAsync(3000))
+      expect([queue().length, delayed.current]).toEqual([1, true])
+      await act(() => outbox.flushOutbox())
+      expect([queue().length, delayed.current]).toEqual([0, false])
+
+      let reply = () => {}
+      send.mockReturnValueOnce(new Promise<void>(resolve => { reply = resolve }))
+      const slow = add('e4')
+      await act(() => vi.advanceTimersByTimeAsync(9000))
+      expect(delayed.current).toBe(false)
+      await act(() => vi.advanceTimersByTimeAsync(1000))
+      expect([await slow, delayed.current]).toEqual(['waiting', true])
+      await act(async () => { reply(); await vi.advanceTimersByTimeAsync(0) })
+      expect([queue().length, delayed.current]).toEqual([0, false])
+    } finally { vi.useRealTimers() }
+  })
   it('reports a refused change to the open form and does not keep it', async () => {
     send.mockRejectedValueOnce(new SendError('Insufficient funds in trip wallet', 'rejected'))
     await expect(outbox.submitOperation('trip-1', { kind: 'fund', id: 'f1', action: 'REMOVE', memberId: 'm1', amountPaise: 500, note: '' })).rejects.toThrow('Insufficient funds')
@@ -131,6 +162,7 @@ describe('waiting changes', () => {
   })
   it('separates connection problems from refusals', () => {
     expect(toSendError({ message: 'TypeError: Failed to fetch' }, 0)).toMatchObject({ outcome: 'later', offline: true })
+    expect(toSendError({ message: 'TimeoutError: signal timed out' }, 0)).toMatchObject({ outcome: 'later', offline: true })
     expect(toSendError({ message: 'JWT expired' }, 401)).toMatchObject({ outcome: 'later', offline: true })
     expect(toSendError({ message: 'Unavailable' }, 503)).toMatchObject({ outcome: 'later', offline: false })
     expect(toSendError({ message: 'Changed', code: '40001' }, 500)).toMatchObject({ outcome: 'rejected', conflict: true })

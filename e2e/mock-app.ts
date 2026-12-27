@@ -1,11 +1,22 @@
 import type { Page } from '@playwright/test'
 import { ownerId, sampleTrip } from './fixtures'
-import type { UpiSettings } from '../src/types/trip'
+import type { TripDetails, UpiSettings } from '../src/types/trip'
 
-export async function setup(page: Page, signedIn = true, options: { theme?: string; empty?: boolean; error?: boolean; pin?: boolean; receipt?: boolean; receiptError?: boolean; upi?: UpiSettings } = {}) {
+export interface MockAdmin { user_id: string; email: string; created_at: string; permissions: string[] }
+const otherOwner = { id: '10000000-0000-4000-8000-000000000009', email: 'olive@example.test' }
+
+export async function setup(page: Page, signedIn = true, options: { theme?: string; empty?: boolean; error?: boolean; pin?: boolean; receipt?: boolean; receiptError?: boolean; upi?: UpiSettings; others?: TripDetails[]; admins?: MockAdmin[]; /** Signs in as a co-admin with this access instead of the owner. */ access?: string[] } = {}) {
   const trip = structuredClone(sampleTrip)
   if (options.empty) { trip.expenses = []; trip.fund_transactions = []; trip.trip_members = [] }
   if (options.receipt) trip.expenses[0]!.receipt_url = `${trip.id}/demo.png`
+  let admins = options.admins || []
+  if (options.access) {
+    trip.owner_id = otherOwner.id
+    admins = [{ user_id: ownerId, email: 'traveler@example.test', created_at: '2026-12-01T00:00:00Z', permissions: options.access }]
+    // One expense is theirs; the owner added the rest.
+    trip.expenses.slice(1).forEach(expense => { expense.created_by = otherOwner.id })
+  }
+  trip.trip_admins = admins
   const signedRequests: Record<string, unknown>[] = []
   const user = { id: ownerId, email: 'traveler@example.test', aud: 'authenticated', role: 'authenticated', app_metadata: {}, user_metadata: {}, created_at: '2026-01-01T00:00:00Z' }
   await page.addInitScript(({ signedIn, user, theme }) => {
@@ -39,7 +50,8 @@ export async function setup(page: Page, signedIn = true, options: { theme?: stri
     if (url.pathname.endsWith('/auth/v1/user')) result = user
     else if (url.pathname.endsWith('/auth/v1/logout')) result = {}
     else if (url.pathname.endsWith('/rpc/check_trip_pin_required')) result = options.pin || false
-    else if (url.pathname.endsWith('/rpc/get_trip_owner')) result = [{ owner_id: ownerId, email: user.email }]
+    else if (url.pathname.endsWith('/rpc/open_pay_link')) result = trip.share_token?.replaceAll('-', '').slice(0, 16) === route.request().postDataJSON().p_code ? trip.share_token : null
+    else if (url.pathname.endsWith('/rpc/get_trip_owner')) result = [options.access ? { owner_id: otherOwner.id, email: otherOwner.email } : { owner_id: ownerId, email: user.email }]
     else if (url.pathname.endsWith('/rpc/get_trip_audit_logs')) result = options.empty ? [] : ['CREATE', 'UPDATE', 'DELETE', 'ADD_FUNDS', 'REMOVE_FUNDS'].map((action, index) => ({
       id: 'audit-' + index, trip_id: trip.id, actor_user_id: ownerId, actor_email: user.email,
       entity_type: index > 2 ? 'FUND_TRANSACTION' : 'EXPENSE', entity_id: trip.expenses[0]?.id, action,
@@ -47,7 +59,16 @@ export async function setup(page: Page, signedIn = true, options: { theme?: stri
       before_data: action === 'UPDATE' ? { title: 'Original booking', amount_paise: 1000000 } : null,
       created_at: '2026-09-25T10:00:00Z',
     }))
-    else if (url.pathname.endsWith('/rpc/get_trip_admins')) result = []
+    else if (url.pathname.endsWith('/rpc/get_trip_admins')) result = admins
+    else if (url.pathname.endsWith('/rpc/add_trip_admin_by_email')) {
+      const input = route.request().postDataJSON()
+      writes.push(input)
+      admins.push({ user_id: crypto.randomUUID(), email: input.p_email, created_at: '2026-12-27T00:00:00Z', permissions: input.p_permissions })
+    } else if (url.pathname.endsWith('/trip_admins')) {
+      const matches = admins.filter(admin => `eq.${admin.user_id}` === url.searchParams.get('user_id'))
+      if (method === 'PATCH') { const changes = route.request().postDataJSON(); writes.push(changes); matches.forEach(admin => Object.assign(admin, changes)) }
+      result = matches
+    }
     else if (url.pathname.endsWith('/rpc/create_expense') || url.pathname.endsWith('/rpc/update_expense')) {
       const input = route.request().postDataJSON()
       writes.push(input)
@@ -79,8 +100,15 @@ export async function setup(page: Page, signedIn = true, options: { theme?: stri
       const visible = options.upi && (options.upi.enabled || !route.request().headers()['x-share-token'])
       result = visible ? [options.upi] : []
     } else if (url.pathname.endsWith('/trips')) {
-      result = url.searchParams.has('id') || url.searchParams.has('share_token') ? trip : [trip]
-    } else if (url.pathname.endsWith('/trip_members')) result = trip.trip_members
+      if (method === 'PATCH') { const changes = route.request().postDataJSON(); writes.push(changes); Object.assign(trip, changes) }
+      // Like the real server: one row only when the app asks for a single object.
+      if (method === 'PATCH') result = route.request().headers().accept?.includes('pgrst.object') ? trip : [trip]
+      else if (method === 'POST') { const values = route.request().postDataJSON(); writes.push(values); result = { ...trip, ...values } }
+      else result = url.searchParams.has('id') || url.searchParams.has('share_token') ? options.others?.find(other => other.id === id) || trip : [trip, ...(options.others || [])]
+    } else if (url.pathname.endsWith('/trip_members')) {
+      if (method === 'POST') { const member = route.request().postDataJSON(); writes.push(member); trip.trip_members.push({ ...trip.trip_members[0]!, note: '', ...member }) }
+      result = trip.trip_members
+    }
     else if (url.pathname.endsWith('/expense_categories')) result = trip.expense_categories
     await route.fulfill({ json: result })
   })

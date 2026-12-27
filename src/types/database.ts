@@ -337,16 +337,19 @@ export type Database = {
       trip_admins: {
         Row: {
           created_at: string
+          permissions: string[]
           trip_id: string
           user_id: string
         }
         Insert: {
           created_at?: string
+          permissions?: string[]
           trip_id: string
           user_id: string
         }
         Update: {
           created_at?: string
+          permissions?: string[]
           trip_id?: string
           user_id?: string
         }
@@ -512,12 +515,16 @@ export type Database = {
         Returns: string
       }
       add_trip_admin_by_email: {
-        Args: { p_email: string; p_trip_id: string }
+        Args: { p_email: string; p_permissions?: string[]; p_trip_id: string }
         Returns: string
       }
       check_trip_pin_required: {
         Args: { p_share_token: string }
         Returns: boolean
+      }
+      open_pay_link: {
+        Args: { p_code: string }
+        Returns: string
       }
       create_expense:
         | {
@@ -576,6 +583,7 @@ export type Database = {
         Returns: {
           created_at: string
           email: string
+          permissions: string[]
           user_id: string
         }[]
       }

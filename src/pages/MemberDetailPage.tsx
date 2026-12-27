@@ -8,6 +8,7 @@ import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { useTrip } from '@/features/trips/hooks/useTrip'
+import { useTripAccess } from '@/features/trips/hooks/useTripAccess'
 import { useUpdateMember, useDeleteMember } from '@/features/members/hooks/useMembers'
 import { useManageFunds } from '@/features/funds/hooks/useFunds'
 import { useUpdateExpense } from '@/features/expenses/hooks/useExpenses'
@@ -31,6 +32,7 @@ export default function MemberDetailPage() {
   const { tripId, memberId } = useParams({ strict: false }) as { tripId: string, memberId: string }
   const navigate = useNavigate()
   const { data: trip, isLoading, refetch } = useTrip(tripId)
+  const access = useTripAccess(trip)
   const manageFunds = useManageFunds()
   const updateMember = useUpdateMember()
   const deleteMember = useDeleteMember()
@@ -69,12 +71,12 @@ export default function MemberDetailPage() {
 
   // EQUAL splits for disable/enable checkboxes
   const involvedEqualExpenses = useMemo(() => {
-    return involvedExpenses.filter(e => e.split_method === 'EQUAL')
-  }, [involvedExpenses])
+    return involvedExpenses.filter(e => e.split_method === 'EQUAL' && access.canEditExpense(e))
+  }, [involvedExpenses, access])
 
   const unInvolvedEqualExpenses = useMemo(() => {
-    return unInvolvedExpenses.filter(e => e.split_method === 'EQUAL')
-  }, [unInvolvedExpenses])
+    return unInvolvedExpenses.filter(e => e.split_method === 'EQUAL' && access.canEditExpense(e))
+  }, [unInvolvedExpenses, access])
 
   const memberFunds = useMemo(() => {
     return trip?.fund_transactions?.filter(f => f.member_id === memberId) || []
@@ -212,30 +214,30 @@ export default function MemberDetailPage() {
         </Button>
         <div className="flex items-center gap-2">
           <Button variant="outline" size="sm" onClick={() => setExportOpen(true)}>Export PDF</Button>
-          <Button size="sm" asChild className="rounded-full shadow-md shadow-primary/20 hover:shadow-lg transition-all h-9 px-4 font-bold">
+          {access.can('expenses.add') && <Button size="sm" asChild className="rounded-full shadow-md shadow-primary/20 hover:shadow-lg transition-all h-9 px-4 font-bold">
             <Link to="/trips/$tripId/expenses/new" params={{ tripId: tripId }} search={{ prefillMemberId: memberId }}>
               <Plus className="w-4 h-4 mr-1.5" /> Expense
             </Link>
-          </Button>
-          <DropdownMenu>
+          </Button>}
+          {(access.can('members.edit') || access.can('members.delete')) && <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="ghost" size="icon" aria-label="Member actions" className="rounded-full bg-muted/30 hover:bg-muted/50 border border-transparent hover:border-border/50 transition-all shadow-sm backdrop-blur-sm h-9 w-9">
                 <MoreVertical className="w-4 h-4 text-foreground/80" />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="glass border-border/50 rounded-2xl min-w-[180px] p-2 shadow-xl shadow-black/5">
-              <DropdownMenuItem onClick={() => { setEditName(member.name); setEditNote(member.note || ''); setOpenEdit(true); }} className="rounded-xl cursor-pointer font-medium p-2.5">
+              {access.can('members.edit') && <><DropdownMenuItem onClick={() => { setEditName(member.name); setEditNote(member.note || ''); setOpenEdit(true); }} className="rounded-xl cursor-pointer font-medium p-2.5">
                 <Edit className="w-4 h-4 mr-2 text-primary" /> Edit Details
               </DropdownMenuItem>
               <DropdownMenuSeparator className="bg-border/50" />
               <DropdownMenuItem onClick={() => setOpenStatusConfirm(true)} className={`rounded-xl cursor-pointer font-medium p-2.5 ${member.status === 'ACTIVE' ? 'text-destructive focus:text-destructive focus:bg-destructive/10' : 'text-green-800 dark:text-green-300 focus:text-green-600 focus:bg-green-500/10'}`}>
                 {member.status === 'ACTIVE' ? <><UserMinus className="w-4 h-4 mr-2" /> Disable Member</> : <><UserCheck className="w-4 h-4 mr-2" /> Enable Member</>}
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={handleDeleteMember} disabled={deleteMember.isPending} className="rounded-xl cursor-pointer font-medium p-2.5 text-red-700 dark:text-red-300 focus:text-red-600 focus:bg-red-500/10">
+              </DropdownMenuItem></>}
+              {access.can('members.delete') && <DropdownMenuItem onClick={handleDeleteMember} disabled={deleteMember.isPending} className="rounded-xl cursor-pointer font-medium p-2.5 text-red-700 dark:text-red-300 focus:text-red-600 focus:bg-red-500/10">
                 <Trash2 className="w-4 h-4 mr-2" /> Delete Member
-              </DropdownMenuItem>
+              </DropdownMenuItem>}
             </DropdownMenuContent>
-          </DropdownMenu>
+          </DropdownMenu>}
         </div>
       </div>
 
@@ -271,13 +273,13 @@ export default function MemberDetailPage() {
           <div className={`text-2xl sm:text-3xl font-black tracking-tight ${walletContribution < 0 ? 'text-destructive' : 'text-primary'}`}>
             {formatMoney(walletContribution, trip?.currency)}
           </div>
-          <div className="flex gap-2 mt-3 w-full">
+          {(access.can('wallet.add') || access.can('wallet.withdraw')) && <div className="flex gap-2 mt-3 w-full">
             <Dialog open={openFunds} onOpenChange={setOpenFunds}>
-              <DialogTrigger asChild>
+              {access.can('wallet.add') && <DialogTrigger asChild>
                 <Button size="sm" className="flex-1 rounded-xl shadow-md shadow-primary/20 h-8 text-xs font-bold" onClick={() => setActionType('ADD')}>
                   <Plus className="w-3 h-3 mr-1" /> Add
                 </Button>
-              </DialogTrigger>
+              </DialogTrigger>}
               <DialogContent className="glass rounded-3xl sm:rounded-3xl border-border/50">
                 <DialogHeader>
                   <DialogTitle>{actionType === 'ADD' ? 'Add Funds to Wallet' : 'Withdraw Funds'}</DialogTitle>
@@ -331,10 +333,10 @@ export default function MemberDetailPage() {
                 </Form>
               </DialogContent>
             </Dialog>
-            <Button size="sm" variant="secondary" className="flex-1 rounded-xl shadow-sm bg-background/80 hover:bg-background h-8 text-xs font-bold" onClick={() => { setActionType('REMOVE'); setOpenFunds(true); }}>
+            {access.can('wallet.withdraw') && <Button size="sm" variant="secondary" className="flex-1 rounded-xl shadow-sm bg-background/80 hover:bg-background h-8 text-xs font-bold" onClick={() => { setActionType('REMOVE'); setOpenFunds(true); }}>
               Withdraw
-            </Button>
-          </div>
+            </Button>}
+          </div>}
         </div>
       </div>
 
@@ -379,11 +381,11 @@ export default function MemberDetailPage() {
                             <div className="font-black text-base text-primary tabular-nums">{formatMoney(mySplit, trip?.currency)}</div>
                             <div className="text-[9px] text-muted-foreground font-bold uppercase tracking-wider">Total: {formatMoney(exp.amount_paise, trip?.currency)}</div>
                           </div>
-                          <Button asChild size="icon" variant="ghost" className="h-8 w-8 rounded-full bg-background/50 hover:bg-primary/10 hover:text-primary shadow-sm  transition-all border border-border/50 shrink-0">
+                          {access.canEditExpense(exp) && <Button asChild size="icon" variant="ghost" className="h-8 w-8 rounded-full bg-background/50 hover:bg-primary/10 hover:text-primary shadow-sm  transition-all border border-border/50 shrink-0">
                             <Link aria-label={`Edit ${exp.title}`} to="/trips/$tripId/expenses/$expenseId/edit" params={{ tripId: tripId, expenseId: exp.id }}>
                               <Edit className="w-3.5 h-3.5" />
                             </Link>
-                          </Button>
+                          </Button>}
                         </div>
                       </CardContent>
                     </Card>
@@ -408,11 +410,11 @@ export default function MemberDetailPage() {
                           {format(fromDateOnly(exp.expense_date), 'MMM d, yyyy')} • {formatMoney(exp.amount_paise, trip?.currency)}
                         </p>
                       </div>
-                      <Button asChild size="sm" variant="secondary" className="shadow-sm rounded-xl h-7 px-2 text-[10px] font-bold bg-background/80 hover:bg-background shrink-0">
+                      {access.canEditExpense(exp) && <Button asChild size="sm" variant="secondary" className="shadow-sm rounded-xl h-7 px-2 text-[10px] font-bold bg-background/80 hover:bg-background shrink-0">
                         <Link aria-label={`Edit ${exp.title}`} to="/trips/$tripId/expenses/$expenseId/edit" params={{ tripId: tripId, expenseId: exp.id }}>
                           Add <ArrowRight className="w-3 h-3 ml-1" />
                         </Link>
-                      </Button>
+                      </Button>}
                     </CardContent>
                   </Card>
                 ))}
@@ -501,7 +503,7 @@ export default function MemberDetailPage() {
       </Dialog>
 
       <Dialog open={openEdit} onOpenChange={setOpenEdit}>
-        <DialogContent className="glass border-border/50 max-h-[90vh] overflow-y-auto no-scrollbar rounded-3xl sm:rounded-3xl">
+        <DialogContent className="glass border-border/50 rounded-3xl sm:rounded-3xl">
           <DialogHeader>
             <DialogTitle>Edit Details</DialogTitle>
             <DialogDescription>Update this member's name and note.</DialogDescription>
@@ -580,7 +582,7 @@ export default function MemberDetailPage() {
             <DialogTitle>Delete member</DialogTitle>
             <DialogDescription>{hasFinancialHistory
               ? 'This member has financial history. Disable the member to keep existing expenses, payments and balances intact.'
-              : 'This will permanently remove this member from the trip.'}</DialogDescription>
+              : 'This will permanently remove this member from the event.'}</DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="outline" onClick={() => setOpenDeleteConfirm(false)}>Cancel</Button>

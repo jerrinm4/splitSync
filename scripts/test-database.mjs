@@ -2,6 +2,7 @@ import { PGlite } from '@electric-sql/pglite'
 import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto'
 import { readFile, readdir } from 'node:fs/promises'
 import assert from 'node:assert/strict'
+import { PERMISSIONS, PRESETS } from '../src/lib/permissions.ts'
 
 // Minimal Supabase platform schemas; every application migration runs unchanged.
 const db = new PGlite({ extensions: { pgcrypto } })
@@ -24,7 +25,14 @@ try {
     SELECT set_config('request.headers', '{}', false);
   `)
   const migrations = (await readdir('supabase/migrations')).filter(file => file.endsWith('.sql')).sort()
+  const early = { owner: '10000000-0000-4000-8000-000000000011', admin: '10000000-0000-4000-8000-000000000012', trip: '20000000-0000-4000-8000-000000000011' }
   for (const file of migrations) {
+    // A co-admin added before permissions existed.
+    if (file.endsWith('_admin_permissions.sql')) await db.exec(`
+      INSERT INTO auth.users VALUES ('${early.owner}', 'early-owner@example.test', NULL), ('${early.admin}', 'early-admin@example.test', NULL);
+      INSERT INTO trips (id, owner_id, name) VALUES ('${early.trip}', '${early.owner}', 'Early');
+      INSERT INTO trip_admins (trip_id, user_id) VALUES ('${early.trip}', '${early.admin}');
+    `)
     try { await db.exec(await readFile(`supabase/migrations/${file}`, 'utf8')) }
     catch (error) { throw new Error(`Migration ${file}: ${error.message}`, { cause: error }) }
   }
@@ -134,6 +142,10 @@ try {
   await db.query('DELETE FROM trip_members WHERE id = $1', [memberId])
   assert.deepEqual((await history(memberId)).map(e => e.action), ['DELETE', 'UPDATE', 'CREATE'])
   assert.deepEqual((await history()).find(e => e.entity_type === 'GROUP').after_data.members, ['Alice', 'Cara'])
+  assert.equal((await db.query('SELECT kind FROM trips WHERE id = $1', [trip])).rows[0].kind, 'TRIP', 'everything saved before event types stays a trip')
+  await assert.rejects(db.query("UPDATE trips SET kind = 'BANK' WHERE id = $1", [trip]), /trips_kind_check/)
+  await db.query("UPDATE trips SET kind = 'WEDDING' WHERE id = $1", [trip])
+  assert.deepEqual((await db.query("SELECT before_data->>'kind' AS before, after_data->>'kind' AS after FROM audit_logs WHERE entity_type = 'TRIP' AND action = 'UPDATE' AND after_data->>'kind' = 'WEDDING'")).rows, [{ before: 'TRIP', after: 'WEDDING' }], 'changing the type is in the history')
   await db.query("UPDATE trips SET share_pin = '9876', share_token = 'secret-token' WHERE id = $1", [trip])
   const shareEntry = (await history(trip))[0]
   assert.ok(shareEntry.after_data.share_pin_changed && shareEntry.after_data.share_link_changed)
@@ -182,6 +194,19 @@ try {
   await login(owner)
   await saveUpi({ enabled: false })
   assert.equal((await visibleUpi()).length, 0, 'a disabled collection is hidden')
+
+  // The short payment address finds one shared event, and only with the whole code. The PIN still applies.
+  const token = 'ab12cd34-ef56-4a78-9b01-23456789abcd'
+  const setSharing = async (value, enabled) => { await login(owner); await db.query('UPDATE trips SET share_token = $2, share_enabled = $3 WHERE id = $1', [trip, value, enabled]) }
+  const openPayLink = async code => { await login('', 'anon'); return (await db.query('SELECT open_pay_link($1) AS token', [code])).rows[0].token }
+  await setSharing(token, true)
+  assert.equal(await openPayLink('ab12cd34ef564a78'), token)
+  for (const code of ['ab12cd34ef564a7', 'ab12cd34ef564a79', 'ab12cd34-ef56-4a', token, '', null]) assert.equal(await openPayLink(code), null, `${code} opens nothing`)
+  await login('', 'anon', { 'x-share-token': token })
+  assert.equal((await db.query('SELECT id FROM trips')).rows.length, 0, 'the short address does not get around the PIN')
+  await setSharing(token, false)
+  assert.equal(await openPayLink('ab12cd34ef564a78'), null, 'turning sharing off also turns off the short address')
+  await setSharing('test-token', true)
   await login(owner)
   await saveUpi()
   await db.query('UPDATE trips SET share_enabled = false WHERE id = $1', [trip])
@@ -209,7 +234,147 @@ try {
   await assert.rejects(refund(-1, crypto.randomUUID()), /Invalid amount/)
   await db.query('DELETE FROM trips WHERE id = $1', [trip])
   assert.equal((await db.query('SELECT count(*)::int AS n FROM expense_payers')).rows[0].n, 0, 'whole-trip deletion can cascade')
-  console.log(`Database checks passed: ${migrations.length} migrations; owner/admin writes, idempotency, input validation, stale edits, RLS, PIN sharing, receipt ownership, history protection, wallet refunds, activity details, paging and UPI access.`)
+
+  // Co-admin permissions: what each preset allows and refuses, through the app's functions and direct table writes.
+  await db.exec('RESET ROLE')
+  assert.deepEqual((await db.query('SELECT trip_permission_keys() AS keys')).rows[0].keys, [...PERMISSIONS], 'the app and the database use the same permission list')
+  assert.deepEqual((await db.query('SELECT permissions FROM trip_admins WHERE trip_id = $1', [early.trip])).rows[0].permissions, [...PERMISSIONS], 'co-admins from before keep full access')
+  const event = '20000000-0000-4000-8000-000000000021'
+  const [asha, ravi, spare] = [1, 2, 3].map(index => `30000000-0000-4000-8000-00000000002${index}`)
+  const [category, group] = ['40000000-0000-4000-8000-000000000021', '50000000-0000-4000-8000-000000000021']
+  await db.exec(`
+    INSERT INTO trips (id, owner_id, name, share_enabled, share_token) VALUES ('${event}', '${owner}', 'Presets', true, 'preset-token');
+    INSERT INTO trip_members (id, trip_id, name) VALUES ('${asha}', '${event}', 'Asha'), ('${ravi}', '${event}', 'Ravi'), ('${spare}', '${event}', 'Spare');
+    INSERT INTO expense_categories (id, trip_id, name) VALUES ('${category}', '${event}', 'Food');
+    INSERT INTO trip_member_groups (id, trip_id, name, member_ids) VALUES ('${group}', '${event}', 'Pair', ARRAY['${asha}', '${ravi}']::uuid[]);
+  `)
+  const half = JSON.stringify([{ member_id: asha, amount_paise: 500 }, { member_id: ravi, amount_paise: 500 }])
+  const addExpense = async () => (await db.query(`SELECT create_expense(p_trip_id => $1::uuid, p_title => 'Lunch', p_amount_paise => 1000::bigint, p_expense_date => '2026-12-27'::date,
+    p_payment_source => 'MEMBER', p_paid_by_member_id => $2::uuid, p_split_method => 'EQUAL', p_note => '', p_idempotency_key => $3::uuid, p_splits => $4::jsonb) AS id`,
+  [event, asha, crypto.randomUUID(), half])).rows[0].id
+  const editExpense = expense => db.query(`SELECT update_expense(p_expense_id => $1::uuid, p_title => 'Late lunch', p_amount_paise => 1000::bigint, p_expense_date => '2026-12-27'::date,
+    p_payment_source => 'MEMBER', p_paid_by_member_id => $2::uuid, p_split_method => 'EQUAL', p_note => '', p_splits => $3::jsonb)`, [expense, asha, half])
+  const funds = action => db.query(`SELECT ${action}($1::uuid, $2::uuid, 100::bigint, '', $3::uuid)`, [event, asha, crypto.randomUUID()])
+  await login(owner)
+  const othersExpense = await addExpense()
+  await db.query("SELECT add_funds($1::uuid, $2::uuid, 5000::bigint, '', $3::uuid)", [event, asha, crypto.randomUUID()])
+  await db.query("SELECT add_trip_admin_by_email($1::uuid, 'admin@example.test', $2::text[])", [event, ['expenses.add']])
+  await login(admin)
+  const ownExpense = await addExpense()
+
+  // Each write is undone, so every preset starts from the same event. A refusal is an access error or no matching row.
+  const allowed = async write => {
+    await db.exec('BEGIN')
+    try {
+      const result = await write()
+      await db.exec('SET CONSTRAINTS ALL IMMEDIATE')
+      return result?.rows ? result.rows.length > 0 : true
+    } catch (error) {
+      // Outsiders cannot see the expense, so the member check answers before the access rules do.
+      if (error.code !== '42501' && !/Members must belong/.test(error.message)) throw error
+      return false
+    } finally { await db.exec('ROLLBACK') }
+  }
+  const row = (text, values) => () => db.query(`${text} RETURNING *`, values)
+  const writes = {
+    'expenses.add': addExpense,
+    'edit own': () => editExpense(ownExpense),
+    'edit other': () => editExpense(othersExpense),
+    'edit own directly': row("UPDATE expenses SET title = 'x' WHERE id = $1", [ownExpense]),
+    'edit other directly': row("UPDATE expenses SET title = 'x' WHERE id = $1", [othersExpense]),
+    'delete own': row('DELETE FROM expenses WHERE id = $1', [ownExpense]),
+    'delete other': row('DELETE FROM expenses WHERE id = $1', [othersExpense]),
+    'change own payers': row('UPDATE expense_payers SET member_id = $2 WHERE expense_id = $1', [ownExpense, ravi]),
+    'add own payer': row('INSERT INTO expense_payers (expense_id, member_id, amount_paise) VALUES ($1, $2, 100)', [ownExpense, ravi]),
+    'add other payer': row('INSERT INTO expense_payers (expense_id, member_id, amount_paise) VALUES ($1, $2, 100)', [othersExpense, ravi]),
+    'members.add': row("INSERT INTO trip_members (trip_id, name) VALUES ($1, 'New')", [event]),
+    'members.edit': row("UPDATE trip_members SET name = 'x' WHERE id = $1", [asha]),
+    'members.delete': row('DELETE FROM trip_members WHERE id = $1', [spare]),
+    'add group': row("INSERT INTO trip_member_groups (trip_id, name) VALUES ($1, 'New')", [event]),
+    'edit group': row("UPDATE trip_member_groups SET name = 'x' WHERE id = $1", [group]),
+    'delete group': row('DELETE FROM trip_member_groups WHERE id = $1', [group]),
+    'categories.add': row("INSERT INTO expense_categories (trip_id, name) VALUES ($1, 'New')", [event]),
+    'categories.edit': row("UPDATE expense_categories SET name = 'x' WHERE id = $1", [category]),
+    'categories.delete': row('DELETE FROM expense_categories WHERE id = $1', [category]),
+    'wallet.add': () => funds('add_funds'),
+    'wallet.withdraw': () => funds('remove_funds'),
+    'delete wallet entry': row('DELETE FROM fund_transactions WHERE trip_id = $1', [event]),
+    'rename event': row("UPDATE trips SET name = 'x', kind = 'WEDDING' WHERE id = $1", [event]),
+    'change rounding': row("UPDATE trips SET rounding_mode = 'CEIL', show_estimated_per_head = false WHERE id = $1", [event]),
+    'turn sharing off': row('UPDATE trips SET share_enabled = false WHERE id = $1', [event]),
+    'change link and PIN': row("UPDATE trips SET share_token = 'new', share_pin = '1' WHERE id = $1", [event]),
+    'add receipt': row("INSERT INTO storage.objects (bucket_id, name) VALUES ('receipts', $1)", [`${event}/new.png`]),
+    'delete receipt': row("DELETE FROM storage.objects WHERE name = $1", [`${event}/old.png`]),
+    'invent expense history': row("INSERT INTO audit_logs (trip_id, actor_user_id, entity_type, entity_id, action) VALUES ($1, $2, 'EXPENSE', $1, 'UPDATE')", [event, admin]),
+    'invent member history': row("INSERT INTO audit_logs (trip_id, actor_user_id, entity_type, entity_id, action) VALUES ($1, $2, 'MEMBER', $1, 'UPDATE')", [event, admin]),
+    'raise own access': row('UPDATE trip_admins SET permissions = trip_permission_keys() WHERE trip_id = $1', [event]),
+    'add a co-admin': row('INSERT INTO trip_admins (trip_id, user_id) VALUES ($1, $2)', [event, outsider]),
+    'remove a co-admin': row('DELETE FROM trip_admins WHERE trip_id = $1', [event]),
+    'delete event': row('DELETE FROM trips WHERE id = $1', [event]),
+  }
+  // Which permission each write needs; any one of the list is enough. An empty list means owner only.
+  const needs = {
+    'edit own': ['expenses.edit', 'expenses.edit_own'], 'edit other': ['expenses.edit'],
+    'edit own directly': ['expenses.edit', 'expenses.edit_own'], 'edit other directly': ['expenses.edit'],
+    'delete own': ['expenses.delete', 'expenses.delete_own'], 'delete other': ['expenses.delete'],
+    'change own payers': ['expenses.edit', 'expenses.edit_own'], 'add own payer': ['expenses.edit', 'expenses.edit_own'], 'add other payer': ['expenses.edit'],
+    'add group': ['members.add'], 'edit group': ['members.edit'], 'delete group': ['members.delete'], 'delete wallet entry': [],
+    'rename event': ['settings'], 'change rounding': ['settings'], 'turn sharing off': ['sharing'], 'change link and PIN': ['sharing'],
+    'add receipt': ['expenses.add', 'expenses.edit', 'expenses.edit_own'], 'delete receipt': ['expenses.edit'],
+    'invent expense history': ['expenses.add', 'expenses.edit', 'expenses.edit_own'], 'invent member history': [],
+    'raise own access': [], 'add a co-admin': [], 'remove a co-admin': [], 'delete event': [],
+  }
+  await db.exec('RESET ROLE')
+  await db.query("INSERT INTO storage.objects (bucket_id, name) VALUES ('receipts', $1)", [`${event}/old.png`])
+  const setAccess = async permissions => {
+    await login(owner)
+    assert.equal((await db.query('UPDATE trip_admins SET permissions = $2 WHERE trip_id = $1 RETURNING user_id', [event, permissions])).rows.length, 1)
+    await login(admin)
+  }
+  // Every preset, then every permission alone, so no permission quietly brings another with it.
+  const accessLists = [...PRESETS.map(preset => [preset.id, preset.permissions]), ...PERMISSIONS.map(key => [`only ${key}`, [key]])]
+  for (const [name, permissions] of accessLists) {
+    await setAccess(permissions)
+    for (const [write, run] of Object.entries(writes)) {
+      const expected = (needs[write] || [write]).some(key => permissions.includes(key))
+      assert.equal(await allowed(run), expected, `${name}: ${write} should be ${expected ? 'allowed' : 'refused'}`)
+    }
+    assert.equal((await db.query('SELECT count(*)::int AS n FROM expenses WHERE trip_id = $1', [event])).rows[0].n, 2, `${name}: can still see the event`)
+  }
+  await login(owner)
+  for (const [write, run] of Object.entries(writes)) {
+    if (write.startsWith('invent')) continue // These rows name the co-admin as the author.
+    assert.equal(await allowed(run), true, `the owner can always: ${write}`)
+  }
+
+  // Making someone else's expense your own would get around "delete only their own".
+  await setAccess(['expenses.edit', 'expenses.delete_own'])
+  await assert.rejects(db.query('UPDATE expenses SET created_by = $2 WHERE id = $1', [othersExpense, admin]), /cannot be changed/)
+  await assert.rejects(db.query('UPDATE expenses SET trip_id = $2 WHERE id = $1', [othersExpense, trip]), /cannot be changed/)
+  // The lock that keeps two withdrawals from using the same money must still find the event.
+  await setAccess(['wallet.withdraw'])
+  await db.exec('BEGIN')
+  assert.equal((await db.query('SELECT 1 FROM trips WHERE id = $1 FOR UPDATE', [event])).rows.length, 1, 'a co-admin without settings access can still lock the event')
+  await db.exec('ROLLBACK')
+
+  await login(owner)
+  await assert.rejects(db.query("UPDATE trip_admins SET permissions = '{everything}' WHERE trip_id = $1", [event]), /trip_admins_permissions_known/)
+  const listed = (await db.query('SELECT * FROM get_trip_admins($1::uuid)', [event])).rows
+  assert.deepEqual(listed.map(item => [item.email, item.permissions]), [['admin@example.test', ['wallet.withdraw']]])
+  const accessEntry = (await db.query("SELECT * FROM get_trip_audit_logs($1::uuid, $2::uuid)", [event, admin])).rows[0]
+  assert.deepEqual([accessEntry.action, accessEntry.before_data.permissions, accessEntry.after_data.permissions], ['UPDATE', ['expenses.edit', 'expenses.delete_own'], ['wallet.withdraw']], 'access changes are in the history')
+  await db.query("SELECT add_trip_admin_by_email($1::uuid, 'admin@example.test', $2::text[])", [event, ['settings']])
+  await db.query("SELECT add_trip_admin_by_email($1::uuid, 'admin@example.test')", [event])
+  assert.deepEqual((await db.query('SELECT permissions FROM trip_admins WHERE trip_id = $1', [event])).rows, [{ permissions: ['settings'] }], 'adding someone again only changes access when it is given')
+  await db.query("SELECT add_trip_admin_by_email($1::uuid, 'other@example.test')", [event])
+  assert.deepEqual((await db.query('SELECT permissions FROM trip_admins WHERE trip_id = $1 AND user_id = $2', [event, outsider])).rows[0].permissions, [...PERMISSIONS], 'older app versions still add co-admins with full access')
+  await login(outsider)
+  assert.equal(await allowed(writes['edit other']), true)
+  await db.exec('RESET ROLE')
+  await db.query('DELETE FROM trip_admins WHERE trip_id = $1 AND user_id = $2', [event, outsider])
+  await login(outsider)
+  for (const [write, run] of Object.entries(writes)) assert.equal(await allowed(run), false, `someone who is not a co-admin cannot: ${write}`)
+  console.log(`Database checks passed: ${migrations.length} migrations; owner/admin writes, idempotency, input validation, stale edits, RLS, PIN sharing, receipt ownership, history protection, wallet refunds, activity details, paging, UPI access and ${accessLists.length} co-admin access lists.`)
 } finally {
   await db.close()
 }

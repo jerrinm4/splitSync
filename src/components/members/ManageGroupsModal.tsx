@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import { useAddMemberGroup, useUpdateMemberGroup, useDeleteMemberGroup } from '@/features/members/hooks/useMemberGroups'
+import { useTrip } from '@/features/trips/hooks/useTrip'
+import { useTripAccess } from '@/features/trips/hooks/useTripAccess'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -17,6 +19,7 @@ interface ManageGroupsModalProps {
 }
 
 export function ManageGroupsModal({ tripId, members, groups, trigger }: ManageGroupsModalProps) {
+  const { can } = useTripAccess(useTrip(tripId).data)
   const [open, setOpen] = useState(false)
   const [editingGroupId, setEditingGroupId] = useState<string | null>(null)
 
@@ -104,6 +107,8 @@ export function ManageGroupsModal({ tripId, members, groups, trigger }: ManageGr
     setSelectedMemberIds(next)
   }
 
+  if (!can('members.add') && !can('members.edit') && !can('members.delete')) return null
+
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>
@@ -114,7 +119,7 @@ export function ManageGroupsModal({ tripId, members, groups, trigger }: ManageGr
           </Button>
         )}
       </DialogTrigger>
-      <DialogContent className="glass border border-border/50 max-w-md max-h-[90vh] overflow-y-auto no-scrollbar">
+      <DialogContent className="glass border border-border/50 max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Users className="w-5 h-5 text-primary" />
@@ -134,12 +139,12 @@ export function ManageGroupsModal({ tripId, members, groups, trigger }: ManageGr
                       <div className="text-xs text-muted-foreground">{g.member_ids?.length || 0} {g.id === ALL_GROUP_ID ? 'active members, updated automatically' : 'members'}</div>
                     </div>
                     {g.id !== ALL_GROUP_ID && <div className="flex gap-1">
-                      <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-foreground" aria-label={`Edit group ${g.name}`} onClick={() => handleEdit(g)}>
+                      {can('members.edit') && <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-foreground" aria-label={`Edit group ${g.name}`} onClick={() => handleEdit(g)}>
                         <Pencil className="w-4 h-4" />
-                      </Button>
-                      <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:bg-destructive/10" aria-label={`Delete group ${g.name}`} onClick={() => handleDelete(g.id)}>
+                      </Button>}
+                      {can('members.delete') && <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:bg-destructive/10" aria-label={`Delete group ${g.name}`} onClick={() => handleDelete(g.id)}>
                         <Trash2 className="w-4 h-4" />
-                      </Button>
+                      </Button>}
                     </div>}
                   </div>
                 ))}
@@ -147,7 +152,7 @@ export function ManageGroupsModal({ tripId, members, groups, trigger }: ManageGr
             </div>
           )}
 
-          <div className="space-y-4 p-4 rounded-xl border border-border/50 bg-background/30">
+          {(editingGroupId || can('members.add')) && <div className="space-y-4 p-4 rounded-xl border border-border/50 bg-background/30">
             <div className="flex items-center justify-between mb-2">
               <Label className="font-bold text-sm">
                 {editingGroupId ? 'Edit Group' : 'Create New Group'}
@@ -206,7 +211,7 @@ export function ManageGroupsModal({ tripId, members, groups, trigger }: ManageGr
                 <><Plus className="w-4 h-4 mr-2" /> Create Group</>
               )}
             </Button>
-          </div>
+          </div>}
 
         </div>
       </DialogContent>

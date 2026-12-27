@@ -6,7 +6,7 @@ export function LoadError({ retry }: { retry: () => unknown }) {
   return (
     <section role="alert" className="mx-auto max-w-md space-y-4 p-6 text-center">
       <h1 className="text-2xl font-bold">Could not load this page</h1>
-      <p className="text-muted-foreground">{online ? 'Check your connection and try again. The trip may also have been removed or your access changed.' : 'You’re offline, and this page is not saved on this device yet. Connect to the internet and try again.'}</p>
+      <p className="text-muted-foreground">{online ? 'Check your connection and try again. The event may also have been removed or your access changed.' : 'You’re offline, and this page is not saved on this device yet. Connect to the internet and try again.'}</p>
       <Button onClick={() => { void retry() }}>Try again</Button>
     </section>
   )

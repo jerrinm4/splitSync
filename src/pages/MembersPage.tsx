@@ -6,25 +6,30 @@ import { useState, useMemo } from 'react'
 import { useParams, Link } from '@tanstack/react-router'
 import { useMembers, useAddMember } from '@/features/members/hooks/useMembers'
 import { useTrip } from '@/features/trips/hooks/useTrip'
+import { useTripAccess } from '@/features/trips/hooks/useTripAccess'
 import { useUpdateExpense } from '@/features/expenses/hooks/useExpenses'
+import { sameName } from '@/lib/people'
 import { calculateEqualSplits, formatMoney, applyRounding } from '@/lib/money'
 import type { RoundingMode } from '@/lib/money'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogDescription } from '@/components/ui/dialog'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
 import { useToast } from '@/hooks/use-toast'
 import { Checkbox } from '@/components/ui/checkbox'
+import { AddPeopleFields } from '@/components/members/AddPeopleFields'
+import { CopyMenu } from '@/components/members/CopyMenu'
 import { ManageGroupsModal } from '@/components/members/ManageGroupsModal'
-import { ChevronRight, UserPlus, Receipt, TrendingUp, TrendingDown, RefreshCcw, Download, Search, Filter, ArrowUpDown, Wallet, Copy } from 'lucide-react'
+import { usePastPeople } from '@/features/members/hooks/usePastPeople'
+import { ChevronRight, UserPlus, Receipt, TrendingUp, TrendingDown, RefreshCcw, Download, Search, Filter, ArrowUpDown, Wallet } from 'lucide-react'
 import { ConfirmModal } from '@/components/ui/confirm-modal'
 
 export default function MembersPage() {
   const { tripId } = useParams({ strict: false }) as { tripId: string }
   const { data: members, isLoading: membersLoading } = useMembers(tripId)
   const { data: trip, isLoading: tripLoading, refetch } = useTrip(tripId)
+  const access = useTripAccess(trip)
 
   const addMember = useAddMember()
   const updateExpense = useUpdateExpense()
@@ -33,6 +38,11 @@ export default function MembersPage() {
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
   const [note, setNote] = useState('')
+  const [chosen, setChosen] = useState<string[]>([])
+  const pastPeople = usePastPeople(tripId, members, open)
+  const typedName = chosen.some(person => sameName(person) === sameName(name)) ? '' : name.trim()
+  const newNames = [...chosen, ...(typedName ? [typedName] : [])]
+  const newPeople = newNames.length === 1 ? newNames[0]! : `${newNames.length} people`
   const [selectedPastExpenses, setSelectedPastExpenses] = useState<string[]>([])
   const [exportAction, setExportAction] = useState<(() => Promise<void>) | null>(null)
 
@@ -42,18 +52,25 @@ export default function MembersPage() {
 
   const equalExpenses = useMemo(() => {
     if (!trip?.expenses) return []
-    return trip.expenses.filter(e => e.split_method === 'EQUAL')
-  }, [trip])
+    return trip.expenses.filter(e => e.split_method === 'EQUAL' && access.canEditExpense(e))
+  }, [trip, access])
 
   const handleAddMember = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!name.trim()) return
+    if (!newNames.length) return
 
+    const newIds: string[] = []
     try {
-      const newMember = await addMember.mutateAsync({ tripId, name, note })
+      for (const person of newNames) {
+        const isTyped = person === typedName
+        newIds.push((await addMember.mutateAsync({ tripId, name: person, note: isTyped ? note : '' })).id)
+        // If a later one fails, trying again must not add this person twice.
+        if (isTyped) setName('')
+        else setChosen(current => current.filter(other => other !== person))
+      }
 
       if (selectedPastExpenses.length > 0) {
-        toast({ title: 'Member added', description: `Updating ${selectedPastExpenses.length} past expenses...` })
+        toast({ title: newIds.length > 1 ? 'Members added' : 'Member added', description: `Updating ${selectedPastExpenses.length} past expenses...` })
 
         for (const expId of selectedPastExpenses) {
           const expToUpdate = equalExpenses.find(e => e.id === expId)
@@ -62,7 +79,7 @@ export default function MembersPage() {
           const existingSplits = (expToUpdate as any).expense_splits || []
           const uniqueMemberIds = Array.from(new Set([
             ...existingSplits.map((s: any) => s.member_id),
-            newMember.id // Include the newly created member!
+            ...newIds
           ]))
 
           const newSplits = calculateEqualSplits(expToUpdate.amount_paise, uniqueMemberIds)
@@ -85,17 +102,20 @@ export default function MembersPage() {
             receiptUrl: expToUpdate.receipt_url || undefined
           })
         }
-        toast({ title: 'Success!', description: `${name} was added to ${selectedPastExpenses.length} past expenses.` })
+        toast({ title: 'Success!', description: `Added ${newPeople} to ${selectedPastExpenses.length} past expenses.` })
       } else {
-        toast({ title: 'Member added' })
+        toast({ title: newIds.length > 1 ? `${newIds.length} members added` : 'Member added' })
       }
 
       setOpen(false)
       setName('')
+      setChosen([])
       setNote('')
       setSelectedPastExpenses([])
     } catch (err: any) {
-      toast({ title: 'Error adding member', description: err.message, variant: 'destructive' })
+      const everyoneAdded = newIds.length === newNames.length
+      if (everyoneAdded) setOpen(false)
+      toast({ title: everyoneAdded ? 'Added, but not to every past expense' : 'Error adding member', description: err.message, variant: 'destructive' })
     }
   }
 
@@ -103,26 +123,9 @@ export default function MembersPage() {
     trip?.trip_members || [], trip?.expenses || [], trip?.fund_transactions || []
   ), [trip])
 
-  const filteredAndSortedMembers = useMemo(() => {
+  const sortedMembers = useMemo(() => {
     if (!members) return []
-    let result = [...members]
-
-    if (searchQuery) {
-      const lowerQ = searchQuery.toLowerCase()
-      result = result.filter(m => m.name.toLowerCase().includes(lowerQ) || m.note?.toLowerCase().includes(lowerQ))
-    }
-
-    if (filterType === 'ACTIVE') {
-      result = result.filter(m => m.status !== 'INACTIVE')
-    } else if (filterType === 'INACTIVE') {
-      result = result.filter(m => m.status === 'INACTIVE')
-    } else if (filterType === 'OWES') {
-      result = result.filter(m => (memberBalances[m.id]?.finalBalance || 0) < 0)
-    } else if (filterType === 'GETS_BACK') {
-      result = result.filter(m => (memberBalances[m.id]?.finalBalance || 0) > 0)
-    } else if (filterType === 'SETTLED') {
-      result = result.filter(m => (memberBalances[m.id]?.finalBalance || 0) === 0)
-    }
+    const result = [...members]
 
     switch (sortType) {
       case 'NAME_ASC':
@@ -153,7 +156,30 @@ export default function MembersPage() {
     }
 
     return result
-  }, [members, searchQuery, filterType, sortType, memberBalances])
+  }, [members, sortType, memberBalances])
+
+  const filteredAndSortedMembers = useMemo(() => {
+    let result = sortedMembers
+
+    if (searchQuery) {
+      const lowerQ = searchQuery.toLowerCase()
+      result = result.filter(m => m.name.toLowerCase().includes(lowerQ) || m.note?.toLowerCase().includes(lowerQ))
+    }
+
+    if (filterType === 'ACTIVE') {
+      result = result.filter(m => m.status !== 'INACTIVE')
+    } else if (filterType === 'INACTIVE') {
+      result = result.filter(m => m.status === 'INACTIVE')
+    } else if (filterType === 'OWES') {
+      result = result.filter(m => (memberBalances[m.id]?.finalBalance || 0) < 0)
+    } else if (filterType === 'GETS_BACK') {
+      result = result.filter(m => (memberBalances[m.id]?.finalBalance || 0) > 0)
+    } else if (filterType === 'SETTLED') {
+      result = result.filter(m => (memberBalances[m.id]?.finalBalance || 0) === 0)
+    }
+
+    return result
+  }, [sortedMembers, searchQuery, filterType, memberBalances])
 
   const memberExpenseCounts = useMemo(() => {
     const counts: Record<string, number> = {}
@@ -204,56 +230,6 @@ export default function MembersPage() {
     )
   }
 
-  const handleCopyFundSummary = async (isDetailed: boolean = false) => {
-    if (!members || !trip) return
-
-    let text = isDetailed ? `*🧾 Detailed Ledger 📊*\n-----------------------------\n` : `*💰 Fund Overview ✨*\n-----------------------------\n`
-    let total = 0
-    let index = 1
-
-    filteredAndSortedMembers.forEach(member => {
-      const stats = memberBalances[member.id] || { totalPaid: 0, totalOwed: 0, walletContribution: 0, finalBalance: 0 }
-      const memberTotal = stats.totalPaid + stats.walletContribution
-
-      if (memberTotal > 0) {
-        text += `${index}. ${member.name} - ${formatMoney(memberTotal, trip.currency)}✅\n`
-        total += memberTotal
-      } else {
-        text += `${index}. ${member.name} 🚨\n`
-      }
-      index++
-    })
-
-    const billedExpensesList = trip.expenses?.filter(e => e.is_paid !== false) || [];
-    const totalBilledExpenses = billedExpensesList.reduce((sum, exp) => sum + exp.amount_paise, 0);
-
-    if (isDetailed) {
-      text += `-----------------------------\n*Total Paid: ${formatMoney(total, trip.currency)}*\n*Total Used: ${formatMoney(totalBilledExpenses, trip.currency)}*\n-----------------------------\n`
-      if (billedExpensesList.length > 0) {
-        text += `\n*Expenses*\n-----------------------------\n`
-        billedExpensesList.forEach(exp => {
-          const catName = trip.expense_categories?.find(c => c.id === exp.category_id)?.name || 'General'
-          text += `${exp.title} (${catName}) - ${formatMoney(exp.amount_paise, trip.currency)}\n`
-        })
-        text += `-----------------------------\n`
-      }
-      text += `*Remaining Balance: ${formatMoney(total - totalBilledExpenses, trip.currency)}*\n-----------------------------`
-    } else {
-      text += `-----------------------------\n*Total: ${formatMoney(total, trip.currency)}*\n*Total Used: ${formatMoney(totalBilledExpenses, trip.currency)}*\n-----------------------------`
-    }
-
-    if (navigator.clipboard && window.isSecureContext) {
-      try {
-        await navigator.clipboard.writeText(text)
-        toast({ title: 'Summary copied to clipboard!' })
-      } catch {
-        toast({ title: 'Failed to copy', variant: 'destructive' })
-      }
-    } else {
-      toast({ title: 'Clipboard not supported', variant: 'destructive' })
-    }
-  }
-
   if (membersLoading || tripLoading) return <div className="flex justify-center items-center h-40"><div className="animate-pulse text-primary">Loading members...</div></div>
   if (!trip) return <LoadError retry={refetch} />
 
@@ -262,36 +238,7 @@ export default function MembersPage() {
       <div className="flex flex-wrap gap-3 items-center justify-between">
         <h1 className="text-3xl font-bold tracking-tight">Members</h1>
         <div className="flex gap-2">
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="outline" className="rounded-full shadow-sm hidden sm:flex">
-                <Copy className="w-4 h-4 sm:mr-2" /> <span className="hidden sm:inline">Copy</span>
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onClick={() => handleCopyFundSummary(false)}>
-                Copy Summary
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => handleCopyFundSummary(true)}>
-                Copy Detailed
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="outline" className="rounded-full shadow-sm sm:hidden w-9 h-9 p-0" title="Copy Fund Summary">
-                <Copy className="w-4 h-4" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onClick={() => handleCopyFundSummary(false)}>
-                Copy Summary
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => handleCopyFundSummary(true)}>
-                Copy Detailed
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <CopyMenu trip={trip} members={sortedMembers} balances={memberBalances} />
           <Button variant="outline" aria-label="Export member balances as PDF" onClick={() => setExportAction(() => async () => { const { exportMembersPDF } = await import('@/lib/pdf'); await exportMembersPDF(trip, members || []) })} className="rounded-full shadow-sm">
             <Download className="w-4 h-4 sm:mr-2" /> <span className="hidden sm:inline">Export</span>
           </Button>
@@ -302,28 +249,25 @@ export default function MembersPage() {
             groups={trip?.trip_member_groups || []}
           />
 
-          <Dialog open={open} onOpenChange={(o) => {
+          {access.can('members.add') && <Dialog open={open} onOpenChange={(o) => {
             setOpen(o)
-            if (!o) { setName(''); setNote(''); setSelectedPastExpenses([]); }
+            if (!o) { setName(''); setChosen([]); setNote(''); setSelectedPastExpenses([]) }
           }}>
             <DialogTrigger asChild>
               <Button aria-label="Add member" className="rounded-full shadow-lg shadow-primary/20"><UserPlus className="w-4 h-4 sm:mr-2" /> <span className="hidden sm:inline">Add Member</span></Button>
             </DialogTrigger>
-            <DialogContent className="glass border border-border/50 max-h-[90vh] overflow-y-auto no-scrollbar">
+            <DialogContent className="glass border border-border/50">
               <DialogHeader>
-                <DialogTitle>Add a new member</DialogTitle>
-            <DialogDescription>Add a traveler and optionally include them in existing equal-split expenses.</DialogDescription>
+                <DialogTitle>Add members</DialogTitle>
+                <DialogDescription>Add people and, if you want, include them in expenses that are already split equally.</DialogDescription>
               </DialogHeader>
               <form onSubmit={handleAddMember} className="space-y-6 pt-2">
                 <div className="space-y-4">
-                  <div className="space-y-2">
-                    <Label htmlFor="name">Name</Label>
-                    <Input id="name" value={name} onChange={(e) => setName(e.target.value)} required className="bg-background/50" placeholder="Enter name" />
-                  </div>
-                  <div className="space-y-2">
+                  <AddPeopleFields name={name} onName={setName} suggestions={pastPeople} chosen={chosen} onChosen={setChosen} existing={(members || []).map(member => member.name)} />
+                  {(!chosen.length || typedName) && <div className="space-y-2">
                     <Label htmlFor="note">Note (Optional)</Label>
                     <Input id="note" value={note} onChange={(e) => setNote(e.target.value)} className="bg-background/50" placeholder="Enter note" />
-                  </div>
+                  </div>}
                 </div>
 
                 {equalExpenses.length > 0 && (
@@ -331,7 +275,7 @@ export default function MembersPage() {
                     <div className="flex items-center text-sm font-semibold text-primary">
                       <RefreshCcw className="w-4 h-4 mr-2" /> Auto-split Past Expenses?
                     </div>
-                    <p className="text-xs text-muted-foreground">Select past EQUAL expenses to retroactively add {name || 'this member'} to.</p>
+                    <p className="text-xs text-muted-foreground">Select past EQUAL expenses to add {newNames.length ? newPeople : 'this member'} to.</p>
 
                     <div className="space-y-2 max-h-40 overflow-y-auto pr-2 no-scrollbar">
                       {equalExpenses.map(exp => {
@@ -339,7 +283,7 @@ export default function MembersPage() {
                         const splits = (exp as any).expense_splits || []
                         const currentMemberCount = new Set(splits.map((s: any) => s.member_id)).size
                         const currentAmountPerPerson = currentMemberCount > 0 ? exp.amount_paise / currentMemberCount : 0
-                        const newAmountPerPerson = exp.amount_paise / (currentMemberCount + 1)
+                        const newAmountPerPerson = exp.amount_paise / (currentMemberCount + Math.max(newNames.length, 1))
 
                         return (
                           <div key={exp.id} className={`flex flex-col p-3 rounded-lg border transition-all cursor-pointer ${isSelected ? 'bg-primary/5 border-primary/30 shadow-sm' : 'bg-background/50 border-border/30 '}`} onClick={() => toggleExpenseSelection(exp.id, !isSelected)}>
@@ -374,11 +318,11 @@ export default function MembersPage() {
                 )}
 
                 <Button type="submit" className="w-full shadow-lg shadow-primary/20 h-11" disabled={addMember.isPending || updateExpense.isPending}>
-                  {addMember.isPending || updateExpense.isPending ? 'Processing...' : `Add ${name || 'Member'}`}
+                  {addMember.isPending || updateExpense.isPending ? 'Processing...' : `Add ${newNames.length ? newPeople : 'Member'}`}
                 </Button>
               </form>
             </DialogContent>
-          </Dialog>
+          </Dialog>}
         </div>
       </div>
 
@@ -523,7 +467,7 @@ export default function MembersPage() {
         onConfirm={async () => { await exportAction?.() }}
         title="Export as PDF"
         confirmLabel="Download PDF"
-        description="Download balances for all trip members, including direct payments, wallet contributions and refunds."
+        description="Download balances for all members, including direct payments, wallet contributions and refunds."
         requiredText=""
         isDestructive={false}
       />

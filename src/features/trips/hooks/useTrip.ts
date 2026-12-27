@@ -14,6 +14,7 @@ export const tripQuery = (tripId: string) => queryOptions({
       .from('trips')
       .select(`
         *,
+        trip_admins (*),
         trip_members (*),
         trip_member_groups (*),
         expense_categories (*),
@@ -72,7 +73,7 @@ export function useDeleteTrip() {
   return useMutation({
     networkMode: 'always',
     mutationFn: async (tripId: string) => {
-      if (!navigator.onLine) throw new Error('Connect to the internet to delete a trip.')
+      if (!navigator.onLine) throw new Error('Connect to the internet to delete an event.')
       const { error } = await supabase
         .from('trips')
         .delete()

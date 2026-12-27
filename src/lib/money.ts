@@ -117,18 +117,10 @@ export const calculateSmartSplits = (
   return [...lockedResults, ...autoResults];
 };
 
-/**
- * Detects which members were auto-split vs manually set based on amounts
- */
-export const detectAutoSplitMembers = (
-  totalPaise: number,
-  splits: SplitResult[]
-): { autoMemberIds: string[], lockedAmounts: Record<string, number> } => {
-  const expected = calculateEqualSplits(totalPaise, splits.map(split => split.memberId));
-  const equal = splits.every((split, index) => split.amountPaise === expected[index]?.amountPaise);
-  return equal
-    ? { autoMemberIds: splits.map(split => split.memberId), lockedAmounts: {} }
-    : { autoMemberIds: [], lockedAmounts: Object.fromEntries(splits.map(split => [split.memberId, split.amountPaise])) };
+/** True when nobody's share differs by more than the one paisa an equal split may leave over. */
+export const isEqualSplit = (shares: { amount_paise: number }[]) => {
+  const amounts = shares.map(share => share.amount_paise);
+  return Math.max(...amounts) - Math.min(...amounts) <= 1;
 };
 
 /**

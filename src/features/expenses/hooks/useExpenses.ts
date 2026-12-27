@@ -1,8 +1,10 @@
 import { toDateOnly } from '@/lib/dates'
+import { payersOf } from '@/lib/expense-list'
 import type { ExpenseFields, PendingReceipt } from '@/lib/offline/operations'
 import { useQueuedMutation } from '@/lib/offline/useQueuedMutation'
 import { useMutation } from '@tanstack/react-query'
 import { submitOperation } from '@/lib/offline/outbox'
+import type { Expense, ExpenseShare } from '@/types/trip'
 
 interface Share { memberId: string; amountPaise: number }
 export interface ExpenseInput {
@@ -49,29 +51,39 @@ export function useUpdateExpense() {
   }))
 }
 
-export function useDeleteExpense() {
-  return useQueuedMutation((input: { tripId: string; expenseId: string; title: string; expectedVersion?: number }) => ({
-    kind: 'expense.delete', id: input.expenseId, title: input.title, expectedVersion: input.expectedVersion,
-  }))
+/** An expense exactly as it is now, ready to be sent again with a change. */
+export function currentFields(expense: Expense): ExpenseFields {
+  const shares = (list: ExpenseShare[] = []) => list.map(({ member_id, amount_paise }) => ({ member_id, amount_paise }))
+  return {
+    title: expense.title, amount_paise: expense.amount_paise, expense_date: expense.expense_date.slice(0, 10), payment_source: expense.payment_source,
+    paid_by_member_id: expense.paid_by_member_id, split_method: expense.split_method, note: expense.note || '', receipt_url: expense.receipt_url || null,
+    is_paid: expense.is_paid !== false, category_id: expense.category_id || null,
+    expense_splits: shares(expense.expense_splits), expense_payers: shares(payersOf(expense)),
+  }
+}
+
+export type ExpenseChange = 'DELETE' | Partial<Pick<ExpenseFields, 'is_paid' | 'category_id'>>
+
+/** Changes or deletes one or more expenses. Each one is saved on its own, so a problem with one does not stop the others. */
+export function useChangeExpenses() {
+  return useMutation({
+    networkMode: 'always',
+    mutationFn: async ({ tripId, expenses, change }: { tripId: string; expenses: Expense[]; change: ExpenseChange }) => {
+      const results = await Promise.allSettled(expenses.map(expense => submitOperation(tripId, change === 'DELETE'
+        ? { kind: 'expense.delete', id: expense.id, title: expense.title, expectedVersion: expense.version }
+        : { kind: 'expense.update', id: expense.id, fields: { ...currentFields(expense), ...change }, expectedVersion: expense.version })))
+      return results.flatMap((result, index) => result.status === 'fulfilled' ? []
+        : [{ expense: expenses[index]!, message: result.reason instanceof Error ? result.reason.message : 'The change could not be saved.' }])
+    },
+  })
 }
 
 export function useResyncExpenses() {
   return useMutation({
     networkMode: 'always',
-    mutationFn: async ({ tripId, updatedExpenses }: { tripId: string; updatedExpenses: any[] }) => {
+    mutationFn: async ({ tripId, updatedExpenses }: { tripId: string; updatedExpenses: Expense[] }) => {
       for (const expense of updatedExpenses) {
-        await submitOperation(tripId, {
-          kind: 'expense.update', id: expense.id, expectedVersion: expense.version,
-          fields: {
-            title: expense.title, amount_paise: expense.amount_paise, expense_date: expense.expense_date.split('T')[0], payment_source: expense.payment_source,
-            paid_by_member_id: expense.paid_by_member_id, split_method: expense.split_method, note: expense.note || '', receipt_url: expense.receipt_url || null,
-            is_paid: expense.is_paid, category_id: expense.category_id || null,
-            expense_splits: expense.expense_splits.map(({ member_id, amount_paise }: any) => ({ member_id, amount_paise })),
-            expense_payers: expense.payment_source !== 'MEMBER' ? [] : expense.expense_payers?.length
-              ? expense.expense_payers.map(({ member_id, amount_paise }: any) => ({ member_id, amount_paise }))
-              : [{ member_id: expense.paid_by_member_id, amount_paise: expense.amount_paise }],
-          },
-        })
+        await submitOperation(tripId, { kind: 'expense.update', id: expense.id, expectedVersion: expense.version, fields: currentFields(expense) })
       }
       return true
     },

@@ -3,11 +3,13 @@ import { useEffect, useState, useRef } from "react"
 import { Outlet, Link, useLocation, useParams, useNavigate } from "@tanstack/react-router"
 import { useAuth } from "@/features/auth/hooks/useAuth"
 import { useSaveTripsForOffline, useTrips } from "@/features/trips/hooks/useTrips"
+import { EventKindIcon } from '@/components/events/EventKindPicker'
 import { SyncStatus } from '@/components/layout/SyncStatus'
+import { AppVersion } from '@/components/layout/UpdatePrompt'
 import { ConfirmModal } from '@/components/ui/confirm-modal'
 import { flushOutbox, useOutbox } from '@/lib/offline/outbox'
 import { Button } from "@/components/ui/button"
-import { LogOut, Map, Plus, ChevronRight, Menu, Home, Users, CreditCard, Receipt, Sun, Moon, Settings, History, Palette } from "lucide-react"
+import { LogOut, LayoutGrid, Plus, ChevronRight, Menu, Home, Users, CreditCard, Receipt, Sun, Moon, Settings, History, Palette } from "lucide-react"
 import { useQueryClient } from "@tanstack/react-query"
 import { PullToRefresh } from "@/components/ui/pull-to-refresh"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
@@ -119,14 +121,14 @@ export default function AppLayout() {
       <div className="flex-1 overflow-y-auto py-4 px-3 space-y-4 no-scrollbar">
         <div className="space-y-1">
           <Link to="/trips" search={{ all: true }} className={`flex items-center px-3 py-2 rounded-lg font-medium transition-all ${location.pathname === '/trips' ? 'bg-primary text-primary-foreground shadow-md shadow-primary/20' : 'hover:bg-muted'}`}>
-            <Map className="w-5 h-5 mr-3" /> All Trips
+            <LayoutGrid className="w-5 h-5 mr-3" /> All events
           </Link>
         </div>
 
         <div className="pt-4">
           <div className="px-3 mb-2 text-xs font-bold uppercase tracking-wider text-muted-foreground flex justify-between items-center">
-            Your Trips
-              <Link to="/trips/new" aria-label="Create a trip" className="hover:text-primary transition-colors">
+            Your events
+              <Link to="/trips/new" aria-label="Create an event" className="hover:text-primary transition-colors">
               <Plus className="w-4 h-4" />
             </Link>
           </div>
@@ -134,7 +136,7 @@ export default function AppLayout() {
             {trips?.map(trip => (
               <div key={trip.id} className="mb-1">
                 <Link to="/trips/$tripId" params={{ tripId: trip.id }} className={`flex items-center justify-between px-3 py-2 rounded-lg transition-all ${activeTripId === trip.id ? 'bg-muted/50 font-semibold text-foreground' : 'hover:bg-muted text-muted-foreground font-medium'}`}>
-                  <span className="truncate">{trip.name}</span>
+                  <span className="flex min-w-0 items-center gap-2"><EventKindIcon kind={trip.kind} className="h-4 w-4 shrink-0" /><span className="truncate">{trip.name}</span></span>
                   {activeTripId !== trip.id && <ChevronRight className="w-4 h-4 opacity-50" />}
                 </Link>
                 {activeTripId === trip.id && renderTripNavigation(trip.id)}
@@ -142,40 +144,36 @@ export default function AppLayout() {
             ))}
             {trips?.length === 0 && (
               <div className="px-3 py-4 text-sm text-muted-foreground text-center bg-muted/30 rounded-lg border border-dashed border-border">
-                No trips found
+                No events yet
               </div>
             )}
           </div>
         </div>
       </div>
-      <div className="p-4 border-t border-border/50 bg-muted/10">
-        <div className="flex items-center justify-between px-3 py-2 mb-2 bg-background rounded-lg border border-border/50 shadow-sm">
-          <span className="text-sm font-medium truncate mr-2">{user.email}</span>
-          <div className="flex items-center space-x-1">
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="outline" size="icon" className="h-8 w-8 rounded-full bg-background border-border hover:bg-accent group" title="Select Color Theme">
-                  <Palette className="h-4 w-4 text-primary group-hover:text-black transition-colors" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem onClick={() => setThemeColor('default')} className={themeColor === 'default' ? 'bg-primary/10 text-primary font-bold' : ''}>
-                  Purple Theme
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => setThemeColor('yellow')} className={themeColor === 'yellow' ? 'bg-primary/10 text-primary font-bold' : ''}>
-                  Yellow Theme
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-            <Button variant="outline" size="icon" className="h-8 w-8 rounded-full bg-background border-border hover:bg-accent group" onClick={() => setIsDark(!isDark)} title="Toggle Dark/Light Mode">
-              {isDark ? <Sun className="h-4 w-4 text-amber-500 group-hover:text-black transition-colors" /> : <Moon className="h-4 w-4 text-indigo-500 group-hover:text-white transition-colors" />}
-            </Button>
-          </div>
+      <div className="border-t border-border/50 bg-muted/10 px-4 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
+        <div className="flex items-center">
+          <span className="min-w-0 flex-1 truncate text-sm font-medium" title={user.email}>{user.email}</span>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon" title="Select Color Theme"><Palette className="text-primary" /></Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onClick={() => setThemeColor('default')} className={themeColor === 'default' ? 'bg-primary/10 text-primary font-bold' : ''}>
+                Purple Theme
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setThemeColor('yellow')} className={themeColor === 'yellow' ? 'bg-primary/10 text-primary font-bold' : ''}>
+                Yellow Theme
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <Button variant="ghost" size="icon" onClick={() => setIsDark(!isDark)} title="Toggle Dark/Light Mode">
+            {isDark ? <Sun className="text-amber-500" /> : <Moon className="text-indigo-500" />}
+          </Button>
+          <Button variant="ghost" size="icon" className="text-destructive hover:bg-destructive hover:text-destructive-foreground" title="Sign Out" onClick={() => { if (unsynced) setConfirmSignOut(true); else void signOut() }}>
+            <LogOut />
+          </Button>
         </div>
-        <Button variant="destructive" className="w-full justify-center bg-destructive/10 text-destructive hover:bg-destructive hover:text-destructive-foreground shadow-none" onClick={() => { if (unsynced) setConfirmSignOut(true); else void signOut() }}>
-          <LogOut className="mr-2 h-4 w-4" />
-          Sign Out
-        </Button>
+        <AppVersion />
       </div>
     </>
   )
@@ -183,14 +181,14 @@ export default function AppLayout() {
   return (
     <div className="flex h-dvh w-full flex-col md:flex-row bg-background">
       <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[100] focus:bg-background focus:p-3">Skip to main content</a>
-      <aside aria-label="Trip sidebar" className="hidden w-72 flex-col border-r border-border/50 bg-card/40 backdrop-blur-xl md:flex shadow-xl shadow-black/5 z-10">
+      <aside aria-label="Event sidebar" className="hidden w-72 flex-col border-r border-border/50 bg-card/40 backdrop-blur-xl md:flex shadow-xl shadow-black/5 z-10">
         {renderSidebarContent()}
       </aside>
 
       <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
         <SheetContent side="left" className="p-0 flex flex-col w-[min(85vw,320px)] gap-0" onCloseAutoFocus={event => { event.preventDefault(); menuTriggerRef.current?.focus() }}>
-          <SheetTitle className="sr-only">Trip navigation</SheetTitle>
-          <SheetDescription className="sr-only">Choose a trip, open a page or manage your account.</SheetDescription>
+          <SheetTitle className="sr-only">Event navigation</SheetTitle>
+          <SheetDescription className="sr-only">Choose an event, open a page or manage your account.</SheetDescription>
           {renderSidebarContent()}
         </SheetContent>
       </Sheet>
@@ -225,11 +223,13 @@ export default function AppLayout() {
             <div className="p-4 md:p-8 min-h-full">
               <Outlet />
             </div>
+            {/* Lets the end of a page scroll above an open phone keyboard. */}
+            <div aria-hidden="true" style={{ height: 'var(--keyboard-height, 0px)' }} />
           </PullToRefresh>
         </main>
 
         {activeTripId && (
-          <nav aria-label="Trip pages" className="flex items-center justify-around border-t border-border/50 bg-card/80 backdrop-blur-lg md:hidden z-30 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
+          <nav aria-label="Event pages" className="flex items-center justify-around border-t border-border/50 bg-card/80 backdrop-blur-lg md:hidden z-30 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
             <Link to="/trips/$tripId" params={{ tripId: activeTripId }} className={`flex flex-col items-center justify-center w-full h-full text-[10px] font-medium transition-colors ${location.pathname === `/trips/${activeTripId}` ? 'text-primary' : 'text-muted-foreground'}`}>
               <Home className={`w-5 h-5 mb-1 ${location.pathname === `/trips/${activeTripId}` ? 'fill-primary/20' : ''}`} />
               Home

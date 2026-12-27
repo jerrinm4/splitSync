@@ -14,8 +14,7 @@ async function audit(page: Page) {
 async function deleteDinner(page: Page) {
   await page.getByRole('button', { name: 'Details for Sunset dinner' }).click()
   await page.getByRole('button', { name: 'Delete', exact: true }).click()
-  await page.getByPlaceholder('delete').fill('delete')
-  await page.getByRole('button', { name: 'Confirm', exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
 }
 
@@ -23,7 +22,7 @@ test('money added offline is marked, then sent once after reconnecting', async (
   const { writes } = await setup(page)
   await page.setViewportSize({ width: 320, height: 740 })
   await page.goto(`/trips/${tripId}/funds`)
-  await expect(page.getByRole('heading', { name: 'Trip Wallet' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Shared wallet' })).toBeVisible()
   await context.setOffline(true)
   await page.getByRole('button', { name: 'Add', exact: true }).click()
   await page.getByLabel('Member').selectOption({ label: 'Maya' })
@@ -42,6 +41,42 @@ test('money added offline is marked, then sent once after reconnecting', async (
   expect(writes).toHaveLength(1)
 })
 
+test('a normal save online never says it is waiting, but one that cannot get through does', async ({ page }) => {
+  const { writes } = await setup(page)
+  await page.setViewportSize({ width: 320, height: 740 })
+  await page.addInitScript(() => {
+    const seen: string[] = []
+    Object.assign(window, { seen })
+    document.addEventListener('DOMContentLoaded', () => new MutationObserver(() => { if (/waiting to sync/i.test(document.body.innerText)) seen.push('waiting') }).observe(document.body, { childList: true, subtree: true, characterData: true }))
+  })
+  let failures = 0
+  let answer: 'slow' | 'fail' = 'slow'
+  await page.route('**/rpc/add_funds', async route => {
+    if (answer === 'fail') { failures += 1; await route.abort(); return }
+    await new Promise(resolve => setTimeout(resolve, 4000))
+    await route.fallback()
+  })
+  const add = async (amount: string) => {
+    await page.getByRole('button', { name: 'Add', exact: true }).click()
+    await page.getByLabel('Member').selectOption({ label: 'Maya' })
+    await page.getByLabel('Amount (₹)').fill(amount)
+    await page.getByRole('button', { name: 'Continue' }).click()
+    await page.getByRole('button', { name: 'Confirm', exact: true }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+  }
+  await page.goto(`/trips/${tripId}/funds`)
+  await add('750')
+  await expect(page.getByText('+₹750')).toBeVisible()
+  expect(writes).toHaveLength(1)
+  expect(await page.evaluate(() => (window as unknown as { seen: string[] }).seen)).toEqual([])
+
+  answer = 'fail'
+  await add('800')
+  await expect(page.getByRole('region', { name: 'Sync status' })).toContainText('1 change is waiting to sync')
+  await expect(page.getByText('Waiting to sync', { exact: true })).toBeVisible()
+  expect(failures).toBe(2)
+})
+
 test('deleting an expense that someone else changed asks which version to keep', async ({ page, context }) => {
   const { trip, requests } = await setup(page)
   await page.setViewportSize({ width: 320, height: 740 })
@@ -49,38 +84,40 @@ test('deleting an expense that someone else changed asks which version to keep',
   await expect(page.getByRole('heading', { name: 'Expenses', exact: true })).toBeVisible()
   await context.setOffline(true)
   await deleteDinner(page)
-  await expect(page.getByText('Sunset dinner')).toHaveCount(0)
+  const dinner = page.getByRole('button', { name: 'Details for Sunset dinner' })
+  await expect(dinner).toHaveCount(0)
   trip.expenses[1]!.version = 2
   await context.setOffline(false)
   const status = page.getByRole('region', { name: 'Sync status' })
   await expect(status).toContainText('1 change needs attention')
-  await expect(page.getByText('Sunset dinner').first()).toBeVisible()
+  await expect(dinner).toBeVisible()
   await status.getByRole('button', { name: 'Review' }).click()
   await expect(page.getByRole('alert')).toContainText('Someone else changed this')
   await audit(page)
   await page.getByRole('button', { name: /^Keep mine/ }).click()
   await expect.poll(() => requests.filter(request => request === 'DELETE expenses').length).toBe(2)
   await expect(status).toHaveCount(0)
-  await expect(page.getByText('Sunset dinner')).toHaveCount(0)
+  await expect(dinner).toHaveCount(0)
 })
 
-test('creating a trip and changing sharing explain that they need internet', async ({ page, context }) => {
+test('creating an event and changing sharing explain that they need internet', async ({ page, context }) => {
   await setup(page)
   await page.goto('/trips/new')
-  await page.getByLabel('Trip Name').fill('Coorg')
+  await page.getByLabel('Name').fill('Coorg')
   await context.setOffline(true)
   await expect(page.getByText('Needs internet.')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Create Trip' })).toBeDisabled()
-  await expect(page.getByLabel('Trip Name')).toHaveValue('Coorg')
+  await expect(page.getByRole('button', { name: 'Create event' })).toBeDisabled()
+  await expect(page.getByLabel('Name')).toHaveValue('Coorg')
   await audit(page)
   await context.setOffline(false)
-  await expect(page.getByRole('button', { name: 'Create Trip' })).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Create event' })).toBeEnabled()
 })
 
-test('the owner sets up UPI collection and sees a preview', async ({ page }) => {
+test('the owner sets up UPI collection and sees the QR code', async ({ page }) => {
   const { writes } = await setup(page)
   await page.setViewportSize({ width: 320, height: 740 })
   await page.goto(`/trips/${tripId}/settings`)
+  await page.getByRole('button', { name: 'Set up UPI' }).click()
   await page.getByRole('button', { name: 'Save UPI collection' }).click()
   await expect(page.getByText('Enter a UPI ID such as name@bank.')).toBeVisible()
   await audit(page)
@@ -88,16 +125,15 @@ test('the owner sets up UPI collection and sees a preview', async ({ page }) => 
   await page.getByLabel('Payee name').fill('Maya')
   await page.getByLabel('Amount per person (₹)').fill('2000')
   await page.getByLabel('Note (optional)').fill('Goa advance')
-  await page.getByRole('switch', { name: 'Collect by UPI' }).click()
   await page.getByRole('switch', { name: 'Let people edit the amount' }).click()
-  const card = page.getByRole('region', { name: 'Pay by UPI' })
-  await expect(card.getByRole('heading', { name: 'Pay ₹2,000' })).toBeVisible()
-  await card.getByRole('button', { name: 'Edit amount' }).click()
   await audit(page)
   await page.getByRole('button', { name: 'Save UPI collection' }).click()
   await expect.poll(() => writes.length).toBe(1)
   expect(writes[0]).toEqual({ ...upi, allow_amount_edit: true })
   await expect(page.getByText('UPI collection saved', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'QR and link' }).click()
+  await expect(page.getByRole('dialog').getByRole('img', { name: 'UPI QR code to pay ₹2,000 to Maya' })).toBeVisible()
+  await audit(page)
 })
 
 for (const theme of ['light', 'dark']) {

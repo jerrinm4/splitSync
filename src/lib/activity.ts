@@ -1,6 +1,8 @@
+import { eventKind } from '@/lib/event-kinds'
 import { format } from 'date-fns'
 import { fromDateOnly } from '@/lib/dates'
 import { formatMoney } from '@/lib/money'
+import { describeAccess } from '@/lib/permissions'
 import type { TripDetails } from '@/types/trip'
 
 type Values = Record<string, any>
@@ -35,7 +37,7 @@ export interface ActivityDescription {
 
 const EMPTY = 'None'
 const TYPE_LABELS: Record<string, string> = {
-  EXPENSE: 'Expense', FUND_TRANSACTION: 'Wallet', MEMBER: 'Member', CATEGORY: 'Category', GROUP: 'Group', TRIP: 'Trip', ADMIN: 'Co-admin', UPI: 'UPI',
+  EXPENSE: 'Expense', FUND_TRANSACTION: 'Wallet', MEMBER: 'Member', CATEGORY: 'Category', GROUP: 'Group', TRIP: 'Event', ADMIN: 'Co-admin', UPI: 'UPI',
 }
 export const activityTypeLabel = (type: string) => TYPE_LABELS[type] || type
 
@@ -90,7 +92,7 @@ function expenseFields(values: Values, context: Context): Record<string, string>
   }
   if (values.payment_source) {
     const payers = shares(values, 'payers', context) || []
-    fields['Paid by'] = values.payment_source === 'TRIP_WALLET' ? 'Trip wallet'
+    fields['Paid by'] = values.payment_source === 'TRIP_WALLET' ? 'Shared wallet'
       : payers.length > 1 ? payers.map(payer => `${payer.name} ${money(payer.amount)}`).join(', ')
         : payers[0]?.name || context.trip?.trip_members.find(member => member.id === values.paid_by_member_id)?.name || 'Removed member'
   }
@@ -111,12 +113,12 @@ const OTHER_FIELDS: Record<string, Record<string, [string, (value: any, context:
   },
   GROUP: { name: ['Name', text], members: ['Members', value => value?.length ? value.join(', ') : EMPTY] },
   TRIP: {
-    name: ['Name', text], note: ['Note', text], start_date: ['Start date', text], end_date: ['End date', text], status: ['Status', text],
+    kind: ['Type', value => eventKind(value).label], name: ['Name', text], note: ['Note', text], start_date: ['Start date', text], end_date: ['End date', text], status: ['Status', text],
     share_enabled: ['Sharing', yesNo], has_pin: ['Sharing PIN', value => value ? 'Set' : EMPTY],
     rounding_mode: ['Rounding', value => value === 'FLOOR' ? 'Floor' : value === 'CEIL' ? 'Ceil' : 'Keep paise'],
     show_estimated_per_head: ['Estimated per head', value => value ? 'Shown' : 'Hidden'],
   },
-  ADMIN: { email: ['Email', text] },
+  ADMIN: { email: ['Email', text], permissions: ['Access', value => Array.isArray(value) ? describeAccess(value) : EMPTY] },
   UPI: {
     enabled: ['Collection', yesNo], upi_id: ['UPI ID', text], payee_name: ['Payee name', text],
     amount_paise: ['Amount', (value, context) => formatMoney(value, context.currency)], note: ['Note', text],

@@ -5,7 +5,8 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useToast } from '@/hooks/use-toast'
-import { parseUpiAmount, upiAmountError, upiPaymentLink } from '@/lib/upi'
+import { copyText } from '@/lib/share'
+import { formatUpiAmount, parseUpiAmount, upiAmountError, upiPaymentLink } from '@/lib/upi'
 import type { UpiSettings } from '@/types/trip'
 
 export function UpiPayCard({ settings }: { settings: Omit<UpiSettings, 'trip_id' | 'enabled'> }) {
@@ -15,8 +16,7 @@ export function UpiPayCard({ settings }: { settings: Omit<UpiSettings, 'trip_id'
   const [error, setError] = useState<string>()
 
   const amountPaise = settings.allow_amount_edit && customPaise ? customPaise : settings.amount_paise
-  // Show 1,500.50 rather than 1,500.5, because people compare this with their UPI app.
-  const amount = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: amountPaise % 100 ? 2 : 0 }).format(amountPaise / 100)
+  const amount = formatUpiAmount(amountPaise)
   const link = upiPaymentLink({ upiId: settings.upi_id, payeeName: settings.payee_name, amountPaise, note: settings.note })
 
   const applyAmount = (event: React.FormEvent) => {
@@ -30,15 +30,12 @@ export function UpiPayCard({ settings }: { settings: Omit<UpiSettings, 'trip_id'
   }
 
   const copyId = async () => {
-    try {
-      await navigator.clipboard.writeText(settings.upi_id)
-      toast({ title: 'UPI ID copied' })
-    } catch { window.prompt('Copy this UPI ID:', settings.upi_id) }
+    if (await copyText(settings.upi_id, 'Copy this UPI ID:')) toast({ title: 'UPI ID copied' })
   }
 
   return (
     <section aria-label="Pay by UPI" className="rounded-2xl border border-border bg-card p-5">
-      <div className="flex flex-col sm:flex-row sm:items-center gap-5">
+      <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
         <div className="flex-1 min-w-0 space-y-4">
           <div>
             <h2 className="text-2xl font-bold text-foreground">Pay {amount}</h2>
@@ -63,19 +60,19 @@ export function UpiPayCard({ settings }: { settings: Omit<UpiSettings, 'trip_id'
 
           {settings.show_link && draft === undefined && (
             <div className="space-y-1.5">
-              <Button asChild className="w-full sm:w-auto"><a href={link}><Smartphone className="w-4 h-4 mr-2" /> Pay {amount} with a UPI app</a></Button>
+              <Button asChild className="h-auto min-h-9 w-full whitespace-normal sm:w-auto"><a href={link}><Smartphone className="w-4 h-4 mr-1" /> Pay {amount} with a UPI app</a></Button>
               <p className="text-xs text-muted-foreground">Opens the UPI app on your phone. If it does not open or refuses, {settings.show_qr ? 'scan the QR code or copy the UPI ID' : 'copy the UPI ID'}.</p>
             </div>
           )}
 
-          <div className="flex items-center gap-2 text-sm">
-            <span className="break-all text-foreground">{settings.upi_id}</span>
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <span className="min-w-0 break-all text-foreground">{settings.upi_id}</span>
             <Button type="button" variant="outline" size="sm" className="shrink-0" onClick={() => { void copyId() }}><Copy className="w-4 h-4 mr-2" /> Copy UPI ID</Button>
           </div>
         </div>
 
         {settings.show_qr && draft === undefined && (
-          <div className="mx-auto sm:mx-0 shrink-0 text-center space-y-2">
+          <div className="mx-auto shrink-0 text-center space-y-2 sm:mx-0">
             <QRCodeSVG value={link} size={184} level="M" marginSize={4} title={`UPI QR code to pay ${amount} to ${settings.payee_name}`} className="rounded-xl" />
             <p className="text-xs text-muted-foreground">Scan with any UPI app</p>
           </div>

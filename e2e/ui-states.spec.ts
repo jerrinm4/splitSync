@@ -21,8 +21,8 @@ const dialogs = [
   { name: 'new member', route: 'members', button: 'Add member', title: 'Add a new member' },
   { name: 'wallet deposit', route: 'funds', button: 'Add', title: 'Add Funds to Wallet' },
   { name: 'wallet refund', route: 'funds', button: 'Withdraw', title: 'Withdraw Funds' },
-  { name: 'share', route: '', button: 'Share Trip', title: 'Share Trip' },
-  { name: 'export', route: 'expenses', button: 'Export expenses as PDF', title: 'Export Expenses' },
+  { name: 'share', route: '', button: 'Share', title: 'Share event' },
+  { name: 'export', route: 'expenses', button: 'Export expenses', item: 'PDF report', title: 'Export as PDF' },
 ]
 for (const dialog of dialogs) {
   test(`dialog accessibility: ${dialog.name}`, async ({ page }) => {
@@ -30,6 +30,7 @@ for (const dialog of dialogs) {
     await page.setViewportSize({ width: 320, height: 740 })
     await page.goto(`/trips/${tripId}/${dialog.route}`)
     await page.getByRole('button', { name: dialog.button, exact: true }).click()
+    if (dialog.item) await page.getByRole('menuitem', { name: dialog.item }).click()
     await expect(page.getByRole('dialog')).toBeVisible()
     await audit(page)
     if (dialog.name === 'categories') {
@@ -47,12 +48,12 @@ test('trip edit and destructive confirmation are accessible', async ({ page }) =
   await setup(page)
   await page.setViewportSize({ width: 320, height: 740 })
   await page.goto(`/trips/${tripId}`)
-  for (const action of ['Edit Trip', 'Delete Trip']) {
-    await page.getByRole('button', { name: 'Trip actions' }).click()
+  for (const action of ['Edit event', 'Delete event']) {
+    await page.getByRole('button', { name: 'Event actions' }).click()
     await page.getByRole('menuitem', { name: action }).click()
     await expect(page.getByRole('dialog')).toBeVisible()
     await audit(page)
-    if (action === 'Delete Trip') await expect(page.getByRole('button', { name: 'Confirm', exact: true })).toBeDisabled()
+    if (action === 'Delete event') await expect(page.getByRole('button', { name: 'Confirm', exact: true })).toBeDisabled()
     await page.keyboard.press('Escape')
     await expect(page.getByRole('dialog')).toHaveCount(0)
   }
@@ -65,7 +66,7 @@ test('mobile navigation traps focus, closes with Escape and restores focus', asy
   const trigger = page.getByRole('button', { name: 'Open navigation' })
   await trigger.focus()
   await page.keyboard.press('Enter')
-  await expect(page.getByRole('dialog', { name: 'Trip navigation' })).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'Event navigation' })).toBeVisible()
   await audit(page)
   for (let i = 0; i < 20; i++) {
     await page.keyboard.press('Tab')
@@ -114,13 +115,13 @@ test('PIN protection shows errors, unlocks and keeps receipts private', async ({
   await setup(page, false, { pin: true, receipt: true })
   await page.setViewportSize({ width: 320, height: 740 })
   await page.goto('/shared/goa/sample-share-token')
-  await expect(page.getByRole('heading', { name: 'Protected Trip' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Protected link' })).toBeVisible()
   await audit(page)
-  await page.getByLabel('Trip PIN').fill('0000')
+  await page.getByLabel('PIN').fill('0000')
   await page.getByRole('button', { name: 'Unlock' }).click()
   await expect(page.getByRole('alert')).toContainText('Wrong PIN')
   await audit(page)
-  await page.getByLabel('Trip PIN').fill('1234')
+  await page.getByLabel('PIN').fill('1234')
   await page.getByRole('button', { name: 'Unlock' }).click()
   await expect(page.getByRole('heading', { name: sampleTrip.name })).toBeVisible()
   await expect(page.getByRole('button', { name: /view receipt/i })).toHaveCount(0)
@@ -212,7 +213,7 @@ test('mobile expense submit stays above bottom navigation', async ({ page }) => 
   const submit = page.getByRole('button', { name: 'Update Expense', exact: true })
   await submit.scrollIntoViewIfNeeded()
   const button = await submit.boundingBox()
-  const navigation = await page.getByRole('navigation', { name: 'Trip pages' }).boundingBox()
+  const navigation = await page.getByRole('navigation', { name: 'Event pages' }).boundingBox()
   expect(button && navigation && button.y + button.height <= navigation.y).toBeTruthy()
   await submit.click()
   await expect(page.getByRole('dialog', { name: 'Confirm Expense' })).toBeVisible()

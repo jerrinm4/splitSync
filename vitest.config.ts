@@ -4,7 +4,7 @@ import path from 'node:path'
 
 export default defineConfig({
   plugins: [react()],
-  resolve: { alias: { '@': path.resolve(import.meta.dirname, './src') } },
+  resolve: { alias: { '@': path.resolve(import.meta.dirname, './src'), 'virtual:pwa-register': path.resolve(import.meta.dirname, './src/tests/pwa-register.ts') } },
   test: {
     globals: true,
     environment: 'jsdom',

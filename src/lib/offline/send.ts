@@ -14,6 +14,8 @@ export class SendError extends Error {
   }
 }
 
+const NOT_ALLOWED = 'You do not have permission to do this, or it was deleted.'
+
 interface ServerError { message?: string; code?: string; status?: number | string; statusCode?: number | string }
 
 export const isConnectionError = (error: { message?: string }) => /failed to fetch|networkerror|load failed|fetch failed|network request/i.test(error.message || '')
@@ -23,7 +25,7 @@ export function toSendError(error: ServerError, httpStatus?: number): SendError 
   const status = Number(httpStatus || error.status || error.statusCode || 0)
   // PostgREST reports a version conflict as a server error, so check the code first.
   if (error.code === '40001') return new SendError(message, 'rejected', true)
-  if (error.code === '42501') return new SendError('This was deleted, or you no longer have access to it.', 'rejected')
+  if (error.code === '42501') return new SendError(NOT_ALLOWED, 'rejected')
   if (!status || isConnectionError(error)) return new SendError(message, 'later', false, true)
   if (status === 401 || status === 408 || status === 429) return new SendError(message, 'later', false, true)
   return new SendError(message, status >= 500 ? 'later' : 'rejected')
@@ -47,7 +49,7 @@ const DUPLICATE = '23505'
 async function updateRow(table: string, id: string, changes: object) {
   const result = await supabase.from(table).update(changes).eq('id', id).select('id')
   check(result)
-  if (!result.data?.length) throw new SendError('This was deleted, or you no longer have access to it.', 'rejected')
+  if (!result.data?.length) throw new SendError(NOT_ALLOWED, 'rejected')
 }
 
 async function deleteRow(table: string, id: string, expectedVersion?: number) {

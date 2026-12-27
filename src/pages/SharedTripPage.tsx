@@ -1,51 +1,28 @@
 import { fromDateOnly } from '@/lib/dates'
 import { calculateMemberBalances, calculateWalletBalance } from '@/lib/balances'
-import { useState, useMemo, useEffect } from 'react'
+import { useState, useMemo } from 'react'
 import { useParams } from '@tanstack/react-router'
-import { useSharedTrip, useCheckTripPin, useSharedUpi } from '@/features/trips/hooks/useSharedTrip'
+import { useSharedLink, useSharedTheme } from '@/features/trips/hooks/useSharedLink'
+import { useSharedTrip, useSharedUpi } from '@/features/trips/hooks/useSharedTrip'
+import { SharedLinkStatus } from '@/components/shared/SharedLinkStatus'
 import { UpiPayCard } from '@/components/upi/UpiPayCard'
-import { useOnline } from '@/hooks/use-online'
-import { isConnectionError } from '@/lib/offline/send'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { formatMoney, applyRounding } from '@/lib/money'
 import type { RoundingMode } from '@/lib/money'
 import { format } from 'date-fns'
-import { ChevronDown, Receipt, Lock, Calendar, Sun, Moon, CheckCircle2, Clock, Tag, Wallet, ArrowUpRight } from 'lucide-react'
+import { ChevronDown, Receipt, Calendar, Sun, Moon, CheckCircle2, Clock, Tag, Wallet, ArrowUpRight } from 'lucide-react'
 
 export default function SharedTripPage() {
   const { shareToken } = useParams({ strict: false }) as { shareToken: string }
 
-  const { data: requiresPin, isLoading: checkingPin, error: pinCheckError, refetch: recheckPin } = useCheckTripPin(shareToken)
-  const [pin, setPin] = useState('')
-  const [submittedPin, setSubmittedPin] = useState<string | undefined>(undefined)
-  const shouldFetchTrip = requiresPin === false || (requiresPin === true && submittedPin !== undefined)
-  const { data: trip, isLoading: tripLoading, error, refetch } = useSharedTrip(shouldFetchTrip ? shareToken : '', submittedPin)
-  const { data: upi } = useSharedUpi(trip?.id, shareToken, submittedPin)
-  const online = useOnline()
-  const loadError = error || pinCheckError
-  const noConnection = !trip && (!online || (!!loadError && isConnectionError(loadError)))
-  const isLoading = checkingPin || (shouldFetchTrip && tripLoading)
+  const link = useSharedLink(shareToken)
+  const tripQuery = useSharedTrip(link.token, link.pin)
+  const trip = tripQuery.data
+  const { data: upi } = useSharedUpi(trip?.id, shareToken, link.pin)
 
   const [expandedExpenseId, setExpandedExpenseId] = useState<string | null>(null)
   const [expandedMemberId, setExpandedMemberId] = useState<string | null>(null)
   const [activeTab, setActiveTab] = useState<'expenses' | 'members' | 'categories'>('expenses')
-  const [isDark, setIsDark] = useState(() => {
-    const saved = localStorage.getItem('app-theme')
-    if (saved) return saved === 'dark'
-    return false // default light mode for shared view
-  })
-
-  useEffect(() => {
-    localStorage.setItem('app-theme', isDark ? 'dark' : 'light')
-    if (isDark) {
-      document.documentElement.classList.remove('light')
-      document.documentElement.classList.add('dark')
-    } else {
-      document.documentElement.classList.add('light')
-      document.documentElement.classList.remove('dark')
-    }
-  }, [isDark])
+  const { isDark, setIsDark } = useSharedTheme()
 
   const memberBalances = useMemo(() => calculateMemberBalances(
     trip?.trip_members || [], trip?.expenses || [], trip?.fund_transactions || []
@@ -77,55 +54,8 @@ export default function SharedTripPage() {
     return { categories: Object.entries(map), uncategorized }
   }, [trip])
 
-  if (isLoading) return (
-    <div className="flex justify-center items-center min-h-[100dvh] bg-muted/20">
-      <div className="flex flex-col items-center gap-3">
-        <div className="w-8 h-8 border-3 border-primary border-t-transparent rounded-full animate-spin" />
-        <p className="text-sm text-muted-foreground font-medium">Loading trip…</p>
-      </div>
-    </div>
-  )
-
-  if (noConnection && (requiresPin !== true || submittedPin)) return (
-    <div className="flex flex-col justify-center items-center min-h-[100dvh] bg-muted/20 p-5">
-      <div role="alert" className="text-center space-y-3">
-        <h1 className="text-lg font-bold text-foreground">Connect to the internet to open this trip</h1>
-        <p className="text-sm text-muted-foreground">Shared trips are not saved on this device. The link itself may still be fine.</p>
-        <Button onClick={() => { void (shouldFetchTrip ? refetch() : recheckPin()) }}>Try again</Button>
-      </div>
-    </div>
-  )
-
-  if (requiresPin && (!submittedPin || error)) {
-    return (
-      <div className="min-h-[100dvh] bg-muted/20 flex items-center justify-center p-5">
-        <div className="w-full max-w-sm">
-          <div className="text-center mb-8">
-            <div className="mx-auto w-14 h-14 rounded-2xl bg-primary/10 flex items-center justify-center mb-4">
-              <Lock className="w-7 h-7 text-primary" />
-            </div>
-            <h1 className="text-xl font-bold text-foreground">Protected Trip</h1>
-            <p className="text-sm text-muted-foreground mt-1">Enter PIN to continue</p>
-          </div>
-          <form onSubmit={(e) => { e.preventDefault(); if (pin) setSubmittedPin(pin) }} className="space-y-3">
-            <Input aria-label="Trip PIN" type="password" placeholder="••••" value={pin} onChange={e => setPin(e.target.value)}
-              className="text-center text-xl tracking-[0.5em] h-12 bg-card border-border" autoFocus />
-            {error && <p role="alert" className="text-sm text-destructive text-center">Wrong PIN. Try again.</p>}
-            <Button type="submit" className="w-full h-11 font-semibold text-sm">Unlock</Button>
-          </form>
-        </div>
-      </div>
-    )
-  }
-
-  if (error || !trip) return (
-    <div className="flex flex-col justify-center items-center min-h-[100dvh] bg-muted/20 p-5">
-      <div className="text-center">
-        <h1 className="text-lg font-bold text-foreground">Link unavailable</h1>
-        <p className="text-sm text-muted-foreground mt-1">This link may have been disabled or doesn't exist.</p>
-      </div>
-    </div>
-  )
+  const status = link.getStatus(tripQuery)
+  if (status !== 'ready' || !trip) return <SharedLinkStatus status={status === 'ready' ? 'loading' : status} onPin={link.setPin} onRetry={() => link.retry(tripQuery)} />
 
   const roundingMode = ((trip as any).rounding_mode || 'PAISE') as RoundingMode
   const showEstimatedPerHead = (trip as any).show_estimated_per_head !== false
@@ -269,7 +199,7 @@ export default function SharedTripPage() {
               expenses.map(expense => {
                 const payers = (expense as any).expense_payers || []
                 const payer = expense.payment_source === 'TRIP_WALLET'
-                  ? 'Trip Wallet'
+                  ? 'Shared wallet'
                   : payers.length > 1
                     ? `${members.find(m => m.id === payers[0].member_id)?.name || '—'} & ${payers.length - 1} other${payers.length - 1 > 1 ? 's' : ''}`
                     : members.find(m => m.id === (payers[0]?.member_id || expense.paid_by_member_id))?.name || '—'

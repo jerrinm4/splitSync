@@ -16,7 +16,8 @@ test('search filters notes and CSV contains only matching expenses', async ({ pa
   await page.getByRole('textbox', { name: 'Search expenses' }).fill('waterfront')
   await expect(page.getByText('1 of 4 expenses')).toBeVisible()
   const downloadPromise = page.waitForEvent('download')
-  await page.getByRole('button', { name: 'Export expenses as CSV' }).click()
+  await page.getByRole('button', { name: 'Export expenses' }).click()
+  await page.getByRole('menuitem', { name: 'CSV for Excel' }).click()
   const download = await downloadPromise
   const csv = await readFile((await download.path())!, 'utf8')
   expect(csv).toContain('Sunset dinner')
@@ -39,11 +40,43 @@ test('editing preserves multiple payers and a local calendar date', async ({ pag
   expect(writes[0]?.p_expected_version).toBe(1)
 })
 
+test('changing the total or the payers of a saved expense shares it out again', async ({ page }) => {
+  const { writes } = await setup(page)
+  await page.goto(`/trips/${tripId}/expenses/${sampleTrip.expenses[0]!.id}/edit`)
+  await page.getByLabel('Total Amount').fill('9000')
+  await page.getByRole('checkbox', { name: 'Include Neha in Specify Amounts Paid' }).click()
+  await page.getByRole('button', { name: 'Update Expense', exact: true }).click()
+  await expect(page.getByRole('dialog')).toContainText('Aarav ₹3,000, Maya ₹3,000, Neha ₹3,000')
+  await page.getByRole('button', { name: 'Confirm', exact: true }).click()
+  await expect.poll(() => writes.length).toBe(1)
+  expect(writes[0]?.p_payers).toEqual(sampleTrip.trip_members.slice(0, 3).map(member => ({ member_id: member.id, amount_paise: 300000 })))
+})
+
+test('adding a category from the expense form does not save the expense', async ({ page }) => {
+  const { requests } = await setup(page)
+  await page.goto(`/trips/${tripId}/expenses/new?prefillMemberId=${sampleTrip.trip_members[1]!.id}`)
+  await page.getByLabel('Description', { exact: true }).fill('Cake')
+  await page.getByLabel('Total Amount').fill('2950')
+  // Opened from a member's page, so that member is already chosen as the payer.
+  await expect(page.getByLabel('Select member')).toHaveValue(sampleTrip.trip_members[1]!.id)
+  await page.getByRole('button', { name: /^All/ }).click()
+  await page.getByRole('button', { name: 'Manage', exact: true }).click()
+  await page.getByLabel('Category Name').fill('Cakes')
+  await page.getByLabel('Category Name').press('Enter')
+  // Reading in the background also uses POST, for calls named get_…
+  await expect.poll(() => requests.filter(request => !request.includes(' get_'))).toEqual(['POST expense_categories'])
+  await expect(page.getByRole('dialog')).toHaveCount(1)
+  await expect(page.getByRole('heading', { name: 'Confirm Expense' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Close' }).click()
+  await page.getByRole('button', { name: 'Save Expense' }).click()
+  await expect(page.getByRole('dialog')).toContainText('Paid byMaya')
+})
+
 test('backup downloads without sharing secrets', async ({ page }) => {
   await setup(page)
   await page.goto(`/trips/${tripId}/settings`)
   const downloadPromise = page.waitForEvent('download')
-  await page.getByRole('button', { name: 'Download trip backup' }).click()
+  await page.getByRole('button', { name: 'Download backup' }).click()
   const download = await downloadPromise
   const backup = JSON.parse(await readFile((await download.path())!, 'utf8'))
   expect(backup.trip.expenses).toHaveLength(4)
@@ -51,7 +84,7 @@ test('backup downloads without sharing secrets', async ({ page }) => {
 })
 
 for (const report of [
-  { name: 'expenses', route: `/trips/${tripId}/expenses`, button: 'Export expenses as PDF' },
+  { name: 'expenses', route: `/trips/${tripId}/expenses`, button: 'Export expenses', item: 'PDF report' },
   { name: 'member-balances', route: `/trips/${tripId}/members`, button: 'Export member balances as PDF' },
   { name: 'member-statement', route: `/trips/${tripId}/members/${sampleTrip.trip_members[0]!.id}`, button: 'Export PDF' },
 ]) {
@@ -59,6 +92,7 @@ for (const report of [
     await setup(page)
     await page.goto(report.route)
     await page.getByRole('button', { name: report.button, exact: true }).click()
+    if (report.item) await page.getByRole('menuitem', { name: report.item }).click()
     const downloadPromise = page.waitForEvent('download')
     await page.getByRole('button', { name: 'Download PDF', exact: true }).click()
     const download = await downloadPromise
@@ -77,7 +111,8 @@ test('PDF font download failure can be retried', async ({ page }) => {
   await setup(page)
   await page.route('**/fonts/*.ttf', route => route.fulfill({ status: 503, body: '' }))
   await page.goto(`/trips/${tripId}/expenses`)
-  await page.getByRole('button', { name: 'Export expenses as PDF' }).click()
+  await page.getByRole('button', { name: 'Export expenses' }).click()
+  await page.getByRole('menuitem', { name: 'PDF report' }).click()
   await page.getByRole('button', { name: 'Download PDF' }).click()
   await expect(page.getByRole('alert')).toContainText('PDF fonts could not load')
   await page.unroute('**/fonts/*.ttf')

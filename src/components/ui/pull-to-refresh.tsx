@@ -26,8 +26,8 @@ export const PullToRefresh = forwardRef<HTMLDivElement, PullToRefreshProps>(({ o
   const opacity = pulling ? Math.min(translateY / THRESHOLD, 1) : 0
 
   const handleTouchStart = (e: React.TouchEvent) => {
-    // Only allow pull to refresh if we are at the top of the scroll container
-    if (internalRef.current && internalRef.current.scrollTop === 0) {
+    // Only at the top of the page. React also reports touches in pop-ups opened from it, which must not move or reload the page.
+    if (internalRef.current?.scrollTop === 0 && internalRef.current.contains(e.target as Node)) {
       setStartY((e.touches[0]?.clientY ?? 0))
       setCurrentY((e.touches[0]?.clientY ?? 0))
     }
