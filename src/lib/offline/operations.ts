@@ -1,0 +1,133 @@
+import { formatMoney } from '@/lib/money'
+import type { Category, Expense, ExpenseShare, FundTransaction, TripDetails, TripMember, Trip, UpiSettings } from '@/types/trip'
+
+/** Expense values in the same shape as a database row, so they can be shown and sent unchanged. */
+export type ExpenseFields = Pick<Expense, 'title' | 'amount_paise' | 'expense_date' | 'payment_source' | 'paid_by_member_id'
+  | 'split_method' | 'note' | 'receipt_url' | 'is_paid' | 'category_id'> & { expense_splits: ExpenseShare[]; expense_payers: ExpenseShare[] }
+export interface PendingReceipt { path: string; file: Blob }
+
+/** Every change that can be made without internet. Creating a trip, sharing and co-admins are not here on purpose. */
+export type Operation =
+  | { kind: 'expense.create'; id: string; fields: ExpenseFields; receipt?: PendingReceipt }
+  | { kind: 'expense.update'; id: string; fields: ExpenseFields; expectedVersion?: number; receipt?: PendingReceipt }
+  | { kind: 'expense.delete'; id: string; title: string; expectedVersion?: number }
+  | { kind: 'fund'; id: string; action: 'ADD' | 'REMOVE'; memberId: string; amountPaise: number; note: string }
+  | { kind: 'member.create'; id: string; name: string; note?: string }
+  | { kind: 'member.update'; id: string; changes: Partial<Pick<TripMember, 'name' | 'note' | 'status'>> }
+  | { kind: 'member.delete'; id: string }
+  | { kind: 'category.create'; id: string; name: string; color: string; estimatedAmountPaise: number }
+  | { kind: 'category.update'; id: string; changes: Pick<Category, 'name' | 'color' | 'estimated_amount_paise'> }
+  | { kind: 'category.delete'; id: string }
+  | { kind: 'group.create'; id: string; name: string; memberIds: string[] }
+  | { kind: 'group.update'; id: string; changes: { name?: string; member_ids?: string[] } }
+  | { kind: 'group.delete'; id: string }
+  | { kind: 'trip.update'; id: string; changes: Partial<Trip> }
+  | { kind: 'upi.save'; id: string; values: Omit<UpiSettings, 'trip_id'> }
+
+export interface OutboxEntry {
+  /** Also sent to the server, which uses it to ignore a repeated request. */
+  id: string
+  order: number
+  userId: string
+  tripId: string
+  operation: Operation
+  createdAt: string
+  status: 'pending' | 'failed'
+  attempts: number
+  error?: string
+  conflict?: boolean
+}
+
+const upsert = <T extends { id: string }>(list: T[], item: T) =>
+  list.some(existing => existing.id === item.id) ? list.map(existing => existing.id === item.id ? item : existing) : [...list, item]
+const change = <T extends { id: string }>(list: T[], id: string, values: Partial<NoInfer<T>>): T[] =>
+  list.map(item => item.id === id ? { ...item, ...values } : item)
+const defined = <T extends object>(values: T) => Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined)) as Partial<T>
+
+/** Shows one change on top of the trip. Applying it to a trip that already contains it gives the same result. */
+export function applyOperation(trip: TripDetails, entry: OutboxEntry, pending = true): TripDetails {
+  const { operation: op, createdAt, userId } = entry
+  const mark = pending ? { pending: true } : {}
+  switch (op.kind) {
+    case 'expense.create': {
+      const existing = trip.expenses.find(expense => expense.id === op.id)
+      const expense = {
+        trip_id: trip.id, created_at: createdAt, updated_at: createdAt, created_by: userId, idempotency_key: entry.id, status: 'ACTIVE', version: 1,
+        ...existing, ...op.fields, ...mark, id: op.id,
+      } as Expense
+      return { ...trip, expenses: upsert(trip.expenses, expense) }
+    }
+    case 'expense.update': {
+      const existing = trip.expenses.find(expense => expense.id === op.id)
+      if (!existing) return trip
+      return { ...trip, expenses: change(trip.expenses, op.id, { ...op.fields, ...mark, version: (op.expectedVersion ?? existing.version) + 1 }) }
+    }
+    case 'expense.delete': return { ...trip, expenses: trip.expenses.filter(expense => expense.id !== op.id) }
+    case 'fund': {
+      if (trip.fund_transactions.some(fund => fund.idempotency_key === entry.id)) return trip
+      const fund = {
+        id: op.id, trip_id: trip.id, member_id: op.memberId, transaction_type: op.action, amount_paise: op.amountPaise, note: op.note,
+        occurred_at: createdAt, created_at: createdAt, status: 'ACTIVE', created_by: userId, idempotency_key: entry.id, ...mark,
+      } as FundTransaction
+      return { ...trip, fund_transactions: [...trip.fund_transactions, fund] }
+    }
+    case 'member.create': {
+      const member = { id: op.id, trip_id: trip.id, name: op.name, note: op.note ?? null, status: 'ACTIVE', created_at: createdAt, updated_at: createdAt, ...mark } as TripMember
+      return trip.trip_members.some(item => item.id === op.id) ? trip : { ...trip, trip_members: [...trip.trip_members, member] }
+    }
+    case 'member.update': return { ...trip, trip_members: change(trip.trip_members, op.id, { ...defined(op.changes), ...mark }) }
+    case 'member.delete': return { ...trip, trip_members: trip.trip_members.filter(member => member.id !== op.id) }
+    case 'category.create': {
+      const category = { id: op.id, trip_id: trip.id, name: op.name, color: op.color, estimated_amount_paise: op.estimatedAmountPaise, created_at: createdAt } as Category
+      return trip.expense_categories.some(item => item.id === op.id) ? trip : { ...trip, expense_categories: [...trip.expense_categories, category] }
+    }
+    case 'category.update': return { ...trip, expense_categories: change(trip.expense_categories, op.id, op.changes) }
+    case 'category.delete': return {
+      ...trip, expense_categories: trip.expense_categories.filter(category => category.id !== op.id),
+      expenses: trip.expenses.map(expense => expense.category_id === op.id ? { ...expense, category_id: null } : expense),
+    }
+    case 'group.create': {
+      const group = { id: op.id, trip_id: trip.id, name: op.name, member_ids: op.memberIds, created_at: createdAt, updated_at: createdAt }
+      return trip.trip_member_groups.some(item => item.id === op.id) ? trip : { ...trip, trip_member_groups: [...trip.trip_member_groups, group] }
+    }
+    case 'group.update': return { ...trip, trip_member_groups: change(trip.trip_member_groups, op.id, defined(op.changes)) }
+    case 'group.delete': return { ...trip, trip_member_groups: trip.trip_member_groups.filter(group => group.id !== op.id) }
+    case 'trip.update': return { ...trip, ...op.changes }
+    case 'upi.save': return trip
+  }
+}
+
+/** Changes still on their way: a change waits when an earlier one to the same item needs attention. */
+export function activeEntries(entries: OutboxEntry[]): OutboxEntry[] {
+  const blocked = new Set<string>()
+  return entries.filter(entry => {
+    if (entry.status === 'failed') blocked.add(entry.operation.id)
+    return entry.status === 'pending' && !blocked.has(entry.operation.id)
+  })
+}
+
+export function applyEntries(trip: TripDetails, entries: OutboxEntry[]): TripDetails {
+  return activeEntries(entries).filter(entry => entry.tripId === trip.id).reduce((result, entry) => applyOperation(result, entry), trip)
+}
+
+export function describeOperation(entry: OutboxEntry, trip?: TripDetails): string {
+  const op = entry.operation
+  const name = (list: { id: string; name: string }[] | undefined, id: string, fallback: string) => list?.find(item => item.id === id)?.name || fallback
+  switch (op.kind) {
+    case 'expense.create': return `Add expense ${op.fields.title}, ${formatMoney(op.fields.amount_paise)}`
+    case 'expense.update': return `Change expense ${op.fields.title}, ${formatMoney(op.fields.amount_paise)}`
+    case 'expense.delete': return `Delete expense ${op.title}`
+    case 'fund': return `${op.action === 'ADD' ? 'Add' : 'Withdraw'} ${formatMoney(op.amountPaise)} for ${name(trip?.trip_members, op.memberId, 'a member')}`
+    case 'member.create': return `Add member ${op.name}`
+    case 'member.update': return `Change member ${op.changes.name || name(trip?.trip_members, op.id, '')}`
+    case 'member.delete': return `Delete member ${name(trip?.trip_members, op.id, '')}`
+    case 'category.create': return `Add category ${op.name}`
+    case 'category.update': return `Change category ${op.changes.name}`
+    case 'category.delete': return `Delete category ${name(trip?.expense_categories, op.id, '')}`
+    case 'group.create': return `Add group ${op.name}`
+    case 'group.update': return `Change group ${op.changes.name || name(trip?.trip_member_groups, op.id, '')}`
+    case 'group.delete': return `Delete group ${name(trip?.trip_member_groups, op.id, '')}`
+    case 'trip.update': return 'Change trip settings'
+    case 'upi.save': return 'Change UPI collection'
+  }
+}

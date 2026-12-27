@@ -27,7 +27,10 @@ Use this before publishing the repository or deploying the app. Local verificati
 - [ ] Verify email and optional Google authentication with production redirect URLs.
 - [ ] Check CSV, JSON and all three PDF reports with representative data. Downloaded reports contain trip information.
 - [ ] Deploy the migrated frontend over HTTPS; confirm deep-link refresh works.
-- [ ] Verify install/update behavior of the PWA across two deployments and the offline connection notice. Offline edits are not supported.
+- [ ] Verify install/update behavior of the PWA across two deployments and offline use on real phones: open a trip in airplane mode, add an expense with a photo, close the app, reconnect, and check that it arrives once.
+- [ ] Edit the same expense on two devices, one of them offline. Check that "Needs attention" appears and that both Keep mine and Discard mine work.
+- [ ] Make a small real UPI payment from the shared link by QR code and by the pay button, using the UPI apps your group uses. Check the payee, amount and note.
+- [ ] Confirm that a co-admin cannot change the UPI ID and that visitors see it only while sharing and collection are both on.
 - [ ] Confirm errors can be reported to the maintainer, and document the deployed version and rollback plan. Preserve private storage policies during rollback.
 
 ## Included in this change

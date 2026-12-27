@@ -10,6 +10,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { useToast } from '@/hooks/use-toast'
+import { useOnline } from '@/hooks/use-online'
+import { UpiSettingsCard } from '@/components/upi/UpiSettingsCard'
 import { format } from 'date-fns'
 import { UserPlus, ShieldAlert, ShieldCheck, Shield, Trash2, RefreshCw, AlertTriangle, Settings, ArrowDown, ArrowUp, Equal } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
@@ -28,6 +30,7 @@ export default function TripSettingsPage() {
   const addAdmin = useAddTripAdmin()
   const removeAdmin = useRemoveTripAdmin()
   const { toast } = useToast()
+  const online = useOnline()
 
   const { data: trip, isLoading: tripLoading } = useTrip(tripId)
   const updateTrip = useUpdateTrip()
@@ -41,7 +44,7 @@ export default function TripSettingsPage() {
 
   const [isResyncModalOpen, setIsResyncModalOpen] = useState(false)
 
-  const isOwner = user?.id === owner?.owner_id
+  const isOwner = !!user && user.id === owner?.owner_id
 
   const handleAddAdmin = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -94,7 +97,7 @@ export default function TripSettingsPage() {
 
   if (adminsLoading || ownerLoading || tripLoading) return <div className="flex justify-center items-center h-40"><div className="animate-pulse text-primary font-bold">Loading settings...</div></div>
 
-  if (!trip || !owner || !admins) return <LoadError retry={() => window.location.reload()} />
+  if (!trip) return <LoadError retry={() => window.location.reload()} />
 
   return (
     <div className="space-y-6 animate-in-up pb-24 md:pb-8">
@@ -115,6 +118,8 @@ export default function TripSettingsPage() {
         </CardContent>
       </Card>
 
+      {owner && <UpiSettingsCard tripId={tripId} isOwner={isOwner} sharing={!!trip.share_enabled} />}
+
       <Card className="glass-card overflow-hidden">
         <CardHeader className="bg-primary/5 border-b border-border/50">
           <CardTitle className="text-xl flex items-center gap-2">
@@ -125,7 +130,13 @@ export default function TripSettingsPage() {
           </CardDescription>
         </CardHeader>
         <CardContent className="p-6">
-          <div className="space-y-6">
+          {!owner || !admins ? (
+            <div role="alert" className="space-y-3">
+              <p className="text-sm">{online ? 'The list of admins could not be loaded.' : 'The list of admins is not saved on this device yet. Connect to the internet to load it.'}</p>
+              <Button variant="outline" size="sm" onClick={() => window.location.reload()}>Try again</Button>
+            </div>
+          ) : <div className="space-y-6">
+            {!online && isOwner && <p className="text-sm text-foreground"><strong>Needs internet.</strong> Co-admins can be changed when you are back online.</p>}
 
             <div>
               <h2 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider mb-3">Main Admin</h2>
@@ -147,7 +158,7 @@ export default function TripSettingsPage() {
               <div className="flex items-center justify-between mb-3">
                 <h2 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider">Co-Admins</h2>
                 {isOwner && (
-                  <Button size="sm" variant="outline" className="h-8 rounded-full shadow-sm" onClick={() => setOpenAddModal(true)}>
+                  <Button size="sm" variant="outline" disabled={!online} className="h-8 rounded-full shadow-sm" onClick={() => setOpenAddModal(true)}>
                     <UserPlus className="w-4 h-4 mr-2" /> Add Admin
                   </Button>
                 )}
@@ -176,6 +187,8 @@ export default function TripSettingsPage() {
                         <Button
                           variant="ghost"
                           size="icon"
+                          aria-label={`Remove co-admin ${admin.email}`}
+                          disabled={!online}
                           className="text-destructive hover:text-destructive hover:bg-destructive/10 rounded-full"
                           onClick={() => {
                             setAdminToRemove({ id: admin.user_id, email: admin.email })
@@ -191,7 +204,7 @@ export default function TripSettingsPage() {
               )}
             </div>
 
-          </div>
+          </div>}
         </CardContent>
       </Card>
 

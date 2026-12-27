@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useCallback, forwardRef, useImperativeHandle } from 'react'
 import { SplitSquareHorizontal, Pencil, CheckCircle2, Link2, Info, Users } from 'lucide-react'
+import { withAllGroup } from '@/lib/groups'
 import { parseMoneyToPaise, formatMoney, calculateSmartSplits } from '@/lib/money'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Switch } from '@/components/ui/switch'
@@ -38,6 +39,11 @@ export const SplitSelector = forwardRef<SplitSelectorRef, SplitSelectorProps>(({
   const [autoSplitMembers, setAutoSplitMembers] = useState<Set<string>>(() => new Set(initialSplitMethod === 'EQUAL' ? initialSplits.map(split => split.member_id) : []))
   const [manualAmounts, setManualAmounts] = useState<Record<string, string>>(() => initialSplitMethod === 'CUSTOM'
     ? Object.fromEntries(initialSplits.map(split => [split.member_id, (split.amount_paise / 100).toFixed(2)])) : {})
+
+  // Only members listed here can be selected; a saved group may still name a disabled one.
+  const quickGroups = useMemo(() => withAllGroup(groups, members).map(group => ({
+    ...group, member_ids: (group.member_ids || []).filter((id: string) => members.some(member => member.id === id)),
+  })).filter(group => group.member_ids.length > 0), [groups, members])
 
   const smartSplits = useMemo(() => {
     if (amountPaise <= 0 || selectedMembers.size === 0) return []
@@ -228,17 +234,19 @@ export const SplitSelector = forwardRef<SplitSelectorRef, SplitSelectorProps>(({
       </div>
 
       <div className="bg-background/30 rounded-xl p-2 border border-border/30 space-y-1">
-        {showGroups && groups.length > 0 && (
+        {showGroups && quickGroups.length > 0 && (
           <div className="pb-3 mb-2 border-b border-border/50">
             <div className="text-xs font-semibold text-muted-foreground mb-2 px-1 flex items-center">
               <Users className="w-3.5 h-3.5 mr-1.5" /> Quick Select Groups
             </div>
             <div className="flex flex-wrap gap-2 px-1">
-              {groups.map((group: any) => {
-                const allSelected = group.member_ids.length > 0 && group.member_ids.every((id: string) => selectedMembers.has(id));
+              {quickGroups.map(group => {
+                const allSelected = group.member_ids.every((id: string) => selectedMembers.has(id));
                 return (
-                  <div
+                  <button
+                    type="button"
                     key={group.id}
+                    aria-pressed={allSelected}
                     onClick={() => handleGroupToggle(group)}
                     className={`flex items-center text-xs px-3 py-1.5 rounded-full cursor-pointer transition-all border ${
                       allSelected
@@ -250,7 +258,7 @@ export const SplitSelector = forwardRef<SplitSelectorRef, SplitSelectorProps>(({
                     <span className="font-semibold">{group.name}</span>
                     <span className=" ml-1 text-[10px]">({group.member_ids?.length || 0})</span>
                     {allSelected && <CheckCircle2 className="w-3.5 h-3.5 ml-1.5 opacity-90" />}
-                  </div>
+                  </button>
                 );
               })}
             </div>

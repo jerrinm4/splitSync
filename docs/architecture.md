@@ -17,7 +17,8 @@ Supabase provides authentication, PostgreSQL and receipt storage. The browser us
 | `expense_payers` | Contributions from one or more paying members |
 | `fund_transactions` | Money added to or refunded from the trip wallet |
 | `expense_categories` | Category labels, colors and estimated budgets |
-| `audit_logs` | Recorded mutations |
+| `audit_logs` | Who added, changed or deleted what, with values before and after |
+| `trip_upi_settings` | One optional UPI request per trip: payee, amount, note and display switches |
 
 ## Money and dates
 
@@ -34,6 +35,27 @@ Expense dates are calendar dates. `toDateOnly` and `fromDateOnly` avoid conversi
 Expense creation/update uses SQL RPCs so the expense, payer records, splits and audit entry change in one transaction. SQL validates authorization, member/category membership, duplicate members and exact totals. Updates can include the version observed when editing began; a mismatch raises an error.
 
 Query invalidation refreshes the relevant trip after mutations. Shared-link clients have session persistence and automatic refresh disabled so they do not reuse an admin's authentication state. See [Security](../SECURITY.md) for the receipt and sharing model.
+
+## Offline use
+
+`src/lib/offline` holds everything specific to working without internet.
+
+- **Reading:** `cache.ts` saves the query cache in IndexedDB. While online, `useSaveTripsForOffline` also loads trips that were never opened. Signed receipt links and shared-link data are never saved; the shared query key contains the PIN.
+- **Login:** `session.ts` keeps the last signed-in user, so an expired login that cannot be renewed offline does not close the app. Queries call `requireSession` first, because an anonymous request returns an empty list that would replace the saved trips.
+- **Writing:** hooks turn a change into an `Operation` (`operations.ts`). `outbox.ts` stores it in IndexedDB, then sends changes one at a time, in order, under a browser-wide lock. `useTrip` shows waiting changes on top of the last server data, so a refresh cannot hide them.
+- **Repeats:** new rows get their ID on the device. `create_expense`, `add_funds` and `remove_funds` use an idempotency key, and `update_expense` uses a mutation ID, so repeating a request whose reply was lost changes nothing.
+- **Conflicts:** expense edits and deletes carry the version they were based on. A mismatch goes to "Needs attention" with Keep mine or Discard mine. Members, categories, groups and trip settings have no version, so the last change to arrive wins.
+- **Refusals:** if the server refuses a change while the form is open, the form shows the reason. If it was sent later, it goes to "Needs attention".
+
+Changes are sent only while the app is open. Creating or deleting a trip, the share link and PIN, co-admins and stored receipt images need internet.
+
+## Activity history
+
+Expense RPCs save a full `expense_snapshot` before and after each change. Triggers record expense deletion and changes to trips, members, categories, groups, admins and UPI settings. Share tokens and PINs are never recorded, only that they changed. `src/lib/activity.ts` turns each entry into a sentence and a list of changes. For edits made before this history existed, it recovers new values from the next edit or the current expense. An offline change is dated when it reaches the server.
+
+## UPI collection
+
+`src/lib/upi.ts` builds a `upi://pay` link from integer paise, and the QR code holds the same link. Both are made in the browser; no payment service is involved. The app cannot tell whether someone paid, so wallet additions stay manual. Whether a UPI app locks the amount, or accepts a link to a personal UPI ID, is up to that app.
 
 ## Receipt storage
 

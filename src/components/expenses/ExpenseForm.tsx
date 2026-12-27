@@ -11,9 +11,9 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Receipt, Calendar, User, Wallet, SplitSquareHorizontal, ArrowLeft, AlignLeft, Image as ImageIcon, CheckCircle2, Clock, Tag, Info } from 'lucide-react'
+import { Link } from '@tanstack/react-router'
+import { Receipt, Calendar, User, Wallet, SplitSquareHorizontal, ArrowLeft, AlignLeft, Image as ImageIcon, CheckCircle2, Clock, Tag, Info, History } from 'lucide-react'
 import { useToast } from '@/hooks/use-toast'
-import { supabase } from '@/lib/supabase'
 import imageCompression from 'browser-image-compression'
 import { ManageCategoriesModal } from '@/components/expenses/ManageCategoriesModal'
 import { SplitSelector } from '@/components/expenses/SplitSelector'
@@ -131,30 +131,28 @@ export function ExpenseForm({ trip, initialData, prefillMemberId, onSubmit, onCa
     setIsUploading(true)
     try {
       let finalReceiptUrl = confirmData.receiptUrl || (removeExistingReceipt ? null : initialData?.receipt_url)
+      let receiptUpload: Blob | undefined
 
       if (receiptFile) {
         const options = {
           maxSizeMB: 1,
           maxWidthOrHeight: 1920,
-          useWebWorker: true
+          // The worker loads its script from the internet; offline the photo is compressed on the page.
+          useWebWorker: navigator.onLine
         }
         const compressedFile = await imageCompression(receiptFile, options)
         const fileExt = compressedFile.name.split('.').pop()
         const fileName = `${crypto.randomUUID()}.${fileExt}`
         const filePath = `${trip.id}/${fileName}`
 
-        const { error: uploadError } = await supabase.storage
-          .from('receipts')
-          .upload(filePath, compressedFile)
-
-        if (uploadError) throw uploadError
-
         finalReceiptUrl = filePath
+        receiptUpload = compressedFile
       }
 
       await onSubmit({
         ...confirmData,
-        receiptUrl: finalReceiptUrl
+        receiptUrl: finalReceiptUrl,
+        receiptFile: receiptUpload
       })
       setConfirmData(null)
       setReceiptFile(null)
@@ -174,6 +172,11 @@ export function ExpenseForm({ trip, initialData, prefillMemberId, onSubmit, onCa
           <ArrowLeft className="w-5 h-5" />
         </Button>
         <h1 className="text-2xl font-bold tracking-tight">{pageTitle}</h1>
+        {initialData && (
+          <Button variant="outline" size="sm" asChild className="!ml-auto rounded-full">
+            <Link to="/trips/$tripId/activity" params={{ tripId: trip.id }} search={{ expense: initialData.id }}><History className="w-4 h-4 mr-2" /> History</Link>
+          </Button>
+        )}
       </div>
       <Form {...form}>
         <form onSubmit={event => { void form.handleSubmit(handleSubmit)(event) }} className="space-y-6">

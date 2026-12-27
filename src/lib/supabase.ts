@@ -13,4 +13,7 @@ if (typeof window !== 'undefined' && window.location.hash.includes('error=')) {
   window.history.replaceState(null, '', window.location.pathname + window.location.search)
 }
 
-export const supabase = createClient(supabaseUrl, supabaseAnonKey)
+/** Supabase's own default name, spelled out so the app can tell an expired login from a real sign-out. */
+export const authStorageKey = `sb-${new URL(supabaseUrl).hostname.split('.')[0]}-auth-token`
+
+export const supabase = createClient(supabaseUrl, supabaseAnonKey, { auth: { storageKey: authStorageKey } })

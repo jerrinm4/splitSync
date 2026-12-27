@@ -1,72 +1,91 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import type { TripDetails } from '@/types/trip'
+import { useMemo } from 'react'
+import { queryOptions, useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import type { Trip, TripDetails } from '@/types/trip'
 import { supabase } from '@/lib/supabase'
+import { applyEntries } from '@/lib/offline/operations'
+import { discardForTrip, submitOperation, useOutbox } from '@/lib/offline/outbox'
+import { requireSession } from '@/lib/offline/session'
 
-export function useTrip(tripId: string) {
-  return useQuery({
-    queryKey: ['trips', tripId],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('trips')
-        .select(`
+export const tripQuery = (tripId: string) => queryOptions({
+  queryKey: ['trips', tripId],
+  queryFn: async (): Promise<TripDetails | null> => {
+    await requireSession()
+    const { data, error } = await supabase
+      .from('trips')
+      .select(`
+        *,
+        trip_members (*),
+        trip_member_groups (*),
+        expense_categories (*),
+        expenses (
           *,
-          trip_members (*),
-          trip_member_groups (*),
-          expense_categories (*),
-          expenses (
-            *,
-            expense_splits (*),
-            expense_payers (*)
-          ),
-          fund_transactions (*)
-        `)
-        .eq('id', tripId)
-        .single()
-        
-      if (error) throw error
-      return data as TripDetails
-    },
-    enabled: !!tripId
-  })
+          expense_splits (*),
+          expense_payers (*)
+        ),
+        fund_transactions (*)
+      `)
+      .eq('id', tripId)
+      .maybeSingle()
+
+    if (error) throw error
+    // Deleted, or access was removed: replace the saved copy too.
+    return data as TripDetails | null
+  },
+  enabled: !!tripId
+})
+
+/** The trip as this person last saw or changed it, including changes still waiting to sync. */
+export function useTrip(tripId: string) {
+  const query = useQuery(tripQuery(tripId))
+  const entries = useOutbox()
+  const data = useMemo(() => query.data ? applyEntries(query.data, entries) : undefined, [query.data, entries])
+  return { data, isLoading: query.isLoading, error: data ? null : query.error, refetch: query.refetch }
 }
+
+const SHARING_FIELDS = ['share_enabled', 'share_token', 'share_pin']
 
 export function useUpdateTrip() {
   const queryClient = useQueryClient()
-  
+
   return useMutation({
-    mutationFn: async ({ tripId, updates }: { tripId: string, updates: any }) => {
-      const { data, error } = await supabase
-        .from('trips')
-        .update(updates)
-        .eq('id', tripId)
-        .select()
-        .single()
-        
+    networkMode: 'always',
+    mutationFn: async ({ tripId, updates }: { tripId: string, updates: Partial<Trip> }) => {
+      if (!Object.keys(updates).some(field => SHARING_FIELDS.includes(field))) {
+        await submitOperation(tripId, { kind: 'trip.update', id: tripId, changes: updates })
+        return
+      }
+      // People may already be using the link, so sharing never changes later than expected.
+      if (!navigator.onLine) throw new Error('Connect to the internet to change sharing.')
+      const { error } = await supabase.from('trips').update(updates).eq('id', tripId).select().single()
       if (error) throw error
-      return data
+      queryClient.setQueryData<TripDetails | null>(['trips', tripId], trip => trip && { ...trip, ...updates })
+      void queryClient.invalidateQueries({ queryKey: ['trips'], exact: true })
+      void queryClient.invalidateQueries({ queryKey: ['trips', tripId] })
+      void queryClient.invalidateQueries({ queryKey: ['audit_logs', tripId] })
     },
-    onSuccess: (_, { tripId }) => {
-      queryClient.invalidateQueries({ queryKey: ['trips', tripId] })
-      queryClient.invalidateQueries({ queryKey: ['trips'] })
-    }
   })
 }
 
 export function useDeleteTrip() {
   const queryClient = useQueryClient()
-  
+
   return useMutation({
+    networkMode: 'always',
     mutationFn: async (tripId: string) => {
+      if (!navigator.onLine) throw new Error('Connect to the internet to delete a trip.')
       const { error } = await supabase
         .from('trips')
         .delete()
         .eq('id', tripId)
-        
+
       if (error) throw error
       return true
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['trips'] })
+    onSuccess: (_, tripId) => {
+      void discardForTrip(tripId)
+      queryClient.setQueryData<Trip[]>(['trips'], trips => trips?.filter(trip => trip.id !== tripId))
+      queryClient.setQueryData(['trips', tripId], null)
+      queryClient.invalidateQueries({ queryKey: ['trips'], exact: true })
     }
   })
 }

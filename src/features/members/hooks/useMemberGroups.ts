@@ -1,65 +1,15 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { supabase } from '@/lib/supabase'
+import { useQueuedMutation } from '@/lib/offline/useQueuedMutation'
 
 export function useAddMemberGroup() {
-  const queryClient = useQueryClient()
-  
-  return useMutation({
-    mutationFn: async ({ tripId, name, memberIds }: { tripId: string, name: string, memberIds: string[] }) => {
-      const { data, error } = await supabase
-        .from('trip_member_groups')
-        .insert({
-          trip_id: tripId,
-          name,
-          member_ids: memberIds
-        })
-        .select()
-        .single()
-        
-      if (error) throw error
-      return data
-    },
-    onSuccess: (_, { tripId }) => {
-      queryClient.invalidateQueries({ queryKey: ['trips', tripId] })
-    }
-  })
+  return useQueuedMutation(({ name, memberIds }: { tripId: string, name: string, memberIds: string[] }) => ({ kind: 'group.create', id: crypto.randomUUID(), name, memberIds }))
 }
 
 export function useUpdateMemberGroup() {
-  const queryClient = useQueryClient()
-  
-  return useMutation({
-    mutationFn: async ({ groupId, updates }: { groupId: string, tripId: string, updates: { name?: string, member_ids?: string[] } }) => {
-      const { data, error } = await supabase
-        .from('trip_member_groups')
-        .update(updates)
-        .eq('id', groupId)
-        .select()
-        .single()
-        
-      if (error) throw error
-      return data
-    },
-    onSuccess: (_, { tripId }) => {
-      queryClient.invalidateQueries({ queryKey: ['trips', tripId] })
-    }
-  })
+  return useQueuedMutation(({ groupId, updates }: { groupId: string, tripId: string, updates: { name?: string, member_ids?: string[] } }) => ({
+    kind: 'group.update', id: groupId, changes: updates,
+  }))
 }
 
 export function useDeleteMemberGroup() {
-  const queryClient = useQueryClient()
-  
-  return useMutation({
-    mutationFn: async ({ groupId }: { groupId: string, tripId: string }) => {
-      const { error } = await supabase
-        .from('trip_member_groups')
-        .delete()
-        .eq('id', groupId)
-        
-      if (error) throw error
-    },
-    onSuccess: (_, { tripId }) => {
-      queryClient.invalidateQueries({ queryKey: ['trips', tripId] })
-    }
-  })
+  return useQueuedMutation(({ groupId }: { groupId: string, tripId: string }) => ({ kind: 'group.delete', id: groupId }))
 }

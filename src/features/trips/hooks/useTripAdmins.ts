@@ -1,4 +1,5 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { queryOptions, useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { requireSession } from '@/lib/offline/session'
 import { supabase } from '@/lib/supabase'
 
 export interface TripAdmin {
@@ -12,10 +13,10 @@ export interface TripOwner {
   email: string
 }
 
-export function useTripAdmins(tripId: string) {
-  return useQuery({
+export const tripAdminsQuery = (tripId: string) => queryOptions({
     queryKey: ['trip-admins', tripId],
     queryFn: async () => {
+      await requireSession()
       const { data, error } = await supabase
         .rpc('get_trip_admins', { p_trip_id: tripId })
 
@@ -23,28 +24,30 @@ export function useTripAdmins(tripId: string) {
       return data as TripAdmin[]
     },
     enabled: !!tripId
-  })
-}
+})
+export const useTripAdmins = (tripId: string) => useQuery(tripAdminsQuery(tripId))
 
-export function useTripOwner(tripId: string) {
-  return useQuery({
+export const tripOwnerQuery = (tripId: string) => queryOptions({
     queryKey: ['trip-owner', tripId],
     queryFn: async () => {
+      await requireSession()
       const { data, error } = await supabase
         .rpc('get_trip_owner', { p_trip_id: tripId })
 
       if (error) throw error
-      return data?.[0] as TripOwner | undefined
+      return (data?.[0] ?? null) as TripOwner | null
     },
     enabled: !!tripId
-  })
-}
+})
+export const useTripOwner = (tripId: string) => useQuery(tripOwnerQuery(tripId))
 
 export function useAddTripAdmin() {
   const queryClient = useQueryClient()
   
   return useMutation({
+    networkMode: 'always',
     mutationFn: async ({ tripId, email }: { tripId: string, email: string }) => {
+      if (!navigator.onLine) throw new Error('Connect to the internet to manage co-admins.')
       const { data, error } = await supabase
         .rpc('add_trip_admin_by_email', { p_trip_id: tripId, p_email: email })
         
@@ -62,7 +65,9 @@ export function useRemoveTripAdmin() {
   const queryClient = useQueryClient()
   
   return useMutation({
+    networkMode: 'always',
     mutationFn: async ({ tripId, userId }: { tripId: string, userId: string }) => {
+      if (!navigator.onLine) throw new Error('Connect to the internet to manage co-admins.')
       // Direct delete since RLS restricts to owner
       const { error } = await supabase
         .from('trip_admins')

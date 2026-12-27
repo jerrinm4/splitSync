@@ -24,7 +24,7 @@ export default function TripsPage() {
 
   if (isLoading) return <div className="flex h-full items-center justify-center"><div className="animate-pulse text-primary font-medium">Loading your trips...</div></div>
 
-  if (error) return <LoadError retry={refetch} />
+  if (error || !trips) return <LoadError retry={refetch} />
 
   return (
     <div className="space-y-6 animate-in-up">
@@ -35,7 +35,7 @@ export default function TripsPage() {
         </Button>
       </div>
 
-      {!trips?.length ? (
+      {!trips.length ? (
         <Card className="text-center py-12 glass-card">
           <CardHeader>
             <CardTitle className="text-2xl">No trips yet</CardTitle>

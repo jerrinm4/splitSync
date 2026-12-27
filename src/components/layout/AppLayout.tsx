@@ -2,7 +2,10 @@ import { Sheet, SheetContent, SheetTitle, SheetDescription } from '@/components/
 import { useEffect, useState, useRef } from "react"
 import { Outlet, Link, useLocation, useParams, useNavigate } from "@tanstack/react-router"
 import { useAuth } from "@/features/auth/hooks/useAuth"
-import { useTrips } from "@/features/trips/hooks/useTrips"
+import { useSaveTripsForOffline, useTrips } from "@/features/trips/hooks/useTrips"
+import { SyncStatus } from '@/components/layout/SyncStatus'
+import { ConfirmModal } from '@/components/ui/confirm-modal'
+import { flushOutbox, useOutbox } from '@/lib/offline/outbox'
 import { Button } from "@/components/ui/button"
 import { LogOut, Map, Plus, ChevronRight, Menu, Home, Users, CreditCard, Receipt, Sun, Moon, Settings, History, Palette } from "lucide-react"
 import { useQueryClient } from "@tanstack/react-query"
@@ -12,6 +15,9 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 export default function AppLayout() {
   const { user, loading, signOut } = useAuth()
   const { data: trips } = useTrips()
+  useSaveTripsForOffline(trips)
+  const unsynced = useOutbox().length
+  const [confirmSignOut, setConfirmSignOut] = useState(false)
   const location = useLocation()
   const params = useParams({ strict: false }) as { tripId?: string }
   const [mobileMenu, setMobileMenu] = useState({ path: location.pathname, open: false })
@@ -22,6 +28,7 @@ export default function AppLayout() {
   const queryClient = useQueryClient()
 
   const handleRefresh = async () => {
+    await flushOutbox()
     await queryClient.invalidateQueries()
     await new Promise(resolve => setTimeout(resolve, 500)) // smooth UX
   }
@@ -165,7 +172,7 @@ export default function AppLayout() {
             </Button>
           </div>
         </div>
-        <Button variant="destructive" className="w-full justify-center bg-destructive/10 text-destructive hover:bg-destructive hover:text-destructive-foreground shadow-none" onClick={signOut}>
+        <Button variant="destructive" className="w-full justify-center bg-destructive/10 text-destructive hover:bg-destructive hover:text-destructive-foreground shadow-none" onClick={() => { if (unsynced) setConfirmSignOut(true); else void signOut() }}>
           <LogOut className="mr-2 h-4 w-4" />
           Sign Out
         </Button>
@@ -188,7 +195,17 @@ export default function AppLayout() {
         </SheetContent>
       </Sheet>
 
+      <ConfirmModal
+        isOpen={confirmSignOut}
+        onClose={() => setConfirmSignOut(false)}
+        onConfirm={signOut}
+        title="Sign out and lose unsynced changes?"
+        description={`${unsynced === 1 ? '1 change has' : `${unsynced} changes have`} not reached the server. Signing out deletes ${unsynced === 1 ? 'it' : 'them'} from this device.`}
+        confirmLabel="Sign out anyway"
+      />
+
       <div className="flex flex-1 flex-col overflow-hidden relative">
+        <SyncStatus />
         <header className="flex h-16 items-center justify-between border-b border-border/50 bg-card/60 backdrop-blur-md px-4 lg:px-6 md:hidden z-30 sticky top-0">
           <div className="flex items-center">
             <Button ref={menuTriggerRef} variant="ghost" size="icon" aria-label="Open navigation" onClick={() => setMobileMenuOpen(true)} className="mr-2 -ml-2">

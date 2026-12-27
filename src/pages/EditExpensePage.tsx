@@ -47,6 +47,7 @@ export default function EditExpensePage() {
         splits: data.splits,
         payers: data.payers,
         receiptUrl: data.receiptUrl,
+        receiptFile: data.receiptFile,
         isPaid: data.isPaid,
         categoryId: data.categoryId
       })

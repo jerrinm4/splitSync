@@ -1,7 +1,8 @@
 import type { Page } from '@playwright/test'
 import { ownerId, sampleTrip } from './fixtures'
+import type { UpiSettings } from '../src/types/trip'
 
-export async function setup(page: Page, signedIn = true, options: { theme?: string; empty?: boolean; error?: boolean; pin?: boolean; receipt?: boolean; receiptError?: boolean } = {}) {
+export async function setup(page: Page, signedIn = true, options: { theme?: string; empty?: boolean; error?: boolean; pin?: boolean; receipt?: boolean; receiptError?: boolean; upi?: UpiSettings } = {}) {
   const trip = structuredClone(sampleTrip)
   if (options.empty) { trip.expenses = []; trip.fund_transactions = []; trip.trip_members = [] }
   if (options.receipt) trip.expenses[0]!.receipt_url = `${trip.id}/demo.png`
@@ -15,6 +16,7 @@ export async function setup(page: Page, signedIn = true, options: { theme?: stri
     }))
   }, { signedIn, user, theme: options.theme || 'dark' })
   const writes: Record<string, unknown>[] = []
+  const requests: string[] = []
   await page.route('https://demo.supabase.co/**', async route => {
     const url = new URL(route.request().url())
     if (options.error && url.pathname.includes('/rest/v1/')) { await route.fulfill({ status: 500, json: { message: 'Test unavailable' } }); return }
@@ -31,6 +33,9 @@ export async function setup(page: Page, signedIn = true, options: { theme?: stri
       await route.fulfill({ status: 406, json: { message: 'Trip unavailable' } }); return
     }
     let result: unknown = []
+    const method = route.request().method()
+    if (method !== 'GET' && !url.pathname.includes('/auth/')) requests.push(`${method} ${url.pathname.split('/').at(-1)}`)
+    const id = url.searchParams.get('id')?.replace('eq.', '')
     if (url.pathname.endsWith('/auth/v1/user')) result = user
     else if (url.pathname.endsWith('/auth/v1/logout')) result = {}
     else if (url.pathname.endsWith('/rpc/check_trip_pin_required')) result = options.pin || false
@@ -44,13 +49,40 @@ export async function setup(page: Page, signedIn = true, options: { theme?: stri
     }))
     else if (url.pathname.endsWith('/rpc/get_trip_admins')) result = []
     else if (url.pathname.endsWith('/rpc/create_expense') || url.pathname.endsWith('/rpc/update_expense')) {
-      writes.push(route.request().postDataJSON())
-      result = url.pathname.endsWith('create_expense') ? crypto.randomUUID() : null
+      const input = route.request().postDataJSON()
+      writes.push(input)
+      const values = {
+        title: input.p_title, amount_paise: input.p_amount_paise, expense_date: input.p_expense_date, payment_source: input.p_payment_source, paid_by_member_id: input.p_paid_by_member_id,
+        split_method: input.p_split_method, note: input.p_note, is_paid: input.p_is_paid, category_id: input.p_category_id, receipt_url: input.p_receipt_url,
+        expense_splits: input.p_splits, expense_payers: input.p_payers || [],
+      }
+      if (url.pathname.endsWith('create_expense')) trip.expenses.push({ ...trip.expenses[0]!, ...values, id: input.p_id, version: 1, created_at: new Date().toISOString() })
+      else {
+        const expense = trip.expenses.find(item => item.id === input.p_expense_id)!
+        if (input.p_expected_version !== null && input.p_expected_version !== expense.version) {
+          await route.fulfill({ status: 500, json: { code: '40001', message: 'This expense was changed by someone else. Reload before editing.' } }); return
+        }
+        Object.assign(expense, values, { version: expense.version + 1 })
+      }
+      result = input.p_id || null
+    } else if (url.pathname.endsWith('/rpc/add_funds')) {
+      const input = route.request().postDataJSON()
+      writes.push(input)
+      trip.fund_transactions.push({ ...trip.fund_transactions[0]!, id: crypto.randomUUID(), member_id: input.p_member_id, amount_paise: input.p_amount_paise, idempotency_key: input.p_idempotency_key })
+    } else if (url.pathname.endsWith('/expenses')) {
+      const version = url.searchParams.get('version')?.replace('eq.', '')
+      const matches = trip.expenses.filter(item => item.id === id && (!version || String(item.version) === version))
+      if (method === 'DELETE') trip.expenses = trip.expenses.filter(item => !matches.includes(item))
+      result = matches.map(item => ({ id: item.id }))
+    } else if (url.pathname.endsWith('/trip_upi_settings')) {
+      if (method === 'POST') { options.upi = route.request().postDataJSON(); writes.push({ ...options.upi }) }
+      const visible = options.upi && (options.upi.enabled || !route.request().headers()['x-share-token'])
+      result = visible ? [options.upi] : []
     } else if (url.pathname.endsWith('/trips')) {
       result = url.searchParams.has('id') || url.searchParams.has('share_token') ? trip : [trip]
     } else if (url.pathname.endsWith('/trip_members')) result = trip.trip_members
     else if (url.pathname.endsWith('/expense_categories')) result = trip.expense_categories
     await route.fulfill({ json: result })
   })
-  return { trip, writes, signedRequests }
+  return { trip, writes, requests, signedRequests }
 }

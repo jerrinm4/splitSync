@@ -9,9 +9,9 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { formatMoney } from '@/lib/money'
 import { format } from 'date-fns'
-import { Plus, Receipt, ChevronDown, ChevronUp, Edit, Trash2, Image as ImageIcon, Download, CheckCircle2, Clock, Search } from 'lucide-react'
-import { useQueryClient } from '@tanstack/react-query'
-import { supabase } from '@/lib/supabase'
+import { Plus, Receipt, ChevronDown, ChevronUp, Edit, Trash2, Image as ImageIcon, Download, CheckCircle2, Clock, Search, History } from 'lucide-react'
+import { useDeleteExpense } from '@/features/expenses/hooks/useExpenses'
+import { PendingBadge } from '@/components/layout/SyncStatus'
 import { useToast } from '@/hooks/use-toast'
 import { ConfirmModal } from '@/components/ui/confirm-modal'
 import { ManageCategoriesModal } from '@/components/expenses/ManageCategoriesModal'
@@ -22,7 +22,7 @@ export default function ExpensesPage() {
   const { data: trip, isLoading, refetch } = useTrip(tripId)
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const [deleteExpenseId, setDeleteExpenseId] = useState<string | null>(null)
-  const queryClient = useQueryClient()
+  const deleteExpense = useDeleteExpense()
   const { toast } = useToast()
 
   const [exportAction, setExportAction] = useState<(() => Promise<void>) | null>(null)
@@ -36,10 +36,10 @@ export default function ExpensesPage() {
     if (!deleteExpenseId) return
 
     try {
-      const { error } = await supabase.from('expenses').delete().eq('id', deleteExpenseId)
-      if (error) throw error
+      const expense = trip?.expenses.find(item => item.id === deleteExpenseId)
+      if (!expense) return
+      await deleteExpense.mutateAsync({ tripId, expenseId: expense.id, title: expense.title, expectedVersion: expense.version })
       toast({ title: 'Expense deleted successfully' })
-      queryClient.invalidateQueries({ queryKey: ['trips', tripId] })
     } catch (err: any) {
       toast({ title: 'Error deleting expense', description: err.message, variant: 'destructive' })
     } finally {
@@ -318,6 +318,7 @@ export default function ExpensesPage() {
                     <div className="overflow-hidden pr-2">
                       <div className="flex items-center gap-2 mb-1">
                         <h2 className="font-bold text-base sm:text-lg leading-tight truncate">{expense.title}</h2>
+                        <PendingBadge show={expense.pending} />
                         {isUnpaid && (
                           <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-800 dark:text-amber-300 dark:text-amber-400 shrink-0">Est.</span>
                         )}
@@ -373,6 +374,11 @@ export default function ExpensesPage() {
                       </div>
 
                       <div className="flex justify-end space-x-2">
+                        <Button variant="outline" size="sm" asChild className="flex-1 sm:flex-none">
+                          <Link to="/trips/$tripId/activity" params={{ tripId: trip.id }} search={{ expense: expense.id }}>
+                            <History className="w-4 h-4 mr-2" /> History
+                          </Link>
+                        </Button>
                         <Button variant="outline" size="sm" asChild className="hover:bg-primary/10 hover:text-primary hover:border-primary/30 flex-1 sm:flex-none">
                           <Link to="/trips/$tripId/expenses/$expenseId/edit" params={{ tripId: trip.id, expenseId: expense.id }}>
                             <Edit className="w-4 h-4 mr-2" /> Edit

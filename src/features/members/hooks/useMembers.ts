@@ -1,81 +1,24 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { supabase } from '@/lib/supabase'
+import { useMemo } from 'react'
+import { useTrip } from '@/features/trips/hooks/useTrip'
+import { useQueuedMutation } from '@/lib/offline/useQueuedMutation'
 
+/** Members come from the trip itself, so waiting changes show here as well. */
 export function useMembers(tripId: string) {
-  return useQuery({
-    queryKey: ['members', tripId],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('trip_members')
-        .select('*')
-        .eq('trip_id', tripId)
-        .order('created_at', { ascending: true })
-        
-      if (error) throw error
-      return data
-    },
-    enabled: !!tripId
-  })
+  const { data: trip, isLoading } = useTrip(tripId)
+  const data = useMemo(() => trip && [...trip.trip_members].sort((a, b) => a.created_at.localeCompare(b.created_at)), [trip])
+  return { data, isLoading }
 }
 
 export function useAddMember() {
-  const queryClient = useQueryClient()
-  
-  return useMutation({
-    mutationFn: async ({ tripId, name, note }: { tripId: string, name: string, note?: string }) => {
-      const { data, error } = await supabase
-        .from('trip_members')
-        .insert({ trip_id: tripId, name, note })
-        .select()
-        .single()
-        
-      if (error) throw error
-      return data
-    },
-    onSuccess: (data) => {
-      queryClient.invalidateQueries({ queryKey: ['members', data.trip_id] })
-      queryClient.invalidateQueries({ queryKey: ['trips', data.trip_id] })
-    }
-  })
+  return useQueuedMutation(({ name, note }: { tripId: string, name: string, note?: string }) => ({ kind: 'member.create', id: crypto.randomUUID(), name, note }))
 }
 
 export function useUpdateMember() {
-  const queryClient = useQueryClient()
-  
-  return useMutation({
-    mutationFn: async ({ memberId, name, note, status }: { _tripId?: string, tripId?: string, memberId: string, name: string, note?: string, status?: 'ACTIVE' | 'INACTIVE' }) => {
-      const { data, error } = await supabase
-        .from('trip_members')
-        .update({ name, note, status })
-        .eq('id', memberId)
-        .select()
-        .single()
-        
-      if (error) throw error
-      return data
-    },
-    onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: ['members', variables.tripId] })
-      queryClient.invalidateQueries({ queryKey: ['trips', variables.tripId] })
-    }
-  })
+  return useQueuedMutation(({ memberId, name, note, status }: { tripId: string, memberId: string, name: string, note?: string, status?: 'ACTIVE' | 'INACTIVE' }) => ({
+    kind: 'member.update', id: memberId, changes: { name, note, status },
+  }))
 }
 
 export function useDeleteMember() {
-  const queryClient = useQueryClient()
-  
-  return useMutation({
-    mutationFn: async ({ memberId }: { memberId: string, tripId: string }) => {
-      const { error } = await supabase
-        .from('trip_members')
-        .delete()
-        .eq('id', memberId)
-        
-      if (error) throw error
-    },
-    onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: ['members', variables.tripId] })
-      queryClient.invalidateQueries({ queryKey: ['trips', variables.tripId] })
-    }
-  })
+  return useQueuedMutation(({ memberId }: { memberId: string, tripId: string }) => ({ kind: 'member.delete', id: memberId }))
 }

@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button'
 import { formatMoney, applyRounding } from '@/lib/money'
 import type { RoundingMode } from '@/lib/money'
 import { useToast } from '@/hooks/use-toast'
+import { useOnline } from '@/hooks/use-online'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { ConfirmModal } from '@/components/ui/confirm-modal'
 import { Label } from '@/components/ui/label'
@@ -22,6 +23,7 @@ export default function TripDashboardPage() {
   const { tripId } = useParams({ strict: false }) as { tripId: string }
   const { data: trip, isLoading, error, refetch } = useTrip(tripId)
   const updateTrip = useUpdateTrip()
+  const online = useOnline()
   const { toast } = useToast()
 
   const navigate = useNavigate()
@@ -127,8 +129,8 @@ export default function TripDashboardPage() {
       localStorage.removeItem('lastSelectedTrip')
       toast({ title: 'Trip deleted successfully' })
       navigate({ to: '/trips', search: { all: true } })
-    } catch {
-      toast({ title: 'Failed to delete trip', variant: 'destructive' })
+    } catch (error) {
+      toast({ title: 'Failed to delete trip', description: error instanceof Error ? error.message : undefined, variant: 'destructive' })
     }
   }
 
@@ -140,8 +142,8 @@ export default function TripDashboardPage() {
       await updateTrip.mutateAsync({ tripId: trip.id, updates: { name: editName.trim(), note: editNote.trim() } })
       toast({ title: 'Trip updated successfully' })
       setIsEditModalOpen(false)
-    } catch {
-      toast({ title: 'Failed to update trip', variant: 'destructive' })
+    } catch (error) {
+      toast({ title: 'Failed to update trip', description: error instanceof Error ? error.message : undefined, variant: 'destructive' })
     }
   }
 
@@ -168,6 +170,7 @@ export default function TripDashboardPage() {
               </DialogHeader>
 
               <div className="space-y-6 pt-4">
+                {!online && <p className="text-sm text-foreground"><strong>Needs internet.</strong> The link and PIN can be changed when you are back online.</p>}
                 <div className="flex items-center space-x-4 bg-muted/30 p-4 rounded-xl border border-border/50">
                   <Switch
                     id="is_shared"
@@ -180,7 +183,7 @@ export default function TripDashboardPage() {
                         toast({ title: 'Sharing was not updated', description: 'Check your connection and try again.', variant: 'destructive' })
                       }
                     }}
-                    disabled={updateTrip.isPending}
+                    disabled={updateTrip.isPending || !online}
                   />
                   <div className="space-y-1 flex-1 leading-none">
                     <label htmlFor="is_shared" className="text-sm font-semibold cursor-pointer">
@@ -216,7 +219,7 @@ export default function TripDashboardPage() {
                       </label>
                       <div className="flex items-center gap-2">
                         <Input
-                          aria-label="Sharing PIN" placeholder="Optional PIN"
+                          aria-label="Sharing PIN" placeholder="Optional PIN" disabled={!online}
                           defaultValue={trip.share_pin || ''}
                           onBlur={async (e) => {
                             const newPin = e.target.value.trim()
@@ -258,9 +261,9 @@ export default function TripDashboardPage() {
                 <span>Edit Trip</span>
               </DropdownMenuItem>
               <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={() => setIsDeleteModalOpen(true)} className="text-destructive focus:text-destructive focus:bg-destructive/10">
+              <DropdownMenuItem disabled={!online} onClick={() => setIsDeleteModalOpen(true)} className="text-destructive focus:text-destructive focus:bg-destructive/10">
                 <Trash className="mr-2 h-4 w-4" />
-                <span>Delete Trip</span>
+                <span>Delete Trip{!online && ' (needs internet)'}</span>
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -499,7 +502,7 @@ export default function TripDashboardPage() {
             </div>
           ) : (
             <div className="divide-y divide-border/30">
-              {trip.expenses?.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()).slice(0, 5).map(exp => {
+              {[...trip.expenses].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()).slice(0, 5).map(exp => {
                 const category = exp.category_id ? categories.find((c: any) => c.id === exp.category_id) : null
                 return (
                   <Link

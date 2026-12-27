@@ -14,6 +14,8 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2,ttf}'],
         navigateFallback: '/index.html',
         cleanupOutdatedCaches: true,
+        // Pages opened before the first install also need the saved files when the connection drops.
+        clientsClaim: true,
       },
       manifest: {
         name: 'SplitSync Expense Tracker',

@@ -18,12 +18,16 @@ Back up the database first and validate the upgrade on staging. Apply these migr
 1. `20260926000001_harden_expense_writes.sql`
 2. `20260926000002_protect_financial_history.sql`
 3. `20260928000001_private_receipts.sql`
+4. `20261227000001_activity_details.sql`
+5. `20261227000002_upi_collection.sql`
 
 These migrations replace old expense RPC overloads, restrict payer and receipt mutations, remove shared-link delete access, validate trip membership, add display settings, prevent deletion of members with financial history, and correct wallet refund checks. The new edit form sends `p_expected_version` to detect concurrent edits.
 
 The receipt migration changes the existing bucket to private without moving or deleting files. Existing public receipt URLs stop working. The new viewer extracts paths from same-project legacy URLs and signs them for authorized admins. External URLs require re-uploading the image. Deploy the updated frontend immediately after the migration so older clients do not keep requesting public URLs.
 
 Verify on staging: upload as the owner; open as a co-admin; deny access to an unrelated account and a shared-link visitor; confirm the old public URL fails and the signed URL expires after five minutes. Do not roll back to a public bucket to work around a frontend issue.
+
+The activity and UPI migrations add optional RPC parameters, history triggers and the `trip_upi_settings` table. The previous frontend keeps working after them, but this frontend cannot save expenses without them, so apply them first. Expenses deleted earlier were never recorded and cannot appear in the history.
 
 Historical rows are not automatically rewritten. Review existing trips for mismatched payer totals, members from other trips, or expenses created through older broken multi-payer flows. Do not run the historical database dump as a deployment script.
 
@@ -41,7 +45,7 @@ pnpm preview
 
 `pnpm check` includes the production build. Publish `dist/` to a static host. Configure all application routes to fall back to `index.html`, and serve the site over HTTPS. `wrangler.jsonc` supplies the SPA fallback for Cloudflare Workers Static Assets; use that provider's deployment tooling after configuring the build environment.
 
-Vite embeds `VITE_*` variables at build time. Rebuild when changing the Supabase project. The app caches its shell through a service worker and prompts before installing a new version. Saving and loading trip data requires a network connection; there is no offline mutation queue.
+Vite embeds `VITE_*` variables at build time. Rebuild when changing the Supabase project. The app caches its shell through a service worker and prompts before installing a new version. Trips are saved on the device while online, and most changes made offline are sent when the app is next open with a connection. See [Offline use](architecture.md#offline-use) for what still needs internet.
 
 Avoid long-lived caching of `index.html`, `sw.js` and the web manifest. Fingerprinted JavaScript/CSS assets can use immutable caching. Confirm that a refresh on `/trips/<id>/expenses` works after deployment.
 

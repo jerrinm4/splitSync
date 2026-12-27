@@ -2,7 +2,10 @@ import { fromDateOnly } from '@/lib/dates'
 import { calculateMemberBalances, calculateWalletBalance } from '@/lib/balances'
 import { useState, useMemo, useEffect } from 'react'
 import { useParams } from '@tanstack/react-router'
-import { useSharedTrip, useCheckTripPin } from '@/features/trips/hooks/useSharedTrip'
+import { useSharedTrip, useCheckTripPin, useSharedUpi } from '@/features/trips/hooks/useSharedTrip'
+import { UpiPayCard } from '@/components/upi/UpiPayCard'
+import { useOnline } from '@/hooks/use-online'
+import { isConnectionError } from '@/lib/offline/send'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { formatMoney, applyRounding } from '@/lib/money'
@@ -13,11 +16,15 @@ import { ChevronDown, Receipt, Lock, Calendar, Sun, Moon, CheckCircle2, Clock, T
 export default function SharedTripPage() {
   const { shareToken } = useParams({ strict: false }) as { shareToken: string }
 
-  const { data: requiresPin, isLoading: checkingPin } = useCheckTripPin(shareToken)
+  const { data: requiresPin, isLoading: checkingPin, error: pinCheckError, refetch: recheckPin } = useCheckTripPin(shareToken)
   const [pin, setPin] = useState('')
   const [submittedPin, setSubmittedPin] = useState<string | undefined>(undefined)
   const shouldFetchTrip = requiresPin === false || (requiresPin === true && submittedPin !== undefined)
-  const { data: trip, isLoading: tripLoading, error } = useSharedTrip(shouldFetchTrip ? shareToken : '', submittedPin)
+  const { data: trip, isLoading: tripLoading, error, refetch } = useSharedTrip(shouldFetchTrip ? shareToken : '', submittedPin)
+  const { data: upi } = useSharedUpi(trip?.id, shareToken, submittedPin)
+  const online = useOnline()
+  const loadError = error || pinCheckError
+  const noConnection = !trip && (!online || (!!loadError && isConnectionError(loadError)))
   const isLoading = checkingPin || (shouldFetchTrip && tripLoading)
 
   const [expandedExpenseId, setExpandedExpenseId] = useState<string | null>(null)
@@ -75,6 +82,16 @@ export default function SharedTripPage() {
       <div className="flex flex-col items-center gap-3">
         <div className="w-8 h-8 border-3 border-primary border-t-transparent rounded-full animate-spin" />
         <p className="text-sm text-muted-foreground font-medium">Loading trip…</p>
+      </div>
+    </div>
+  )
+
+  if (noConnection && (requiresPin !== true || submittedPin)) return (
+    <div className="flex flex-col justify-center items-center min-h-[100dvh] bg-muted/20 p-5">
+      <div role="alert" className="text-center space-y-3">
+        <h1 className="text-lg font-bold text-foreground">Connect to the internet to open this trip</h1>
+        <p className="text-sm text-muted-foreground">Shared trips are not saved on this device. The link itself may still be fine.</p>
+        <Button onClick={() => { void (shouldFetchTrip ? refetch() : recheckPin()) }}>Try again</Button>
       </div>
     </div>
   )
@@ -169,6 +186,7 @@ export default function SharedTripPage() {
       </div>
 
       <div className="px-4 md:px-6">
+        {upi?.enabled && <div className="max-w-4xl mx-auto pt-4"><UpiPayCard settings={upi} /></div>}
         <div className="max-w-4xl mx-auto grid grid-cols-2 md:grid-cols-3 gap-2 py-4">
           <div className="bg-card rounded-xl p-3 border border-border/50">
             <p className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wider flex items-center gap-1">

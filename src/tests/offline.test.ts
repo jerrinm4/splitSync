@@ -1,0 +1,139 @@
+import { QueryClient } from '@tanstack/react-query'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { OutboxEntry, Operation } from '@/lib/offline/operations'
+import type { TripDetails } from '@/types/trip'
+
+const { saved, send } = vi.hoisted(() => {
+  // The test browser has no IndexedDB; the queue only checks that it exists before using idb-keyval.
+  vi.stubGlobal('indexedDB', {})
+  return { saved: new Map<string, unknown>(), send: vi.fn() }
+})
+vi.mock('idb-keyval', () => ({
+  createStore: () => undefined,
+  set: async (key: string, value: unknown) => { saved.set(key, structuredClone(value)) },
+  del: async (key: string) => { saved.delete(key) },
+  values: async () => [...saved.values()].map(value => structuredClone(value)),
+}))
+vi.mock('@/lib/supabase', () => ({
+  authStorageKey: 'sb-test-auth-token',
+  supabase: { auth: { getSession: async () => ({ data: { session: { user: { id: 'user-1' } } } }), onAuthStateChange: () => ({}) } },
+}))
+vi.mock('@/lib/offline/send', async importOriginal => ({ ...await importOriginal<typeof import('@/lib/offline/send')>(), sendOperation: send }))
+
+const { applyEntries, applyOperation } = await import('@/lib/offline/operations')
+const { SendError, toSendError } = await import('@/lib/offline/send')
+const outbox = await import('@/lib/offline/outbox')
+const { saveUser } = await import('@/lib/offline/session')
+
+const online = (value: boolean) => vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(value)
+const fields = {
+  title: 'Dinner', amount_paise: 1000, expense_date: '2026-12-27', payment_source: 'TRIP_WALLET', paid_by_member_id: null, split_method: 'EQUAL',
+  note: '', receipt_url: null, is_paid: true, category_id: null, expense_splits: [{ member_id: 'm1', amount_paise: 1000 }], expense_payers: [],
+}
+const trip = {
+  id: 'trip-1', name: 'Goa', trip_members: [{ id: 'm1', name: 'Maya' }], trip_member_groups: [], expense_categories: [], fund_transactions: [],
+  expenses: [{ id: 'e1', version: 3, ...fields }],
+} as unknown as TripDetails
+const entry = (operation: Operation, values: Partial<OutboxEntry> = {}): OutboxEntry =>
+  ({ id: 'request-1', order: 1, userId: 'user-1', tripId: 'trip-1', operation, createdAt: '2026-12-27T10:00:00Z', status: 'pending', attempts: 0, ...values })
+const edit = (title: string, expectedVersion = 3): Operation => ({ kind: 'expense.update', id: 'e1', fields: { ...fields, title }, expectedVersion })
+const queue = () => [...saved.values()] as OutboxEntry[]
+
+const client = new QueryClient()
+await outbox.startOutbox(client)
+
+beforeEach(async () => {
+  saveUser({ id: 'user-1' } as never)
+  await outbox.discardAll('user-1')
+  saved.clear()
+  send.mockReset().mockResolvedValue(undefined)
+  client.setQueryData(['trips', 'trip-1'], structuredClone(trip))
+  online(true)
+})
+
+describe('changes shown on top of the saved trip', () => {
+  it('gives the same result when the server already has the change', () => {
+    const changes: Operation[] = [
+      { kind: 'expense.create', id: 'e2', fields }, { kind: 'fund', id: 'f1', action: 'ADD', memberId: 'm1', amountPaise: 500, note: '' },
+      { kind: 'member.create', id: 'm2', name: 'Rohan' }, { kind: 'group.create', id: 'g1', name: 'Car', memberIds: ['m1'] }, { kind: 'expense.delete', id: 'e1', title: 'Dinner' },
+    ]
+    for (const operation of changes) {
+      const once = applyOperation(trip, entry(operation))
+      expect(applyOperation(once, entry(operation)), operation.kind).toEqual(once)
+    }
+  })
+  it('builds later edits on earlier ones and hides a change that needs attention', () => {
+    const first = entry(edit('First')); const second = entry(edit('Second', 4), { id: 'request-2', order: 2 })
+    expect(applyEntries(trip, [first, second]).expenses[0]).toMatchObject({ title: 'Second', version: 5, pending: true })
+    expect(applyEntries(trip, [{ ...first, status: 'failed' }, second]).expenses[0]).toMatchObject({ title: 'Dinner', version: 3 })
+  })
+})
+
+describe('waiting changes', () => {
+  it('keeps changes made offline and sends them once, in order', async () => {
+    online(false)
+    expect(await outbox.submitOperation('trip-1', { kind: 'member.create', id: 'm2', name: 'Rohan' })).toBe('waiting')
+    expect(await outbox.submitOperation('trip-1', { kind: 'fund', id: 'f1', action: 'ADD', memberId: 'm2', amountPaise: 500, note: '' })).toBe('waiting')
+    expect(send).not.toHaveBeenCalled()
+    expect(queue()).toHaveLength(2)
+    online(true)
+    await Promise.all([outbox.flushOutbox(), outbox.flushOutbox(), outbox.flushOutbox()])
+    expect(send.mock.calls.map(([sent]) => sent.operation.kind)).toEqual(['member.create', 'fund'])
+    expect(queue()).toHaveLength(0)
+    expect(client.getQueryData<TripDetails>(['trips', 'trip-1'])?.trip_members).toHaveLength(2)
+  })
+  it('repeats the same request when the reply is lost', async () => {
+    send.mockRejectedValueOnce(new SendError('Failed to fetch', 'later', false, true))
+    expect(await outbox.submitOperation('trip-1', { kind: 'expense.create', id: 'e2', fields })).toBe('waiting')
+    await outbox.flushOutbox()
+    expect(send).toHaveBeenCalledTimes(2)
+    expect(send.mock.calls[1]![0].id).toBe(send.mock.calls[0]![0].id)
+    expect(queue()).toHaveLength(0)
+  })
+  it('reports a refused change to the open form and does not keep it', async () => {
+    send.mockRejectedValueOnce(new SendError('Insufficient funds in trip wallet', 'rejected'))
+    await expect(outbox.submitOperation('trip-1', { kind: 'fund', id: 'f1', action: 'REMOVE', memberId: 'm1', amountPaise: 500, note: '' })).rejects.toThrow('Insufficient funds')
+    expect(queue()).toHaveLength(0)
+  })
+  it('holds a conflict, sends unrelated changes, then keeps mine', async () => {
+    online(false)
+    await outbox.submitOperation('trip-1', edit('Mine'))
+    await outbox.submitOperation('trip-1', edit('Mine again', 4))
+    await outbox.submitOperation('trip-1', { kind: 'member.create', id: 'm2', name: 'Rohan' })
+    online(true)
+    send.mockRejectedValueOnce(new SendError('Changed', 'rejected', true))
+    await outbox.flushOutbox()
+    expect(queue().map(item => [item.operation.kind, item.status])).toEqual([['expense.update', 'failed'], ['expense.update', 'pending']])
+    await outbox.retryEntry(queue()[0]!)
+    const sent = send.mock.calls.slice(-2).map(([item]) => item.operation)
+    expect(sent.map(item => [item.fields.title, item.expectedVersion])).toEqual([['Mine', undefined], ['Mine again', undefined]])
+    expect(queue()).toHaveLength(0)
+  })
+  it('discards a conflict together with the edits built on it', async () => {
+    online(false)
+    await outbox.submitOperation('trip-1', edit('Mine'))
+    await outbox.submitOperation('trip-1', edit('Mine again', 4))
+    online(true)
+    send.mockRejectedValueOnce(new SendError('Changed', 'rejected', true))
+    await outbox.flushOutbox()
+    await outbox.discardEntry(queue()[0]!)
+    expect(queue()).toHaveLength(0)
+    expect(send).toHaveBeenCalledTimes(1)
+  })
+  it('never sends one person\'s changes as another', async () => {
+    online(false)
+    await outbox.submitOperation('trip-1', edit('Mine'))
+    online(true)
+    saveUser({ id: 'user-2' } as never)
+    await outbox.flushOutbox()
+    expect(send).not.toHaveBeenCalled()
+    expect(queue()).toHaveLength(1)
+  })
+  it('separates connection problems from refusals', () => {
+    expect(toSendError({ message: 'TypeError: Failed to fetch' }, 0)).toMatchObject({ outcome: 'later', offline: true })
+    expect(toSendError({ message: 'JWT expired' }, 401)).toMatchObject({ outcome: 'later', offline: true })
+    expect(toSendError({ message: 'Unavailable' }, 503)).toMatchObject({ outcome: 'later', offline: false })
+    expect(toSendError({ message: 'Changed', code: '40001' }, 500)).toMatchObject({ outcome: 'rejected', conflict: true })
+    expect(toSendError({ message: 'Bad split', code: 'P0001' }, 400)).toMatchObject({ outcome: 'rejected', conflict: false })
+  })
+})

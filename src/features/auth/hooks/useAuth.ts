@@ -1,36 +1,34 @@
 import { useEffect, useState } from 'react'
-import type { User } from '@supabase/supabase-js'
+import type { Session, User } from '@supabase/supabase-js'
 import { supabase } from '@/lib/supabase'
-import { useQueryClient } from '@tanstack/react-query'
 import { useToast } from '@/hooks/use-toast'
+import { clearSavedTrips } from '@/lib/offline/cache'
+import { discardAll } from '@/lib/offline/outbox'
+import { savedUser } from '@/lib/offline/session'
 
 export function useAuth() {
-  const queryClient = useQueryClient()
   const { toast } = useToast()
-  const [user, setUser] = useState<User | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [user, setUser] = useState<User | null>(savedUser)
+  const [loading, setLoading] = useState(() => !savedUser())
 
   useEffect(() => {
     let active = true
-    supabase.auth.getSession().then(({ data: { session } }) => {
+    // No session can also mean the login could not be renewed offline; saved trips stay open then.
+    const accept = (session: Session | null) => {
       if (!active) return
-      setUser(session?.user ?? null)
+      setUser(session?.user ?? savedUser())
       setLoading(false)
-    }).catch((err) => {
-      if (!active) return
-      console.error("Error getting session:", err)
-      setLoading(false)
+    }
+    supabase.auth.getSession().then(({ data: { session } }) => accept(session)).catch(error => {
+      console.error('Error getting session:', error)
+      accept(null)
     })
-
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
-      if (!active) return
-      setUser(session?.user ?? null)
-      setLoading(false)
-      if (event === 'SIGNED_OUT') queryClient.clear()
+      if (event !== 'SIGNED_OUT') accept(session)
+      else if (active) { setUser(null); setLoading(false) }
     })
-
     return () => { active = false; subscription.unsubscribe() }
-  }, [queryClient])
+  }, [])
 
   const signInWithEmail = async (email: string) => {
     return supabase.auth.signInWithOtp({
@@ -52,9 +50,11 @@ export function useAuth() {
 
   const signOut = async () => {
     try {
+      if (!navigator.onLine) throw new Error('Connect to the internet to sign out.')
       const { error } = await supabase.auth.signOut({ scope: 'local' })
       if (error) throw error
-      queryClient.clear()
+      if (user) await discardAll(user.id)
+      await clearSavedTrips()
       localStorage.removeItem('lastSelectedTrip')
       sessionStorage.removeItem('auth_error_hash')
       window.location.assign('/login')

@@ -15,3 +15,21 @@ it('preserves manual shares and rejects an over-allocation when another share is
   fireEvent.change(screen.getByRole('spinbutton', { name: 'Amount for Alice in Shares' }), { target: { value: '101' } })
   expect(() => ref.current?.validate(10000)).toThrow(/don't match/)
 })
+
+it('offers a built-in All group that selects every active member, without any saved groups', () => {
+  const ref = createRef<SplitSelectorRef>()
+  render(<SplitSelector ref={ref} title="Shares" amountPaise={10000} currency="INR" showGroups
+    members={[{ id: 'a', name: 'Alice' }, { id: 'b', name: 'Bob' }, { id: 'c', name: 'Cara', status: 'INACTIVE' }]} />)
+  fireEvent.click(screen.getByRole('button', { name: /^All/ }))
+  expect(ref.current?.getSplits().map(split => split.memberId)).toEqual(['a', 'b'])
+  fireEvent.click(screen.getByRole('button', { name: /^All/ }))
+  expect(ref.current?.getSplits()).toEqual([])
+})
+
+it('never selects a disabled member who is hidden from the list', () => {
+  const ref = createRef<SplitSelectorRef>()
+  render(<SplitSelector ref={ref} title="Shares" amountPaise={10000} currency="INR" showGroups groups={[{ id: 'g', name: 'Couple', member_ids: ['a', 'hidden'] }]}
+    members={[{ id: 'a', name: 'Alice' }, { id: 'b', name: 'Bob' }]} />)
+  fireEvent.click(screen.getByRole('button', { name: /^Couple/ }))
+  expect(ref.current?.getSplits()).toEqual([{ memberId: 'a', amountPaise: 10000 }])
+})

@@ -1,15 +1,17 @@
 import type { Database } from './database'
 
+/** Set on items whose latest change is still waiting to sync. */
+type Pending = { pending?: boolean }
 type Row<T extends keyof Database['public']['Tables']> = Database['public']['Tables'][T]['Row']
 
-export type TripMember = Row<'trip_members'>
+export type TripMember = Row<'trip_members'> & Pending
 export type Category = Row<'expense_categories'>
-export type FundTransaction = Row<'fund_transactions'>
+export type FundTransaction = Row<'fund_transactions'> & Pending
 export type ExpenseShare = { member_id: string; amount_paise: number }
 export type Expense = Row<'expenses'> & {
   expense_splits: ExpenseShare[]
   expense_payers: ExpenseShare[]
-}
+} & Pending
 export type Trip = Row<'trips'> & { show_estimated_per_head?: boolean; rounding_mode?: 'PAISE' | 'FLOOR' | 'CEIL' }
 export type TripDetails = Trip & {
   trip_members: TripMember[]
@@ -17,4 +19,15 @@ export type TripDetails = Trip & {
   expense_categories: Category[]
   expenses: Expense[]
   fund_transactions: FundTransaction[]
+}
+export interface UpiSettings {
+  trip_id: string
+  enabled: boolean
+  upi_id: string
+  payee_name: string
+  amount_paise: number
+  note: string
+  allow_amount_edit: boolean
+  show_qr: boolean
+  show_link: boolean
 }

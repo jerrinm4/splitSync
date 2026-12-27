@@ -187,7 +187,7 @@ test('shared member and category summaries and activity details are accessible',
   await page.getByRole('button', { name: /^Categories/ }).click()
   await audit(page)
   await page.goto(`/trips/${tripId}/activity`)
-  await page.getByRole('button', { name: /^Activity:/ }).first().click()
+  await expect(page.getByText('added expense').first()).toBeVisible()
   await audit(page)
 })
 

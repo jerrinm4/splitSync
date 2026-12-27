@@ -1,19 +1,29 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import type { ReactNode } from 'react'
+import { useIsRestoring } from '@tanstack/react-query'
+import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client'
 import { RouterProvider } from '@tanstack/react-router'
 import { router } from './router'
 import { Toaster } from '@/components/ui/toaster'
 import { UpdatePrompt } from '@/components/layout/UpdatePrompt'
-import { ConnectionStatus } from '@/components/layout/ConnectionStatus'
+import { persistOptions, queryClient, startOffline } from '@/lib/offline/cache'
+import { useOutboxReady } from '@/lib/offline/outbox'
 
-const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1 } } })
+startOffline()
+
+/** Waits for the trips and changes saved on this device, so pages never flash an empty state first. */
+function SavedData({ children }: { children: ReactNode }) {
+  const restoring = useIsRestoring()
+  const outboxReady = useOutboxReady()
+  if (restoring || !outboxReady) return <div className="min-h-[100dvh] flex items-center justify-center text-primary animate-pulse">Loading...</div>
+  return children
+}
 
 export function Providers() {
   return (
-    <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
+    <PersistQueryClientProvider client={queryClient} persistOptions={persistOptions}>
+      <SavedData><RouterProvider router={router} /></SavedData>
       <Toaster />
       <UpdatePrompt />
-      <ConnectionStatus />
-    </QueryClientProvider>
+    </PersistQueryClientProvider>
   )
 }

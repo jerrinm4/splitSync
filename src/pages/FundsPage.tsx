@@ -1,4 +1,5 @@
 import { LoadError } from '@/components/layout/LoadError'
+import { PendingBadge } from '@/components/layout/SyncStatus'
 import { calculateWalletBalance } from '@/lib/balances'
 import { useState } from 'react'
 import { useParams } from '@tanstack/react-router'
@@ -210,7 +211,7 @@ export default function FundsPage() {
               </div>
             ) : (
               <div role="region" aria-label="Wallet transactions" tabIndex={0} className="space-y-3 max-h-[400px] overflow-y-auto pr-2 no-scrollbar">
-                {trip.fund_transactions?.sort((a, b) => new Date(b.occurred_at).getTime() - new Date(a.occurred_at).getTime()).map(tx => {
+                {[...trip.fund_transactions].sort((a, b) => new Date(b.occurred_at).getTime() - new Date(a.occurred_at).getTime()).map(tx => {
                   const member = trip.trip_members?.find(m => m.id === tx.member_id)
                   const isAdd = tx.transaction_type === 'ADD'
 
@@ -221,8 +222,8 @@ export default function FundsPage() {
                           {isAdd ? <ArrowDownToLine className="w-5 h-5" /> : <ArrowUpFromLine className="w-5 h-5" />}
                         </div>
                         <div>
-                          <p className="font-bold text-foreground">
-                            {member?.name || 'Unknown Member'}
+                          <p className="font-bold text-foreground flex flex-wrap items-center gap-2">
+                            {member?.name || 'Unknown Member'} <PendingBadge show={tx.pending} />
                           </p>
                           <p className="text-xs text-muted-foreground font-medium">
                             {format(new Date(tx.occurred_at), 'MMM d, h:mm a')}

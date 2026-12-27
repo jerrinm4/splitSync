@@ -7,6 +7,7 @@ import { Label } from '@/components/ui/label'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Users, Plus, Pencil, Trash2, X, Save } from 'lucide-react'
 import { useToast } from '@/hooks/use-toast'
+import { withAllGroup, ALL_GROUP_ID } from '@/lib/groups'
 
 interface ManageGroupsModalProps {
   tripId: string
@@ -26,6 +27,9 @@ export function ManageGroupsModal({ tripId, members, groups, trigger }: ManageGr
   const updateGroup = useUpdateMemberGroup()
   const deleteGroup = useDeleteMemberGroup()
   const { toast } = useToast()
+
+  const activeMemberIds = members.filter(member => member.status !== 'INACTIVE').map(member => member.id as string)
+  const allActiveSelected = activeMemberIds.length > 0 && activeMemberIds.every(id => selectedMemberIds.has(id))
 
   const handleOpenChange = (isOpen: boolean) => {
     setOpen(isOpen)
@@ -49,6 +53,10 @@ export function ManageGroupsModal({ tripId, members, groups, trigger }: ManageGr
   const handleSave = async () => {
     if (!name.trim()) {
       toast({ title: 'Group name is required', variant: 'destructive' })
+      return
+    }
+    if (name.trim().toLowerCase() === 'all') {
+      toast({ title: 'All is already there', description: 'The built-in All group always includes every active member. Choose another name.', variant: 'destructive' })
       return
     }
 
@@ -115,24 +123,24 @@ export function ManageGroupsModal({ tripId, members, groups, trigger }: ManageGr
         </DialogHeader>
 
         <div className="space-y-6 pt-2">
-          {groups.length > 0 && !editingGroupId && (
+          {members.length > 0 && !editingGroupId && (
             <div className="space-y-2">
               <Label className="text-xs uppercase text-muted-foreground font-bold tracking-wider">Existing Groups</Label>
               <div className="space-y-2 max-h-40 overflow-y-auto pr-1">
-                {groups.map(g => (
+                {withAllGroup(groups, members).map(g => (
                   <div key={g.id} className="flex items-center justify-between p-2 rounded-lg bg-background/50 border border-border/50">
                     <div>
                       <div className="font-semibold text-sm">{g.name}</div>
-                      <div className="text-xs text-muted-foreground">{g.member_ids?.length || 0} members</div>
+                      <div className="text-xs text-muted-foreground">{g.member_ids?.length || 0} {g.id === ALL_GROUP_ID ? 'active members, updated automatically' : 'members'}</div>
                     </div>
-                    <div className="flex gap-1">
+                    {g.id !== ALL_GROUP_ID && <div className="flex gap-1">
                       <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-foreground" aria-label={`Edit group ${g.name}`} onClick={() => handleEdit(g)}>
                         <Pencil className="w-4 h-4" />
                       </Button>
                       <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:bg-destructive/10" aria-label={`Delete group ${g.name}`} onClick={() => handleDelete(g.id)}>
                         <Trash2 className="w-4 h-4" />
                       </Button>
-                    </div>
+                    </div>}
                   </div>
                 ))}
               </div>
@@ -168,6 +176,12 @@ export function ManageGroupsModal({ tripId, members, groups, trigger }: ManageGr
                 <span className="text-muted-foreground font-normal">{selectedMemberIds.size} selected</span>
               </Label>
               <div className="max-h-48 overflow-y-auto space-y-1 p-1 rounded-md border border-border/30 bg-background/50">
+                {activeMemberIds.length > 0 && (
+                  <label className="flex items-center gap-3 p-2 hover:bg-background/80 rounded-md cursor-pointer transition-colors border-b border-border/40">
+                    <Checkbox checked={allActiveSelected} onCheckedChange={() => setSelectedMemberIds(new Set(allActiveSelected ? [] : activeMemberIds))} />
+                    <span className="text-sm font-semibold">Select all members</span>
+                  </label>
+                )}
                 {members.map(m => (
                   <label key={m.id} className="flex items-center gap-3 p-2 hover:bg-background/80 rounded-md cursor-pointer transition-colors">
                     <Checkbox

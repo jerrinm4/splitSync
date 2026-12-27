@@ -398,6 +398,56 @@ export type Database = {
           },
         ]
       }
+      trip_upi_settings: {
+        Row: {
+          allow_amount_edit: boolean
+          amount_paise: number
+          created_at: string
+          enabled: boolean
+          note: string
+          payee_name: string
+          show_link: boolean
+          show_qr: boolean
+          trip_id: string
+          updated_at: string
+          upi_id: string
+        }
+        Insert: {
+          allow_amount_edit?: boolean
+          amount_paise: number
+          created_at?: string
+          enabled?: boolean
+          note?: string
+          payee_name: string
+          show_link?: boolean
+          show_qr?: boolean
+          trip_id: string
+          updated_at?: string
+          upi_id: string
+        }
+        Update: {
+          allow_amount_edit?: boolean
+          amount_paise?: number
+          created_at?: string
+          enabled?: boolean
+          note?: string
+          payee_name?: string
+          show_link?: boolean
+          show_qr?: boolean
+          trip_id?: string
+          updated_at?: string
+          upi_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "trip_upi_settings_trip_id_fkey"
+            columns: ["trip_id"]
+            isOneToOne: true
+            referencedRelation: "trips"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       trips: {
         Row: {
           created_at: string

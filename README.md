@@ -14,6 +14,9 @@ SplitSync is a responsive trip expense tracker for groups. Record expenses, spli
 - **Search and filters:** find descriptions, notes, payers or categories; filter by date/status; sort by date or amount; see the matching total.
 - **Exports:** filtered CSV, printable PDF expense reports, all-member balances, individual member statements, and a JSON trip backup.
 - **Sharing:** a read-only trip link with an optional PIN.
+- **UPI collection:** ask everyone on the shared link to pay one amount by QR code, UPI app link or copied UPI ID. The app does not see or confirm payments.
+- **Works offline:** saved trips open without internet, and changes wait on the device until it reconnects. Creating or deleting a trip, sharing, co-admins and stored receipt images need internet.
+- **Clear history:** who added, changed or deleted what, with old and new values.
 - **Everyday usability:** mobile layouts, dark/light themes, installable PWA, connection status, and an update prompt.
 - **Safer changes:** validated split/payer totals, database access rules, conflicting-edit detection and protected member history.
 

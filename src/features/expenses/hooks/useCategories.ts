@@ -1,82 +1,26 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { supabase } from '@/lib/supabase'
+import { useMemo } from 'react'
+import { useTrip } from '@/features/trips/hooks/useTrip'
+import { useQueuedMutation } from '@/lib/offline/useQueuedMutation'
 
+/** Categories come from the trip itself, so waiting changes show here as well. */
 export function useCategories(tripId: string) {
-  return useQuery({
-    queryKey: ['categories', tripId],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('expense_categories')
-        .select('*')
-        .eq('trip_id', tripId)
-        .order('created_at', { ascending: true })
-
-      if (error) throw error
-      return data
-    },
-    enabled: !!tripId
-  })
+  const { data: trip, isLoading } = useTrip(tripId)
+  const data = useMemo(() => trip && [...trip.expense_categories].sort((a, b) => a.created_at.localeCompare(b.created_at)), [trip])
+  return { data, isLoading }
 }
 
 export function useAddCategory() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: async ({ tripId, name, color, estimatedAmountPaise }: { tripId: string; name: string; color: string; estimatedAmountPaise?: number }) => {
-      const { data, error } = await supabase
-        .from('expense_categories')
-        .insert({ trip_id: tripId, name, color, estimated_amount_paise: estimatedAmountPaise || 0 })
-        .select()
-        .single()
-
-      if (error) throw error
-      return data
-    },
-    onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: ['categories', variables.tripId] })
-      queryClient.invalidateQueries({ queryKey: ['trips', variables.tripId] })
-    }
-  })
+  return useQueuedMutation(({ name, color, estimatedAmountPaise }: { tripId: string; name: string; color: string; estimatedAmountPaise?: number }) => ({
+    kind: 'category.create', id: crypto.randomUUID(), name, color, estimatedAmountPaise: estimatedAmountPaise || 0,
+  }))
 }
 
 export function useUpdateCategory() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: async ({ categoryId, name, color, estimatedAmountPaise }: { categoryId: string; tripId: string; name: string; color: string; estimatedAmountPaise?: number }) => {
-      const { data, error } = await supabase
-        .from('expense_categories')
-        .update({ name, color, estimated_amount_paise: estimatedAmountPaise || 0 })
-        .eq('id', categoryId)
-        .select()
-        .single()
-
-      if (error) throw error
-      return data
-    },
-    onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: ['categories', variables.tripId] })
-      queryClient.invalidateQueries({ queryKey: ['trips', variables.tripId] })
-    }
-  })
+  return useQueuedMutation(({ categoryId, name, color, estimatedAmountPaise }: { categoryId: string; tripId: string; name: string; color: string; estimatedAmountPaise?: number }) => ({
+    kind: 'category.update', id: categoryId, changes: { name, color, estimated_amount_paise: estimatedAmountPaise || 0 },
+  }))
 }
 
 export function useDeleteCategory() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: async ({ categoryId }: { categoryId: string; tripId: string }) => {
-      const { error } = await supabase
-        .from('expense_categories')
-        .delete()
-        .eq('id', categoryId)
-
-      if (error) throw error
-      return true
-    },
-    onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: ['categories', variables.tripId] })
-      queryClient.invalidateQueries({ queryKey: ['trips', variables.tripId] })
-    }
-  })
+  return useQueuedMutation(({ categoryId }: { categoryId: string; tripId: string }) => ({ kind: 'category.delete', id: categoryId }))
 }

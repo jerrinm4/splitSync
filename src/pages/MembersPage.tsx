@@ -1,4 +1,5 @@
 import { LoadError } from '@/components/layout/LoadError'
+import { PendingBadge } from '@/components/layout/SyncStatus'
 import { fromDateOnly } from '@/lib/dates'
 import { calculateMemberBalances } from '@/lib/balances'
 import { useState, useMemo } from 'react'
@@ -453,6 +454,7 @@ export default function MembersPage() {
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
                         <span className="font-bold text-foreground truncate text-base">{member.name}</span>
+                        <PendingBadge show={member.pending} />
                         {isInactive && <Badge variant="secondary" className="text-[9px] px-1.5 h-4">Inactive</Badge>}
                       </div>
                       {member.note && (

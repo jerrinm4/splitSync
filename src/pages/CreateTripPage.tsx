@@ -1,3 +1,4 @@
+import { useOnline } from '@/hooks/use-online'
 import { useNavigate } from '@tanstack/react-router'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -25,6 +26,8 @@ export default function CreateTripPage() {
       currency: 'INR',
     }
   })
+
+  const online = useOnline()
 
   const onSubmit = async (data: CreateTripValues) => {
     try {
@@ -77,11 +80,12 @@ export default function CreateTripPage() {
                 )}
               />
             </CardContent>
+            {!online && <p id="needs-internet" className="px-6 pb-4 text-sm text-foreground"><strong>Needs internet.</strong> You can create a trip when you are back online. What you typed stays here.</p>}
             <CardFooter className="justify-end space-x-2">
               <Button variant="outline" type="button" onClick={() => navigate({ to: '/trips' })}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={createTrip.isPending}>
+              <Button type="submit" disabled={createTrip.isPending || !online}>
                 {createTrip.isPending ? 'Creating...' : 'Create Trip'}
               </Button>
             </CardFooter>

@@ -9,7 +9,7 @@ try {
   await db.exec(`
     CREATE SCHEMA auth; CREATE SCHEMA storage; CREATE SCHEMA extensions;
     CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN;
-    CREATE TABLE auth.users (id uuid PRIMARY KEY, email text);
+    CREATE TABLE auth.users (id uuid PRIMARY KEY, email text, raw_user_meta_data jsonb);
     CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$
       SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid;
     $$;
@@ -37,7 +37,7 @@ try {
   const second = '30000000-0000-4000-8000-000000000002'
   const foreign = '30000000-0000-4000-8000-000000000003'
   await db.exec(`
-    INSERT INTO auth.users VALUES ('${owner}', 'owner@example.test'), ('${outsider}', 'other@example.test'), ('${admin}', 'admin@example.test');
+    INSERT INTO auth.users VALUES ('${owner}', 'owner@example.test', '{"full_name": "Olive Owner"}'), ('${outsider}', 'other@example.test', NULL), ('${admin}', 'admin@example.test', NULL);
     INSERT INTO trips (id, owner_id, name, share_enabled, share_token, share_pin)
       VALUES ('${trip}', '${owner}', 'Test', true, 'test-token', '1234'), ('${otherTrip}', '${outsider}', 'Other', false, 'other-token', NULL);
     INSERT INTO trip_admins (trip_id, user_id) VALUES ('${trip}', '${admin}');
@@ -91,6 +91,111 @@ try {
   assert.equal((await db.query("SELECT count(*)::int AS n FROM storage.objects WHERE bucket_id = 'receipts'")).rows[0].n, 0, 'a shared link cannot access receipts')
   await db.exec('RESET ROLE')
   assert.equal((await db.query("SELECT public FROM storage.buckets WHERE id = 'receipts'")).rows[0].public, false, 'receipt bucket is private')
+  // Activity history: every change records who, what, and full before/after values.
+  await login(owner)
+  const history = async (entity = null, rest = '') => (await db.query(`SELECT * FROM get_trip_audit_logs($1::uuid, $2::uuid${rest})`, [trip, entity])).rows
+  const newId = crypto.randomUUID()
+  const createKey = crypto.randomUUID()
+  const createWithId = () => db.query(`SELECT create_expense(p_trip_id => $1::uuid, p_title => 'Taxi', p_amount_paise => 1000::bigint, p_expense_date => '2026-09-26'::date,
+    p_payment_source => 'MEMBER', p_paid_by_member_id => $2::uuid, p_split_method => 'EQUAL', p_note => 'Airport', p_idempotency_key => $3::uuid, p_splits => $4::jsonb, p_id => $5::uuid) AS id`,
+  [trip, first, createKey, JSON.stringify(shares), newId])
+  assert.equal((await createWithId()).rows[0].id, newId, 'an expense keeps the ID made on the device')
+  await createWithId()
+  let entries = await history(newId)
+  assert.equal(entries.length, 1, 'a repeated create is logged once')
+  assert.equal(entries[0].actor_name, 'Olive Owner')
+  assert.deepEqual(entries[0].after_data.splits.map(s => [s.name, s.amount_paise]), [['Alice', 500], ['Bob', 500]])
+  assert.deepEqual(entries[0].after_data.payers.map(s => s.name), ['Alice'])
+  const mutation = crypto.randomUUID()
+  const edit = (title, version, mutationId = crypto.randomUUID()) => db.query(`SELECT update_expense(p_expense_id => $1::uuid, p_title => $2, p_amount_paise => 1000::bigint, p_expense_date => '2026-09-26'::date,
+    p_payment_source => 'TRIP_WALLET', p_paid_by_member_id => NULL::uuid, p_split_method => 'EQUAL', p_note => 'Airport', p_splits => $3::jsonb, p_expected_version => $4::integer, p_mutation_id => $5::uuid)`,
+  [newId, title, JSON.stringify(shares), version, mutationId])
+  await edit('Cab', 1, mutation)
+  await edit('Cab', 1, mutation)
+  entries = await history(newId)
+  assert.equal(entries.length, 2, 'a repeated edit is applied and logged once')
+  assert.equal(entries[0].before_data.title, 'Taxi')
+  assert.equal(entries[0].after_data.title, 'Cab')
+  assert.deepEqual([entries[0].before_data.payment_source, entries[0].after_data.payment_source], ['MEMBER', 'TRIP_WALLET'])
+  await assert.rejects(edit('Late', 1), /changed by someone else/)
+  await edit('Cab', 2)
+  assert.equal((await history(newId)).length, 2, 'an edit that changes nothing is not logged')
+  await login(admin)
+  await db.query('DELETE FROM expenses WHERE id = $1', [newId])
+  entries = await history(newId)
+  assert.equal(entries[0].action, 'DELETE')
+  assert.equal(entries[0].actor_email, 'admin@example.test')
+  assert.equal(entries[0].before_data.splits.length, 2, 'a deleted expense keeps its details')
+  await login(owner)
+  const memberId = (await db.query("INSERT INTO trip_members (trip_id, name) VALUES ($1, 'Cara') RETURNING id", [trip])).rows[0].id
+  await db.query("UPDATE trip_members SET status = 'INACTIVE' WHERE id = $1", [memberId])
+  await db.query("UPDATE trip_members SET name = 'Cara' WHERE id = $1", [memberId])
+  await db.query("INSERT INTO trip_member_groups (trip_id, name, member_ids) VALUES ($1, 'Pair', $2)", [trip, [first, memberId]])
+  await db.query('DELETE FROM trip_members WHERE id = $1', [memberId])
+  assert.deepEqual((await history(memberId)).map(e => e.action), ['DELETE', 'UPDATE', 'CREATE'])
+  assert.deepEqual((await history()).find(e => e.entity_type === 'GROUP').after_data.members, ['Alice', 'Cara'])
+  await db.query("UPDATE trips SET share_pin = '9876', share_token = 'secret-token' WHERE id = $1", [trip])
+  const shareEntry = (await history(trip))[0]
+  assert.ok(shareEntry.after_data.share_pin_changed && shareEntry.after_data.share_link_changed)
+  assert.doesNotMatch(JSON.stringify(shareEntry), /9876|1234|secret-token|test-token/, 'history never stores a PIN or sharing link')
+  await db.query("UPDATE trips SET share_pin = '1234', share_token = 'test-token' WHERE id = $1", [trip])
+  await db.query("SELECT add_trip_admin_by_email($1::uuid, 'other@example.test')", [trip])
+  assert.equal((await history(outsider))[0].after_data.email, 'other@example.test')
+  await db.query('DELETE FROM trip_admins WHERE trip_id = $1 AND user_id = $2', [trip, outsider])
+  const everything = await history()
+  const paged = []
+  for (let last; ;) {
+    const page = (await db.query('SELECT * FROM get_trip_audit_logs($1::uuid, NULL, $2::timestamptz, $3::uuid, 3)', [trip, last?.created_at ?? null, last?.id ?? null])).rows
+    if (!page.length) break
+    paged.push(...page); last = page.at(-1)
+  }
+  assert.deepEqual(paged.map(e => e.id), everything.map(e => e.id), 'paging returns every entry once')
+  await login(outsider)
+  await assert.rejects(history(), /Access denied/)
+  await login('', 'anon', { 'x-share-token': 'test-token', 'x-share-pin': '1234' })
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM audit_logs')).rows[0].n, 0, 'a shared link cannot read history')
+
+  // UPI collection: owner-only changes, visible to visitors only while enabled and shared.
+  const saveUpi = (values = {}) => {
+    const v = { enabled: true, upi: 'owner.name@okbank', amount: 200000, ...values }
+    return db.query(`INSERT INTO trip_upi_settings (trip_id, enabled, upi_id, payee_name, amount_paise, note) VALUES ($1, $2, $3, 'Olive', $4, 'Goa advance')
+      ON CONFLICT (trip_id) DO UPDATE SET enabled = excluded.enabled, upi_id = excluded.upi_id, amount_paise = excluded.amount_paise`, [trip, v.enabled, v.upi, v.amount])
+  }
+  const visibleUpi = async (headers = { 'x-share-token': 'test-token', 'x-share-pin': '1234' }) => {
+    await login('', 'anon', headers)
+    return (await db.query('SELECT * FROM trip_upi_settings')).rows
+  }
+  await login(admin)
+  await assert.rejects(saveUpi(), /row-level security/, 'a co-admin cannot add a UPI ID')
+  await login(owner)
+  await saveUpi()
+  await assert.rejects(saveUpi({ upi: 'not a upi id' }), /check constraint/)
+  await assert.rejects(saveUpi({ amount: 0 }), /check constraint/)
+  await assert.rejects(saveUpi({ amount: 10000001 }), /check constraint/)
+  await login(admin)
+  assert.equal((await db.query('SELECT * FROM trip_upi_settings')).rows.length, 1)
+  assert.equal((await db.query("UPDATE trip_upi_settings SET upi_id = 'thief@bank' RETURNING trip_id")).rows.length, 0, 'a co-admin cannot redirect payments')
+  assert.equal((await visibleUpi())[0].upi_id, 'owner.name@okbank')
+  assert.equal((await visibleUpi({ 'x-share-token': 'test-token', 'x-share-pin': 'wrong' })).length, 0)
+  assert.equal((await visibleUpi({})).length, 0)
+  await assert.rejects(db.query("UPDATE trip_upi_settings SET upi_id = 'thief@bank'"), /permission denied/)
+  await login(owner)
+  await saveUpi({ enabled: false })
+  assert.equal((await visibleUpi()).length, 0, 'a disabled collection is hidden')
+  await login(owner)
+  await saveUpi()
+  await db.query('UPDATE trips SET share_enabled = false WHERE id = $1', [trip])
+  assert.equal((await visibleUpi()).length, 0, 'turning sharing off hides the collection')
+  await login(owner)
+  await db.query('UPDATE trips SET share_enabled = true WHERE id = $1', [trip])
+  assert.deepEqual((await history()).filter(e => e.entity_type === 'UPI').map(e => e.action), ['UPDATE', 'UPDATE', 'CREATE'])
+
+  const fundKey = crypto.randomUUID()
+  const fund = () => db.query('SELECT add_funds($1::uuid, $2::uuid, 700::bigint, $3::text, $4::uuid) AS id', [trip, first, 'Advance', fundKey])
+  const fundId = (await fund()).rows[0].id
+  assert.equal((await fund()).rows[0].id, fundId, 'adding funds twice with one key is idempotent')
+  assert.equal((await history(fundId))[0].after_data.member_name, 'Alice')
+  await db.query('SELECT remove_funds($1::uuid, $2::uuid, 700::bigint, $3::text, $4::uuid)', [trip, first, '', crypto.randomUUID()])
   await login(owner)
   await assert.rejects(db.query('DELETE FROM trip_members WHERE id = $1', [first]), /financial history/)
   await assert.rejects(db.query('UPDATE trips SET owner_id = $1 WHERE id = $2', [admin, trip]), /ownership cannot be changed/)
@@ -104,7 +209,7 @@ try {
   await assert.rejects(refund(-1, crypto.randomUUID()), /Invalid amount/)
   await db.query('DELETE FROM trips WHERE id = $1', [trip])
   assert.equal((await db.query('SELECT count(*)::int AS n FROM expense_payers')).rows[0].n, 0, 'whole-trip deletion can cascade')
-  console.log(`Database checks passed: ${migrations.length} migrations; owner/admin writes, idempotency, input validation, stale edits, RLS, PIN sharing, receipt ownership, history protection and wallet refunds.`)
+  console.log(`Database checks passed: ${migrations.length} migrations; owner/admin writes, idempotency, input validation, stale edits, RLS, PIN sharing, receipt ownership, history protection, wallet refunds, activity details, paging and UPI access.`)
 } finally {
   await db.close()
 }

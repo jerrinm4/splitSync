@@ -132,6 +132,9 @@ const fundsRoute = createRoute({
 const activityRoute = createRoute({
   getParentRoute: () => tripDetailRoute,
   path: '/activity',
+  validateSearch: (search: Record<string, unknown>): { expense?: string } => ({
+    expense: typeof search.expense === 'string' ? search.expense : undefined,
+  }),
   component: ActivityPage,
 })
 
