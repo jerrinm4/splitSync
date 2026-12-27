@@ -29,13 +29,14 @@ function upiUri({ upiId, payeeName, amountPaise, note }: UpiPayment, withAmount:
   if (upiAmountError(amountPaise) || !Number.isSafeInteger(amountPaise)) throw new Error('Invalid UPI amount')
   const amount = `${Math.floor(amountPaise / 100)}.${String(amountPaise % 100).padStart(2, '0')}`
   // The ID is already limited to safe characters; UPI apps expect its @ unescaped and spaces as %20.
-  // NPCI gives personal payees the merchant code 0000. Without it, some apps take the payment for a shop's and refuse it.
-  const fields = [`pa=${upiId}`, `pn=${encodeURIComponent(payeeName.trim())}`, 'mc=0000', ...(withAmount ? [`am=${amount}`] : []), 'cu=INR']
+  // Omit `mc` for personal VPAs (matches standard personal GPay/PhonePe QR codes). Do not set `mc=0000` or fake a merchant
+  // MCC: `mc=0000` causes apps like slice to disable wallet/card sources as non-merchant, while fake MCCs violate NPCI rules.
+  const fields = [`pa=${upiId}`, `pn=${encodeURIComponent(payeeName.trim())}`, ...(withAmount ? [`am=${amount}`] : []), 'cu=INR']
   if (note?.trim()) fields.push(`tn=${encodeURIComponent(note.trim())}`)
   return `upi://pay?${fields.join('&')}`
 }
 
-/** For the pay button and the QR code on the payment page, which people scan with a camera. The amount is always filled in, and UPI apps should not let people change it. */
+/** For the pay button and the QR code on the payment page, which people scan with a camera. Some UPI apps block P2P intent links by policy, so the page also offers Copy UPI ID. */
 export const upiPaymentLink = (payment: UpiPayment) => upiUri(payment, true)
 
 /** For the QR picture that is sent or saved, and so may be opened from the gallery. Above the limit people type the amount themselves. */

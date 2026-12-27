@@ -8,16 +8,17 @@ import { wrapText } from '@/lib/upi-image'
 const settings = { upi_id: 'maya.trip@okbank', payee_name: 'Maya', amount_paise: 200000, note: 'Goa advance', allow_amount_edit: false, show_qr: true, show_link: true }
 
 describe('UPI links', () => {
-  it('builds an exact amount from whole paise', () => {
+  it('builds an exact amount from whole paise without a merchant code', () => {
     expect(upiPaymentLink({ upiId: 'maya.trip@okbank', payeeName: 'Maya', amountPaise: 200000, note: 'Goa advance' }))
-      .toBe('upi://pay?pa=maya.trip@okbank&pn=Maya&mc=0000&am=2000.00&cu=INR&tn=Goa%20advance')
-    expect(upiPaymentLink({ upiId: 'maya@okbank', payeeName: 'Maya', amountPaise: 12305 })).toBe('upi://pay?pa=maya@okbank&pn=Maya&mc=0000&am=123.05&cu=INR')
+      .toBe('upi://pay?pa=maya.trip@okbank&pn=Maya&am=2000.00&cu=INR&tn=Goa%20advance')
+    expect(upiPaymentLink({ upiId: 'maya@okbank', payeeName: 'Maya', amountPaise: 12305 })).toBe('upi://pay?pa=maya@okbank&pn=Maya&am=123.05&cu=INR')
+    expect(upiPaymentLink({ upiId: 'maya@okbank', payeeName: 'Maya', amountPaise: 100 })).not.toContain('mc=')
   })
   it('leaves the amount out of the QR picture only above ₹2,000, and never out of the payment page', () => {
     const at = (amountPaise: number) => ({ upiId: 'maya@okbank', payeeName: 'Maya', amountPaise })
     expect(upiPictureLink(at(200000))).toBe(upiPaymentLink(at(200000)))
     expect(upiPictureHint(200000)).toBe('Scan with any UPI app')
-    expect(upiPictureLink(at(200001))).toBe('upi://pay?pa=maya@okbank&pn=Maya&mc=0000&cu=INR')
+    expect(upiPictureLink(at(200001))).toBe('upi://pay?pa=maya@okbank&pn=Maya&cu=INR')
     expect(upiPictureHint(255000)).toBe('Scan, then enter ₹2,550')
     expect(upiPaymentLink(at(255000))).toContain('&am=2550.00&')
   })

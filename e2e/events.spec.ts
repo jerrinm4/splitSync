@@ -83,7 +83,7 @@ test('the UPI button sits beside Share, and its short link opens a page made for
   await page.goto(url)
   const screen = page.getByRole('region', { name: 'Pay by UPI' })
   await expect(screen.getByRole('heading', { name: 'Pay Maya ₹2,000' })).toBeVisible()
-  await expect(screen.getByRole('link', { name: 'Pay ₹2,000' })).toHaveAttribute('href', 'upi://pay?pa=maya.trip@okbank&pn=Maya&mc=0000&am=2000.00&cu=INR&tn=Goa%20advance')
+  await expect(screen.getByRole('link', { name: 'Pay ₹2,000' })).toHaveAttribute('href', 'upi://pay?pa=maya.trip@okbank&pn=Maya&am=2000.00&cu=INR&tn=Goa%20advance')
   await expect(page.getByText('Sunset dinner')).toHaveCount(0)
   await audit(page)
   await page.getByRole('link', { name: 'See all expenses' }).click()

@@ -58,7 +58,7 @@ export function PayScreen({ eventName, settings, children }: { eventName: string
   const amount = formatUpiAmount(amountPaise)
   const link = upiPaymentLink({ upiId: settings.upi_id, payeeName: settings.payee_name, amountPaise, note: settings.note })
   const copyId = async () => {
-    if (await copyText(settings.upi_id, 'Copy this UPI ID:')) toast({ title: 'UPI ID copied' })
+    if (await copyText(settings.upi_id, 'Copy this UPI ID:')) toast({ title: 'UPI ID copied', description: `Open your UPI app, choose Pay UPI ID, and enter ${amount}.` })
   }
 
   return (
@@ -97,7 +97,7 @@ export function PayScreen({ eventName, settings, children }: { eventName: string
             : <Button type="button" className="h-12 min-w-0 flex-1 rounded-xl text-base font-semibold" onClick={() => { void copyId() }}><Copy /> Copy UPI ID</Button>}
           {settings.allow_amount_edit && <EditAmount amountPaise={amountPaise} requestedPaise={requestedPaise} onChange={setCustomPaise} />}
         </div>
-        {settings.show_link && <p className="mt-2 text-center text-xs text-muted-foreground">Opens your UPI app. If it does not, {settings.show_qr ? 'scan the QR code or copy the UPI ID' : 'copy the UPI ID'}.</p>}
+        {settings.show_link && <p className="mt-2 text-center text-xs text-muted-foreground">If your app blocks this link (some apps and all credit cards do), copy the UPI ID and pay from a bank account.</p>}
       </div>
     </section>
   )
