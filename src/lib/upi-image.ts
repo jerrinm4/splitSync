@@ -1,4 +1,4 @@
-import { formatUpiAmount } from './upi'
+import { formatUpiAmount, upiPictureHint } from './upi'
 
 export interface UpiImageDetails {
   eventName: string
@@ -61,7 +61,7 @@ export function drawUpiImage(canvas: HTMLCanvasElement, qr: { path: string; squa
   const upiId = block(details.upiId, 500, 40, '#52525b', Infinity)
   const amount = block(formatUpiAmount(details.amountPaise), 800, 108, PURPLE, 1)
   const note = block(details.note.trim().toLowerCase() === details.eventName.trim().toLowerCase() ? '' : details.note, 500, 42, '#3f3f46', 2)
-  const scan = block('Scan with any UPI app', 600, 44, '#ffffff', 1)
+  const scan = block(upiPictureHint(details.amountPaise), 600, 44, '#ffffff', 1)
   const brand = block('SplitSync', 800, 36, '#e9e4ff', 1)
 
   // Long names and notes, above all in Indian scripts, make a busier code, so it gets more room to stay easy to scan.

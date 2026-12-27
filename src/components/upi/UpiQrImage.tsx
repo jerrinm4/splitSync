@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
 import { exportFilename } from '@/lib/export'
-import { formatUpiAmount, upiPaymentLink } from '@/lib/upi'
+import { formatUpiAmount, upiPictureLink } from '@/lib/upi'
 import { drawUpiImage } from '@/lib/upi-image'
 import type { UpiSettings } from '@/types/trip'
 
@@ -37,7 +37,7 @@ export function UpiQrImage({ settings, eventName, onImage }: { settings: UpiSett
   if (failed) return <p role="alert" className="text-sm text-foreground">The QR image could not be made in this browser. Send the link instead.</p>
   return (
     <>
-      <QRCodeSVG ref={qr} value={upiPaymentLink({ upiId, payeeName, amountPaise, note })} level="M" marginSize={4} className="hidden" aria-hidden="true" />
+      <QRCodeSVG ref={qr} value={upiPictureLink({ upiId, payeeName, amountPaise, note })} level="M" marginSize={4} className="hidden" aria-hidden="true" />
       {url
         ? <img src={url} alt={`UPI QR code to pay ${formatUpiAmount(amountPaise)} to ${payeeName}`} className="mx-auto max-h-[60dvh] max-w-full rounded-xl sm:max-w-64" />
         : <div className="mx-auto aspect-[2/3] max-h-[60dvh] max-w-full rounded-xl bg-muted sm:max-w-64" />}

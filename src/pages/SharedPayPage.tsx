@@ -1,7 +1,8 @@
 import { Link, useParams } from '@tanstack/react-router'
-import { ArrowRight } from 'lucide-react'
+import { ReceiptText } from 'lucide-react'
 import { SharedLinkStatus } from '@/components/shared/SharedLinkStatus'
-import { UpiPayCard } from '@/components/upi/UpiPayCard'
+import { Button } from '@/components/ui/button'
+import { PayScreen } from '@/components/upi/PayScreen'
 import { useSharedLink, useSharedTheme } from '@/features/trips/hooks/useSharedLink'
 import { usePayToken, useSharedPayment } from '@/features/trips/hooks/useSharedTrip'
 import { useOnline } from '@/hooks/use-online'
@@ -27,14 +28,15 @@ export default function SharedPayPage() {
   if (status !== 'ready' || !payment.data) return <SharedLinkStatus status={status === 'ready' ? 'loading' : status} onPin={link.setPin} onRetry={() => link.retry(payment)} />
 
   const { name, upi } = payment.data
+  const expensesLink = (
+    <Button asChild variant="outline" className="h-11 w-full max-w-sm rounded-xl"><Link to="/shared/$tripName/$shareToken" params={{ tripName: linkName(name), shareToken }}><ReceiptText /> See all expenses</Link></Button>
+  )
+  if (upi) return <PayScreen eventName={name} settings={upi}>{expensesLink}</PayScreen>
   return (
-    <div className="mx-auto max-w-xl space-y-4 py-4">
-      <h1 className="text-xl font-bold text-foreground break-words">{name}</h1>
-      {upi ? <>
-        <UpiPayCard settings={upi} />
-        <p className="text-sm text-muted-foreground">After you pay, tell {upi.payee_name}. This page cannot see whether a payment went through.</p>
-      </> : <p className="rounded-2xl border border-border bg-card p-5 text-foreground">Payments are not being collected right now. Ask the person who sent you this link.</p>}
-      <Link to="/shared/$tripName/$shareToken" params={{ tripName: linkName(name), shareToken }} className="inline-flex items-center gap-1 py-2 text-sm font-medium text-primary underline underline-offset-4">See all expenses <ArrowRight className="w-4 h-4" /></Link>
+    <div className="mx-auto flex max-w-md flex-col items-center gap-4 text-center">
+      <h1 className="text-xl font-bold text-foreground">{name}</h1>
+      <p className="text-foreground">Payments are not being collected right now. Ask the person who sent you this link.</p>
+      {expensesLink}
     </div>
   )
 }

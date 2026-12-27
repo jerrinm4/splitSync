@@ -3,9 +3,8 @@ import { calculateMemberBalances, calculateWalletBalance } from '@/lib/balances'
 import { useState, useMemo } from 'react'
 import { useParams } from '@tanstack/react-router'
 import { useSharedLink, useSharedTheme } from '@/features/trips/hooks/useSharedLink'
-import { useSharedTrip, useSharedUpi } from '@/features/trips/hooks/useSharedTrip'
+import { useSharedTrip } from '@/features/trips/hooks/useSharedTrip'
 import { SharedLinkStatus } from '@/components/shared/SharedLinkStatus'
-import { UpiPayCard } from '@/components/upi/UpiPayCard'
 import { formatMoney, applyRounding } from '@/lib/money'
 import type { RoundingMode } from '@/lib/money'
 import { format } from 'date-fns'
@@ -17,7 +16,6 @@ export default function SharedTripPage() {
   const link = useSharedLink(shareToken)
   const tripQuery = useSharedTrip(link.token, link.pin)
   const trip = tripQuery.data
-  const { data: upi } = useSharedUpi(trip?.id, shareToken, link.pin)
 
   const [expandedExpenseId, setExpandedExpenseId] = useState<string | null>(null)
   const [expandedMemberId, setExpandedMemberId] = useState<string | null>(null)
@@ -116,7 +114,6 @@ export default function SharedTripPage() {
       </div>
 
       <div className="px-4 md:px-6">
-        {upi?.enabled && <div className="max-w-4xl mx-auto pt-4"><UpiPayCard settings={upi} /></div>}
         <div className="max-w-4xl mx-auto grid grid-cols-2 md:grid-cols-3 gap-2 py-4">
           <div className="bg-card rounded-xl p-3 border border-border/50">
             <p className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wider flex items-center gap-1">

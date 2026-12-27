@@ -65,7 +65,7 @@ export function SyncStatus() {
                   </div>
                   {entry.status === 'failed' ? (
                     <>
-                      <p role="alert" className="text-sm text-destructive">{entry.conflict ? 'Someone else changed this while you were offline. Their version is on the server.' : entry.error}</p>
+                      <p role="alert" className="text-sm text-destructive">{entry.conflict ? 'Someone else changed this before yours was sent. Their version is on the server.' : entry.error}</p>
                       <div className="flex gap-2">
                         <Button size="sm" disabled={!online || !!busy} aria-label={`${entry.conflict ? 'Keep mine' : 'Try again'}: ${label}`} onClick={() => { void act(entry, retryEntry) }}>{entry.conflict ? 'Keep mine' : 'Try again'}</Button>
                         <Button size="sm" variant="outline" disabled={!!busy} aria-label={`Discard mine: ${label}`} onClick={() => { void act(entry, discardEntry) }}>Discard mine</Button>

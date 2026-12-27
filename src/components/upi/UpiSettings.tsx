@@ -15,7 +15,7 @@ import { PayLinkDialog } from './PayLinkDialog'
 const SWITCHES = [
   { key: 'show_link', label: 'Pay button', help: 'Opens the UPI app on a phone with the amount filled in.' },
   { key: 'show_qr', label: 'QR code', help: 'People scan it with any UPI app.' },
-  { key: 'allow_amount_edit', label: 'Let people edit the amount', help: 'When off, everyone pays the amount above.' },
+  { key: 'allow_amount_edit', label: 'Let people edit the amount', help: 'They change it only for themselves. Your amount stays the same.' },
 ] as const
 
 type Values = Omit<Saved, 'trip_id'>
@@ -106,7 +106,7 @@ export function UpiSettings({ trip, isOwner }: { trip: TripDetails; isOwner: boo
       setEditing(false)
       toast({
         title: values.enabled ? 'UPI collection saved' : 'UPI collection is off',
-        description: result === 'waiting' ? 'It will reach the shared link when you are online.' : values.enabled ? undefined : 'It is hidden from the shared link.',
+        description: result === 'waiting' ? 'It will reach the payment link when you are online.' : values.enabled ? undefined : 'The payment link shows no payment details now.',
       })
     } catch (error) {
       toast({ title: 'UPI collection was not saved', description: error instanceof Error ? error.message : 'Please try again.', variant: 'destructive' })

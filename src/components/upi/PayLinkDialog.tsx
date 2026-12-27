@@ -24,7 +24,7 @@ function PayActions({ trip, settings }: { trip: TripDetails; settings: UpiSettin
   const { toast } = useToast()
   const [image, setImage] = useState<File>()
   const url = trip.share_enabled && trip.share_token ? payUrl(trip.share_token) : undefined
-  const message = upiMessage(settings.amount_paise, settings.note, trip.name)
+  const message = upiMessage({ amountPaise: settings.amount_paise, note: settings.note, eventName: trip.name, upiId: settings.upi_id, url })
   const files = image && typeof navigator.canShare === 'function' && navigator.canShare({ files: [image] }) ? [image] : undefined
 
   const turnOn = async () => {
@@ -42,7 +42,7 @@ function PayActions({ trip, settings }: { trip: TripDetails; settings: UpiSettin
         {url && <Button type="button" className={ACTION} onClick={async () => { if (await copyText(url, 'Copy this payment link:')) toast({ title: 'Payment link copied' }) }}><Copy /> Copy link</Button>}
         {!url && canChange && <Button type="button" className={ACTION} disabled={!online || updateTrip.isPending} onClick={() => { void turnOn() }}><LinkIcon /> {updateTrip.isPending ? 'Turning on...' : 'Turn on link'}</Button>}
         {typeof navigator.share === 'function' && (files || url) && (
-          <Button type="button" variant="outline" className={ACTION} onClick={() => { void shareText({ files, text: url ? `${message}: ${url}` : message }) }}><Share2 /> Share</Button>
+          <Button type="button" variant="outline" className={ACTION} onClick={() => { void shareText({ files, text: message }) }}><Share2 /> Share</Button>
         )}
         {settings.show_qr && <Button type="button" variant="outline" className={ACTION} disabled={!image} onClick={() => { if (image) downloadFile(image, image.name, image.type) }}><Download /> Download</Button>}
       </div>

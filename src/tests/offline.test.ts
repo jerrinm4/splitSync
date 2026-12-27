@@ -121,6 +121,33 @@ describe('waiting changes', () => {
       expect([queue().length, delayed.current]).toEqual([0, false])
     } finally { vi.useRealTimers() }
   })
+  it('does not keep the person waiting for the server, and holds a refused change for them', async () => {
+    let refuse = (_error: Error) => {}
+    send.mockReturnValueOnce(new Promise((_resolve, reject) => { refuse = reject }))
+    expect(await outbox.submitOperation('trip-1', { kind: 'expense.create', id: 'e2', fields })).toBe('waiting')
+    expect(queue()).toMatchObject([{ status: 'pending' }])
+    refuse(new SendError('Category must belong to this trip', 'rejected'))
+    await outbox.flushOutbox()
+    expect(queue()).toMatchObject([{ status: 'failed', error: 'Category must belong to this trip' }])
+  })
+  it('waits when the answer matters, or when asked to', async () => {
+    const answered = async (operation: Operation, wait?: boolean) => {
+      let reply = () => {}; let done = false
+      send.mockReturnValueOnce(new Promise<void>(resolve => { reply = resolve }))
+      const saving = outbox.submitOperation('trip-1', operation, wait).then(() => { done = true })
+      await vi.waitFor(() => expect(send).toHaveBeenCalled())
+      const early = done
+      reply(); await saving; await outbox.flushOutbox(); send.mockClear()
+      return !early
+    }
+    const money = { kind: 'fund', id: 'f1', memberId: 'm1', amountPaise: 500, note: '' } as const
+    expect(await answered({ ...money, action: 'ADD' })).toBe(false)
+    expect(await answered({ kind: 'member.create', id: 'm2', name: 'Rohan' })).toBe(false)
+    expect(await answered(edit('Quick'))).toBe(false)
+    expect(await answered(edit('One of many'), true)).toBe(true)
+    expect(await answered({ ...money, action: 'REMOVE' })).toBe(true)
+    expect(await answered({ kind: 'expense.delete', id: 'e1', title: 'Dinner' })).toBe(true)
+  })
   it('reports a refused change to the open form and does not keep it', async () => {
     send.mockRejectedValueOnce(new SendError('Insufficient funds in trip wallet', 'rejected'))
     await expect(outbox.submitOperation('trip-1', { kind: 'fund', id: 'f1', action: 'REMOVE', memberId: 'm1', amountPaise: 500, note: '' })).rejects.toThrow('Insufficient funds')

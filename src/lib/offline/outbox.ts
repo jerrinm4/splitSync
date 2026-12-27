@@ -3,7 +3,7 @@ import { createStore, del, set, values } from 'idb-keyval'
 import type { QueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import type { Trip, TripDetails } from '@/types/trip'
-import { activeEntries, applyOperation, type Operation, type OutboxEntry } from './operations'
+import { activeEntries, applyOperation, needsAnswer, type Operation, type OutboxEntry } from './operations'
 import { SendError, sendOperation } from './send'
 import { lastUserId } from './session'
 
@@ -146,10 +146,10 @@ export async function flushOutbox(): Promise<void> {
 }
 
 /**
- * Saves a change on this device, then sends it.
- * Resolves once it is sent or safely waiting; throws if the server refuses while the person is still on the form.
+ * Saves a change on this device, then sends it. The server is far away, so most changes do not keep the person waiting:
+ * a refusal shows up in SyncStatus. With `wait` this resolves once the change is sent, or safely waiting after 10 seconds, and throws if it is refused.
  */
-export async function submitOperation(tripId: string, operation: Operation): Promise<'sent' | 'waiting'> {
+export async function submitOperation(tripId: string, operation: Operation, wait = needsAnswer(operation)): Promise<'sent' | 'waiting'> {
   const userId = lastUserId()
   if (!userId) throw new Error('Sign in again to save this change.')
   const entry: OutboxEntry = {
@@ -158,9 +158,12 @@ export async function submitOperation(tripId: string, operation: Operation): Pro
   }
   await save(entry)
   if (!navigator.onLine) return 'waiting'
+  const sending = flushOutbox().catch(error => { console.error('Sync failed', error) })
+  // Without storage the change lives only in this page, so do not say it is saved too early.
+  if (!wait && storageWorks) return 'waiting'
   let timer: ReturnType<typeof setTimeout> | undefined
   await Promise.race([
-    flushOutbox().catch(error => { console.error('Sync failed', error) }),
+    sending,
     new Promise<void>(resolve => { timer = setTimeout(resolve, REPLY_WAIT_MS) }),
   ])
   clearTimeout(timer)

@@ -71,7 +71,7 @@ export function useChangeExpenses() {
     mutationFn: async ({ tripId, expenses, change }: { tripId: string; expenses: Expense[]; change: ExpenseChange }) => {
       const results = await Promise.allSettled(expenses.map(expense => submitOperation(tripId, change === 'DELETE'
         ? { kind: 'expense.delete', id: expense.id, title: expense.title, expectedVersion: expense.version }
-        : { kind: 'expense.update', id: expense.id, fields: { ...currentFields(expense), ...change }, expectedVersion: expense.version })))
+        : { kind: 'expense.update', id: expense.id, fields: { ...currentFields(expense), ...change }, expectedVersion: expense.version }, true)))
       return results.flatMap((result, index) => result.status === 'fulfilled' ? []
         : [{ expense: expenses[index]!, message: result.reason instanceof Error ? result.reason.message : 'The change could not be saved.' }])
     },
@@ -83,7 +83,7 @@ export function useResyncExpenses() {
     networkMode: 'always',
     mutationFn: async ({ tripId, updatedExpenses }: { tripId: string; updatedExpenses: Expense[] }) => {
       for (const expense of updatedExpenses) {
-        await submitOperation(tripId, { kind: 'expense.update', id: expense.id, expectedVersion: expense.version, fields: currentFields(expense) })
+        await submitOperation(tripId, { kind: 'expense.update', id: expense.id, expectedVersion: expense.version, fields: currentFields(expense) }, true)
       }
       return true
     },

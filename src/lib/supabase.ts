@@ -20,11 +20,14 @@ const SAVE_LIMIT_MS = 30_000
 /**
  * Gives up on a save that gets no answer. Changes are sent one at a time, so one lost request would hold up all later ones.
  * Logins and photo uploads are left alone: a lost login reply could sign the person out, and a photo may need longer.
+ * `keepalive` lets the save finish when the person closes the app right after it. Browsers refuse it for large requests.
  */
 const fetchWithLimit: typeof fetch = (input, init) => {
   const url = input instanceof Request ? input.url : String(input)
   const isSave = url.includes('/rest/v1/') && (init?.method || 'GET') !== 'GET'
-  return fetch(input, isSave && !init?.signal ? { ...init, signal: AbortSignal.timeout?.(SAVE_LIMIT_MS) } : init)
+  if (!isSave || init?.signal) return fetch(input, init)
+  const keepalive = typeof init?.body === 'string' && init.body.length < 10_000
+  return fetch(input, { ...init, keepalive, signal: AbortSignal.timeout?.(SAVE_LIMIT_MS) })
 }
 
 export const supabase = createClient(supabaseUrl, supabaseAnonKey, { auth: { storageKey: authStorageKey }, global: { fetch: fetchWithLimit } })

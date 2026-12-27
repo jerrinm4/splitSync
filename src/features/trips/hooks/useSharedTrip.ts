@@ -52,20 +52,6 @@ export function useSharedTrip(shareToken: string, sharePin?: string) {
   })
 }
 
-/** Loaded on its own, so a problem here never hides the trip. */
-export function useSharedUpi(tripId: string | undefined, shareToken: string, sharePin?: string) {
-  return useQuery({
-    queryKey: ['shared_trip_upi', tripId, shareToken, sharePin],
-    queryFn: async () => {
-      const { data, error } = await sharedClient(shareHeaders(shareToken, sharePin))
-        .from('trip_upi_settings').select('*').eq('trip_id', tripId!).maybeSingle()
-      if (error) throw error
-      return data as UpiSettings | null
-    },
-    enabled: !!tripId
-  })
-}
-
 /** Finds the token behind a short payment address, or null when no shared event has it. */
 export function usePayToken(payCode: string) {
   return useQuery({

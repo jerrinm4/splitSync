@@ -24,6 +24,9 @@ export type Operation =
   | { kind: 'trip.update'; id: string; changes: Partial<Trip> }
   | { kind: 'upi.save'; id: string; values: Omit<UpiSettings, 'trip_id'> }
 
+/** Changes the server may refuse for a reason this phone cannot know, such as too little money in the wallet. */
+export const needsAnswer = (op: Operation) => op.kind === 'trip.update' || op.kind === 'upi.save' || op.kind.endsWith('.delete') || (op.kind === 'fund' && op.action === 'REMOVE')
+
 export interface OutboxEntry {
   /** Also sent to the server, which uses it to ignore a repeated request. */
   id: string

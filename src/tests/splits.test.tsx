@@ -1,6 +1,6 @@
 import { createRef } from 'react'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { SplitSelector, type SplitSelectorRef } from '../components/expenses/SplitSelector'
 
 it('preserves manual shares and rejects an over-allocation when another share is automatic', async () => {
@@ -41,4 +41,51 @@ it('refuses to save when a selected member would get nothing, instead of leaving
   expect(() => ref.current?.validate(10000)).not.toThrow()
   fireEvent.click(screen.getByRole('checkbox', { name: 'Include Bob in Shares' }))
   expect(() => ref.current?.validate(10000)).toThrow(/Nothing is left for Bob/)
+})
+
+describe('choosing a group', () => {
+  const people = ['Asha', 'Bala', 'Chitra', 'Dev', 'Esha'].map(name => ({ id: name, name, status: 'ACTIVE' }))
+  const open = (chosen: string[] = []) => render(<SplitSelector title="Shares" amountPaise={10000} currency="INR" showGroups members={people}
+    groups={[{ id: 'g1', name: 'Drivers', member_ids: ['Asha', 'Bala'] }, { id: 'g2', name: 'Cooks', member_ids: ['Bala', 'Chitra'] }]}
+    initialSplits={chosen.map(id => ({ member_id: id, amount_paise: 1000 }))} />)
+  const tap = (name: string) => fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${name} ?\\(`) }))
+  const chosen = () => people.filter(({ name }) => screen.getByLabelText(`Include ${name} in Shares`).getAttribute('data-state') === 'checked').map(({ name }) => name)
+  const lit = () => screen.getAllByRole('button', { pressed: true }).map(button => button.textContent)
+
+  it('keeps only the group when everyone was selected first', () => {
+    open(); tap('All')
+    expect(lit()).toEqual(['All(5)'])
+    tap('Drivers')
+    expect(chosen()).toEqual(['Asha', 'Bala'])
+    expect(lit()).toEqual(['Drivers(2)'])
+  })
+  it('does the same when editing an expense that everyone shares', () => {
+    open(people.map(({ id }) => id)); tap('Drivers')
+    expect(chosen()).toEqual(['Asha', 'Bala'])
+  })
+  it('does the same when all but one person was selected', () => {
+    open(['Asha', 'Bala', 'Chitra', 'Dev']); tap('Drivers')
+    expect(chosen()).toEqual(['Asha', 'Bala'])
+  })
+  it('adds a second group, and a second tap takes a group off again', () => {
+    open(); tap('Drivers'); tap('Cooks')
+    expect(chosen()).toEqual(['Asha', 'Bala', 'Chitra'])
+    expect(lit()).toEqual(['Drivers(2)', 'Cooks(2)'])
+    tap('Drivers')
+    expect(chosen()).toEqual(['Chitra'])
+  })
+  it('goes back to the group after everyone was added to it', () => {
+    open(); tap('Drivers'); tap('All')
+    expect(chosen()).toHaveLength(5)
+    tap('Drivers')
+    expect(chosen()).toEqual(['Asha', 'Bala'])
+    tap('Drivers')
+    expect(chosen()).toEqual([])
+  })
+  it('keeps someone added by hand next to the group', () => {
+    open(); tap('Drivers')
+    fireEvent.click(screen.getByLabelText('Include Esha in Shares'))
+    expect(chosen()).toEqual(['Asha', 'Bala', 'Esha'])
+    expect(lit()).toEqual(['Drivers(2)'])
+  })
 })

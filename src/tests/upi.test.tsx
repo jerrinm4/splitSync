@@ -1,8 +1,8 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import { UpiPayCard } from '@/components/upi/UpiPayCard'
+import { PayScreen } from '@/components/upi/PayScreen'
 import { payUrl } from '@/lib/share'
-import { isUpiId, parseUpiAmount, upiAmountError, upiMessage, upiPaymentLink } from '@/lib/upi'
+import { isUpiId, parseUpiAmount, upiAmountError, upiMessage, upiPaymentLink, upiPictureHint, upiPictureLink } from '@/lib/upi'
 import { wrapText } from '@/lib/upi-image'
 
 const settings = { upi_id: 'maya.trip@okbank', payee_name: 'Maya', amount_paise: 200000, note: 'Goa advance', allow_amount_edit: false, show_qr: true, show_link: true }
@@ -10,8 +10,16 @@ const settings = { upi_id: 'maya.trip@okbank', payee_name: 'Maya', amount_paise:
 describe('UPI links', () => {
   it('builds an exact amount from whole paise', () => {
     expect(upiPaymentLink({ upiId: 'maya.trip@okbank', payeeName: 'Maya', amountPaise: 200000, note: 'Goa advance' }))
-      .toBe('upi://pay?pa=maya.trip@okbank&pn=Maya&am=2000.00&cu=INR&tn=Goa%20advance')
-    expect(upiPaymentLink({ upiId: 'maya@okbank', payeeName: 'Maya', amountPaise: 12305 })).toBe('upi://pay?pa=maya@okbank&pn=Maya&am=123.05&cu=INR')
+      .toBe('upi://pay?pa=maya.trip@okbank&pn=Maya&mc=0000&am=2000.00&cu=INR&tn=Goa%20advance')
+    expect(upiPaymentLink({ upiId: 'maya@okbank', payeeName: 'Maya', amountPaise: 12305 })).toBe('upi://pay?pa=maya@okbank&pn=Maya&mc=0000&am=123.05&cu=INR')
+  })
+  it('leaves the amount out of the QR picture only above ₹2,000, and never out of the payment page', () => {
+    const at = (amountPaise: number) => ({ upiId: 'maya@okbank', payeeName: 'Maya', amountPaise })
+    expect(upiPictureLink(at(200000))).toBe(upiPaymentLink(at(200000)))
+    expect(upiPictureHint(200000)).toBe('Scan with any UPI app')
+    expect(upiPictureLink(at(200001))).toBe('upi://pay?pa=maya@okbank&pn=Maya&mc=0000&cu=INR')
+    expect(upiPictureHint(255000)).toBe('Scan, then enter ₹2,550')
+    expect(upiPaymentLink(at(255000))).toContain('&am=2550.00&')
   })
   it('does not let a name or note change the payment', () => {
     const link = upiPaymentLink({ upiId: 'maya@okbank', payeeName: 'Maya & Co', amountPaise: 5000, note: 'Trip&am=1.00#50% ₹' })
@@ -50,33 +58,38 @@ describe('UPI QR image text', () => {
     expect(wrap('abcdefghijkl', 5, 1)).toEqual(['abcd…'])
   })
   it('uses the note, or the event name when there is no note', () => {
-    expect(upiMessage(200000, ' Goa advance ', 'Goa')).toBe('Pay ₹2,000 for Goa advance')
-    expect(upiMessage(200050, '  ', 'Goa')).toBe('Pay ₹2,000.50 for Goa')
+    expect(upiMessage({ amountPaise: 200000, note: ' Goa advance ', eventName: 'Goa', upiId: 'maya@okbank', url: 'https://x.test/p/abc' })).toBe('Pay ₹2,000 for Goa advance: https://x.test/p/abc\nUPI: maya@okbank')
+    expect(upiMessage({ amountPaise: 200050, note: '  ', eventName: 'Goa', upiId: 'maya@okbank' })).toBe('Pay ₹2,000.50 for Goa\nUPI: maya@okbank')
   })
 })
 
-describe('UPI pay card', () => {
+describe('payment page', () => {
   it('keeps the amount fixed unless editing is allowed', () => {
-    render(<UpiPayCard settings={settings} />)
-    expect(screen.getByRole('heading').textContent).toBe('Pay ₹2,000')
+    render(<PayScreen eventName="Goa" settings={settings} />)
+    expect(screen.getByRole('heading').textContent).toBe('Pay Maya ₹2,000')
     expect(screen.queryByRole('button', { name: 'Edit amount' })).toBeNull()
-    expect(screen.getByRole('link', { name: /UPI app/ }).getAttribute('href')).toContain('am=2000.00')
+    expect(screen.getByRole('link', { name: 'Pay ₹2,000' }).getAttribute('href')).toContain('am=2000.00')
   })
-  it('updates the link and QR code after an allowed edit', () => {
-    render(<UpiPayCard settings={{ ...settings, allow_amount_edit: true }} />)
+  it('changes the link and QR code after an allowed edit, and can go back', () => {
+    render(<PayScreen eventName="Goa" settings={{ ...settings, allow_amount_edit: true }} />)
+    const change = (value: string) => { fireEvent.change(screen.getByLabelText('Amount in rupees'), { target: { value } }); fireEvent.click(screen.getByRole('button', { name: 'Update' })) }
     fireEvent.click(screen.getByRole('button', { name: 'Edit amount' }))
-    fireEvent.change(screen.getByLabelText('Amount in rupees'), { target: { value: '0' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Update' }))
+    expect(screen.queryByRole('button', { name: 'Back to ₹2,000' })).toBeNull()
+    change('0')
     expect(screen.getByRole('alert').textContent).toContain('at least ₹1')
-    fireEvent.change(screen.getByLabelText('Amount in rupees'), { target: { value: '1500.50' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Update' }))
-    expect(screen.getByRole('link', { name: /UPI app/ }).getAttribute('href')).toContain('am=1500.50')
+    change('1500.50')
+    expect(screen.getByRole('link', { name: 'Pay ₹1,500.50' }).getAttribute('href')).toContain('am=1500.50')
     expect(screen.getByTitle(/QR code to pay ₹1,500\.50/)).toBeTruthy()
+    expect(screen.getByText('Maya asked for ₹2,000')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Edit amount' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Back to ₹2,000' }))
+    expect(screen.getByRole('link', { name: 'Pay ₹2,000' })).toBeTruthy()
+    expect(screen.queryByText(/asked for/)).toBeNull()
   })
-  it('hides the QR code and button when they are off, but always offers the UPI ID', () => {
-    render(<UpiPayCard settings={{ ...settings, show_qr: false, show_link: false }} />)
+  it('hides the QR code and pay button when they are off, but always offers the UPI ID', () => {
+    render(<PayScreen eventName="Goa" settings={{ ...settings, show_qr: false, show_link: false }} />)
     expect(screen.queryByRole('link')).toBeNull()
     expect(screen.queryByTitle(/QR code/)).toBeNull()
-    expect(screen.getByRole('button', { name: 'Copy UPI ID' })).toBeTruthy()
+    expect(screen.getAllByRole('button', { name: 'Copy UPI ID' }).length).toBeGreaterThan(0)
   })
 })

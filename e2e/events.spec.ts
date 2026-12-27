@@ -36,7 +36,7 @@ test('people from other events can be added together', async ({ page }) => {
   await page.getByRole('button', { name: 'Add 3 people' }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   for (const name of ['Kabir', 'Zoya', 'Nila']) await expect(page.getByRole('link', { name: new RegExp(name) })).toBeVisible()
-  expect(writes.map(write => write.name)).toEqual(['Kabir', 'Zoya', 'Nila'])
+  await expect.poll(() => writes.map(write => write.name)).toEqual(['Kabir', 'Zoya', 'Nila'])
 })
 
 test('an event can be a wedding, a gift or a party', async ({ page }) => {
@@ -81,9 +81,9 @@ test('the UPI button sits beside Share, and its short link opens a page made for
   expect(new URL(url).pathname).toBe('/p/samplesharetoken')
 
   await page.goto(url)
-  const card = page.getByRole('region', { name: 'Pay by UPI' })
-  await expect(card.getByRole('heading', { name: 'Pay ₹2,000' })).toBeVisible()
-  await expect(card.getByRole('link', { name: /UPI app/ })).toHaveAttribute('href', 'upi://pay?pa=maya.trip@okbank&pn=Maya&am=2000.00&cu=INR&tn=Goa%20advance')
+  const screen = page.getByRole('region', { name: 'Pay by UPI' })
+  await expect(screen.getByRole('heading', { name: 'Pay Maya ₹2,000' })).toBeVisible()
+  await expect(screen.getByRole('link', { name: 'Pay ₹2,000' })).toHaveAttribute('href', 'upi://pay?pa=maya.trip@okbank&pn=Maya&mc=0000&am=2000.00&cu=INR&tn=Goa%20advance')
   await expect(page.getByText('Sunset dinner')).toHaveCount(0)
   await audit(page)
   await page.getByRole('link', { name: 'See all expenses' }).click()
@@ -127,7 +127,7 @@ test('the QR image and link can be sent from a phone, with every button on one l
   await page.getByRole('dialog').getByRole('button', { name: 'Share', exact: true }).click()
   const [name, ...rest] = await page.evaluate(() => (window as unknown as { shared: unknown[][] }).shared[0] ?? [])
   expect(name).toMatch(/-UPI-QR-.+\.png$/)
-  expect(rest).toEqual(['image/png', true, expect.stringMatching(/^Pay ₹2,000 for Goa advance: http.+\/p\/samplesharetoken$/)])
+  expect(rest).toEqual(['image/png', true, expect.stringMatching(/^Pay ₹2,000 for Goa advance: http.+\/p\/samplesharetoken\nUPI: maya\.trip@okbank$/)])
   await audit(page)
 })
 
@@ -180,7 +180,7 @@ test('a payment link asks for the PIN and says when payments are off', async ({ 
   await expect(page.getByRole('alert')).toContainText('Wrong PIN')
   await page.getByLabel('PIN').fill('1234')
   await page.getByRole('button', { name: 'Unlock' }).click()
-  await expect(page.getByRole('heading', { name: 'Pay ₹2,000' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Pay Maya ₹2,000' })).toBeVisible()
 
   await setup(page, false, { upi: { ...upi, enabled: false }, theme: 'light' })
   await page.goto('/shared/goa/sample-share-token/pay')

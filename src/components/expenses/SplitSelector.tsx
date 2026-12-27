@@ -40,6 +40,8 @@ export const SplitSelector = forwardRef<SplitSelectorRef, SplitSelectorProps>(({
   const [manualAmounts, setManualAmounts] = useState<Record<string, string>>(() => initialSplitMethod === 'CUSTOM'
     ? Object.fromEntries(initialSplits.map(split => [split.member_id, (split.amount_paise / 100).toFixed(2)])) : {})
 
+  const [tappedGroups, setTappedGroups] = useState<Set<string>>(new Set())
+
   // Only members listed here can be selected; a saved group may still name a disabled one.
   const quickGroups = useMemo(() => withAllGroup(groups, members).map(group => ({
     ...group, member_ids: (group.member_ids || []).filter((id: string) => members.some(member => member.id === id)),
@@ -136,32 +138,30 @@ export const SplitSelector = forwardRef<SplitSelectorRef, SplitSelectorProps>(({
     }
   }, [])
 
-  const handleGroupToggle = useCallback((group: any) => {
-    setSelectedMembers(prevSelected => {
-      const nextSelected = new Set(prevSelected)
-      const allSelected = group.member_ids.every((id: string) => nextSelected.has(id))
+  const hasAll = (group: { member_ids: string[] }) => group.member_ids.every(id => selectedMembers.has(id))
+  /** A group is on when it was tapped, or when it is exactly who is selected. Being part of a larger selection is not enough. */
+  const isGroupOn = (group: { id: string; member_ids: string[] }) => hasAll(group) && (tappedGroups.has(group.id) || selectedMembers.size === group.member_ids.length)
 
-      if (allSelected) {
-        group.member_ids.forEach((id: string) => nextSelected.delete(id))
-      } else {
-        group.member_ids.forEach((id: string) => nextSelected.add(id))
-      }
-      return nextSelected
-    })
-
-    setAutoSplitMembers(prevAuto => {
-      const nextSelected = new Set(selectedMembers)
-      const allSelected = group.member_ids.every((id: string) => nextSelected.has(id))
-
-      const nextAuto = new Set(prevAuto)
-      if (allSelected) {
-        group.member_ids.forEach((id: string) => nextAuto.delete(id))
-      } else {
-        group.member_ids.forEach((id: string) => nextAuto.add(id))
-      }
-      return nextAuto
-    })
-  }, [selectedMembers])
+  const handleGroupToggle = (group: { id: string; member_ids: string[] }) => {
+    const ids = group.member_ids
+    if (isGroupOn(group)) {
+      const without = (list: Set<string>) => new Set([...list].filter(id => !ids.includes(id)))
+      setSelectedMembers(without)
+      setAutoSplitMembers(without)
+      setTappedGroups(current => new Set([...current].filter(id => id !== group.id)))
+    } else if (hasAll(group)) {
+      // Everyone in it is selected already, along with others: keep only this group.
+      setSelectedMembers(new Set(ids))
+      setAutoSplitMembers(new Set(ids))
+      setTappedGroups(new Set([group.id]))
+    } else {
+      setSelectedMembers(current => new Set([...current, ...ids]))
+      setAutoSplitMembers(current => new Set([...current, ...ids]))
+      // A smaller group inside this one is no longer a choice of its own.
+      const inside = quickGroups.filter(other => other.member_ids.every((id: string) => ids.includes(id))).map(other => other.id)
+      setTappedGroups(current => new Set([...[...current].filter(id => !inside.includes(id)), group.id]))
+    }
+  }
 
   const handleResetEqual = useCallback(() => {
     setAutoSplitMembers(new Set(selectedMembers))
@@ -245,23 +245,23 @@ export const SplitSelector = forwardRef<SplitSelectorRef, SplitSelectorProps>(({
             </div>
             <div className="flex flex-wrap gap-2 px-1">
               {quickGroups.map(group => {
-                const allSelected = group.member_ids.every((id: string) => selectedMembers.has(id));
+                const isOn = isGroupOn(group);
                 return (
                   <button
                     type="button"
                     key={group.id}
-                    aria-pressed={allSelected}
+                    aria-pressed={isOn}
                     onClick={() => handleGroupToggle(group)}
                     className={`flex items-center text-xs px-3 py-1.5 rounded-full cursor-pointer transition-all border ${
-                      allSelected
+                      isOn
                         ? 'bg-primary text-primary-foreground border-primary shadow-sm scale-95'
                         : 'bg-background hover:bg-secondary/80 text-foreground border-border/60 shadow-sm hover:scale-95'
                     }`}
-                    title={allSelected ? "Deselect group" : "Select group"}
+                    title={isOn ? "Deselect group" : "Select group"}
                   >
                     <span className="font-semibold">{group.name}</span>
                     <span className=" ml-1 text-[10px]">({group.member_ids?.length || 0})</span>
-                    {allSelected && <CheckCircle2 className="w-3.5 h-3.5 ml-1.5 opacity-90" />}
+                    {isOn && <CheckCircle2 className="w-3.5 h-3.5 ml-1.5 opacity-90" />}
                   </button>
                 );
               })}

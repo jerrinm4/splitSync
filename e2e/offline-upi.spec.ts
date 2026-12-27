@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
-import { sampleTrip, tripId } from './fixtures'
+import { tripId } from './fixtures'
 import { setup } from './mock-app'
 
 const upi = { trip_id: tripId, enabled: true, upi_id: 'maya.trip@okbank', payee_name: 'Maya', amount_paise: 200000, note: 'Goa advance', allow_amount_edit: false, show_qr: true, show_link: true }
@@ -67,7 +67,7 @@ test('a normal save online never says it is waiting, but one that cannot get thr
   await page.goto(`/trips/${tripId}/funds`)
   await add('750')
   await expect(page.getByText('+₹750')).toBeVisible()
-  expect(writes).toHaveLength(1)
+  await expect.poll(() => writes.length).toBe(1)
   expect(await page.evaluate(() => (window as unknown as { seen: string[] }).seen)).toEqual([])
 
   answer = 'fail'
@@ -137,31 +137,63 @@ test('the owner sets up UPI collection and sees the QR code', async ({ page }) =
 })
 
 for (const theme of ['light', 'dark']) {
-  test(`visitors see a fixed UPI amount: ${theme}`, async ({ page }) => {
+  test(`the payment page asks for a fixed amount, with Pay always in reach: ${theme}`, async ({ page }) => {
     await setup(page, false, { upi, theme })
-    await page.setViewportSize({ width: 320, height: 740 })
-    await page.goto('/shared/goa/sample-share-token')
-    const card = page.getByRole('region', { name: 'Pay by UPI' })
-    await expect(card.getByRole('heading', { name: 'Pay ₹2,000' })).toBeVisible()
-    await expect(card.getByText('Goa advance')).toBeVisible()
-    await expect(card.getByRole('link', { name: /UPI app/ })).toHaveAttribute('href', 'upi://pay?pa=maya.trip@okbank&pn=Maya&am=2000.00&cu=INR&tn=Goa%20advance')
-    await expect(card.getByRole('img', { name: /UPI QR code to pay ₹2,000/ })).toBeVisible()
-    await expect(card.getByRole('button', { name: 'Edit amount' })).toHaveCount(0)
+    await page.setViewportSize({ width: 320, height: 480 })
+    await page.goto('/p/samplesharetoken')
+    await expect(page.getByRole('heading', { name: 'Pay Maya ₹2,000' })).toBeVisible()
+    await expect(page.getByText('Goa advance')).toBeVisible()
+    const pay = page.getByRole('link', { name: 'Pay ₹2,000' })
+    await expect(pay).toHaveAttribute('href', 'upi://pay?pa=maya.trip@okbank&pn=Maya&mc=0000&am=2000.00&cu=INR&tn=Goa%20advance')
+    await expect(pay).toBeInViewport({ ratio: 1 })
+    await expect(page.getByRole('button', { name: 'Edit amount' })).toHaveCount(0)
+    await page.getByRole('link', { name: 'See all expenses' }).scrollIntoViewIfNeeded()
+    await expect(pay).toBeInViewport({ ratio: 1 })
+    await expect(page.getByRole('img', { name: /UPI QR code to pay ₹2,000/ })).toBeVisible()
     await audit(page)
   })
 }
 
-test('visitors can change the amount only when allowed, and never see a hidden collection', async ({ page }) => {
+test('visitors change the amount only for themselves, and only when allowed', async ({ page }) => {
   const options = { upi: { ...upi, allow_amount_edit: true } }
-  await setup(page, false, options)
-  await page.goto('/shared/goa/sample-share-token')
-  const card = page.getByRole('region', { name: 'Pay by UPI' })
-  await card.getByRole('button', { name: 'Edit amount' }).click()
-  await card.getByLabel('Amount in rupees').fill('1500.50')
-  await card.getByRole('button', { name: 'Update' }).click()
-  await expect(card.getByRole('link', { name: 'Pay ₹1,500.50 with a UPI app' })).toHaveAttribute('href', /am=1500\.50&/)
-  options.upi.enabled = false
+  const { writes } = await setup(page, false, options)
+  await page.setViewportSize({ width: 320, height: 740 })
+  await page.goto('/p/samplesharetoken')
+  const edit = page.getByRole('button', { name: 'Edit amount' })
+  const pay = await page.getByRole('link', { name: 'Pay ₹2,000' }).boundingBox(), icon = await edit.boundingBox()
+  expect(Math.abs(pay!.y - icon!.y)).toBeLessThan(2)
+  expect(icon!.x).toBeGreaterThan(pay!.x + pay!.width - 1)
+  await edit.click()
+  await audit(page)
+  await page.getByLabel('Amount in rupees').fill('1500.50')
+  await page.getByRole('button', { name: 'Update' }).click()
+  await expect(page.getByRole('link', { name: 'Pay ₹1,500.50' })).toHaveAttribute('href', /am=1500\.50&/)
+  await expect(page.getByText('Maya asked for ₹2,000')).toBeVisible()
+  await expect(edit).toBeFocused()
+  await edit.click()
+  await page.getByLabel('Amount in rupees').fill('2550')
+  await page.getByRole('button', { name: 'Update' }).click()
+  await expect(page.getByRole('link', { name: 'Pay ₹2,550' })).toHaveAttribute('href', /am=2550\.00&/)
+  await expect(page.getByRole('img', { name: 'UPI QR code to pay ₹2,550 to Maya' })).toBeVisible()
+  await expect(page.getByText('Scan with any UPI app')).toBeVisible()
+  await audit(page)
+  expect(writes).toEqual([])
   await page.reload()
-  await expect(page.getByRole('heading', { name: sampleTrip.name })).toBeVisible()
-  await expect(card).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Pay ₹2,000' })).toBeVisible()
+
+  options.upi.allow_amount_edit = false
+  await page.reload()
+  await expect(page.getByRole('link', { name: 'Pay ₹2,000' })).toBeVisible()
+  await expect(edit).toHaveCount(0)
+})
+
+test('the shared expenses page shows nothing about paying', async ({ page }) => {
+  await setup(page, false, { upi })
+  const asked: string[] = []
+  page.on('request', request => { if (request.url().includes('trip_upi_settings')) asked.push(request.url()) })
+  await page.goto('/shared/goa/sample-share-token')
+  await expect(page.getByText('Sunset dinner').first()).toBeVisible()
+  await expect(page.getByText(/UPI|okbank/)).toHaveCount(0)
+  await expect(page.getByRole('img', { name: /QR code/ })).toHaveCount(0)
+  expect(asked).toEqual([])
 })

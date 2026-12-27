@@ -1,0 +1,104 @@
+import { useState, type ReactNode } from 'react'
+import { QRCodeSVG } from 'qrcode.react'
+import { Copy, Pencil, Smartphone } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { useToast } from '@/hooks/use-toast'
+import { copyText } from '@/lib/share'
+import { formatUpiAmount, parseUpiAmount, upiAmountError, upiPaymentLink } from '@/lib/upi'
+import type { UpiSettings } from '@/types/trip'
+
+function EditAmount({ amountPaise, requestedPaise, onChange }: { amountPaise: number; requestedPaise: number; onChange: (paise: number) => void }) {
+  const [open, setOpen] = useState(false)
+  const [draft, setDraft] = useState('')
+  const [error, setError] = useState<string>()
+
+  const save = (paise: number) => {
+    const problem = upiAmountError(paise)
+    setError(problem)
+    if (problem) return
+    onChange(paise)
+    setOpen(false)
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={next => { setOpen(next); setError(undefined); setDraft(String(amountPaise / 100)) }}>
+      <DialogTrigger asChild>
+        <Button type="button" variant="outline" size="icon" aria-label="Edit amount" title="Edit amount" className="h-12 w-12 shrink-0 rounded-xl"><Pencil /></Button>
+      </DialogTrigger>
+      <DialogContent className="rounded-2xl sm:max-w-xs">
+        <DialogHeader className="text-left">
+          <DialogTitle>Edit amount</DialogTitle>
+          <DialogDescription>This changes the amount only for you, on this page.</DialogDescription>
+        </DialogHeader>
+        <form onSubmit={event => { event.preventDefault(); save(parseUpiAmount(draft)) }} noValidate className="space-y-4">
+          <div className="space-y-2">
+            <Label htmlFor="upi-custom-amount">Amount in rupees</Label>
+            <Input id="upi-custom-amount" inputMode="decimal" autoComplete="off" value={draft} onFocus={event => event.target.select()} aria-invalid={!!error} aria-describedby={error ? 'upi-custom-error' : undefined}
+              onChange={event => { setDraft(event.target.value); setError(undefined) }} className="h-12 text-xl font-semibold md:text-xl" />
+            {error && <p id="upi-custom-error" role="alert" className="text-sm text-destructive">{error}</p>}
+          </div>
+          <Button type="submit" className="h-11 w-full">Update</Button>
+          {amountPaise !== requestedPaise && <Button type="button" variant="ghost" className="w-full" onClick={() => save(requestedPaise)}>Back to {formatUpiAmount(requestedPaise)}</Button>}
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/** What people see behind a payment link. A changed amount stays in this page and is never saved. */
+export function PayScreen({ eventName, settings, children }: { eventName: string; settings: Omit<UpiSettings, 'trip_id' | 'enabled'>; children?: ReactNode }) {
+  const { toast } = useToast()
+  const [customPaise, setCustomPaise] = useState<number>()
+
+  const requestedPaise = settings.amount_paise
+  const amountPaise = settings.allow_amount_edit && customPaise ? customPaise : requestedPaise
+  const amount = formatUpiAmount(amountPaise)
+  const link = upiPaymentLink({ upiId: settings.upi_id, payeeName: settings.payee_name, amountPaise, note: settings.note })
+  const copyId = async () => {
+    if (await copyText(settings.upi_id, 'Copy this UPI ID:')) toast({ title: 'UPI ID copied' })
+  }
+
+  return (
+    // A phone shows this edge to edge, so it takes back the padding of the page around it.
+    <section aria-label="Pay by UPI" className="-m-4 flex min-h-[100dvh] flex-col bg-background sm:mx-auto sm:my-4 sm:min-h-0 sm:max-w-md sm:overflow-clip sm:rounded-3xl sm:border sm:border-border sm:shadow-xl">
+      <p className="border-b border-border px-5 py-4 text-center text-sm font-medium text-muted-foreground">{eventName}</p>
+
+      <div className="flex flex-1 flex-col items-center gap-6 px-5 py-6 text-center">
+        <div className="w-full">
+          <div aria-hidden className="mx-auto mb-3 grid h-14 w-14 place-content-center rounded-full bg-primary/15 text-2xl font-bold text-primary">{[...settings.payee_name.trim()][0]?.toUpperCase()}</div>
+          <h1>
+            <span className="block text-base font-medium text-foreground">Pay {settings.payee_name} </span>
+            <span className="mt-1 block text-5xl font-bold tracking-tight text-foreground max-[359px]:text-4xl">{amount}</span>
+          </h1>
+          {amountPaise !== requestedPaise && <p className="mt-2 text-sm text-muted-foreground">{settings.payee_name} asked for {formatUpiAmount(requestedPaise)}</p>}
+          {settings.note && <p className="mx-auto mt-3 w-fit rounded-2xl bg-muted px-4 py-1.5 text-sm text-foreground">{settings.note}</p>}
+        </div>
+
+        <div className="w-full max-w-sm rounded-2xl border border-border bg-card p-4">
+          {settings.show_qr && <div className="mb-4 space-y-2">
+            <QRCodeSVG value={link} size={176} level="M" marginSize={4} title={`UPI QR code to pay ${amount} to ${settings.payee_name}`} className="mx-auto rounded-xl" />
+            <p className="text-xs text-muted-foreground">Scan with any UPI app</p>
+          </div>}
+          <div className="flex items-center gap-3 rounded-xl bg-muted/60 py-2 pl-4 pr-2 text-left">
+            <p className="min-w-0 flex-1 text-sm font-medium text-foreground"><span className="block text-xs font-normal text-muted-foreground">UPI ID</span>{settings.upi_id}</p>
+            <Button type="button" variant="outline" size="icon" aria-label="Copy UPI ID" title="Copy UPI ID" className="h-10 w-10 shrink-0" onClick={() => { void copyId() }}><Copy /></Button>
+          </div>
+        </div>
+        {children}
+      </div>
+
+      <div className="sticky bottom-0 border-t border-border bg-background px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <div className="flex gap-2">
+          {settings.show_link
+            ? <Button asChild className="h-12 min-w-0 flex-1 rounded-xl text-base font-semibold"><a href={link}><Smartphone /> Pay {amount}</a></Button>
+            : <Button type="button" className="h-12 min-w-0 flex-1 rounded-xl text-base font-semibold" onClick={() => { void copyId() }}><Copy /> Copy UPI ID</Button>}
+          {settings.allow_amount_edit && <EditAmount amountPaise={amountPaise} requestedPaise={requestedPaise} onChange={setCustomPaise} />}
+        </div>
+        {settings.show_link && <p className="mt-2 text-center text-xs text-muted-foreground">Opens your UPI app. If it does not, {settings.show_qr ? 'scan the QR code or copy the UPI ID' : 'copy the UPI ID'}.</p>}
+      </div>
+    </section>
+  )
+}
