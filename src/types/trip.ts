@@ -25,6 +25,7 @@ export type TripDetails = Trip & {
 }
 export interface UpiSettings {
   trip_id: string
+  pay_token?: string
   enabled: boolean
   upi_id: string
   payee_name: string

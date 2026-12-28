@@ -50,7 +50,14 @@ export async function setup(page: Page, signedIn = true, options: { theme?: stri
     if (url.pathname.endsWith('/auth/v1/user')) result = user
     else if (url.pathname.endsWith('/auth/v1/logout')) result = {}
     else if (url.pathname.endsWith('/rpc/check_trip_pin_required')) result = options.pin || false
-    else if (url.pathname.endsWith('/rpc/open_pay_link')) result = trip.share_token?.replaceAll('-', '').slice(0, 16) === route.request().postDataJSON().p_code ? trip.share_token : null
+    else if (url.pathname.endsWith('/rpc/open_shared_payment')) {
+      const code = route.request().postDataJSON().p_code
+      const payToken = options.upi?.pay_token ?? (options.upi ? 'pay0token0123456' : undefined)
+      result = options.upi && payToken === code
+        ? { name: trip.name, upi: options.upi.enabled ? { ...options.upi, pay_token: undefined } : null }
+        : null
+    }
+    else if (url.pathname.endsWith('/rpc/open_pay_link')) result = trip.share_enabled && trip.share_token?.replaceAll('-', '').slice(0, 16) === route.request().postDataJSON().p_code ? trip.share_token : null
     else if (url.pathname.endsWith('/rpc/get_trip_owner')) result = [options.access ? { owner_id: otherOwner.id, email: otherOwner.email } : { owner_id: ownerId, email: user.email }]
     else if (url.pathname.endsWith('/rpc/get_trip_audit_logs')) result = options.empty ? [] : ['CREATE', 'UPDATE', 'DELETE', 'ADD_FUNDS', 'REMOVE_FUNDS'].map((action, index) => ({
       id: 'audit-' + index, trip_id: trip.id, actor_user_id: ownerId, actor_email: user.email,
@@ -96,9 +103,14 @@ export async function setup(page: Page, signedIn = true, options: { theme?: stri
       if (method === 'DELETE') trip.expenses = trip.expenses.filter(item => !matches.includes(item))
       result = matches.map(item => ({ id: item.id }))
     } else if (url.pathname.endsWith('/trip_upi_settings')) {
-      if (method === 'POST') { options.upi = route.request().postDataJSON(); writes.push({ ...options.upi }) }
+      if (method === 'POST') {
+        const previousToken = options.upi?.pay_token ?? 'pay0token0123456'
+        const saved = route.request().postDataJSON()
+        writes.push({ ...saved })
+        options.upi = { ...saved, pay_token: saved.pay_token ?? previousToken }
+      }
       const visible = options.upi && (options.upi.enabled || !route.request().headers()['x-share-token'])
-      result = visible ? [options.upi] : []
+      result = visible ? [{ ...options.upi, pay_token: options.upi.pay_token ?? 'pay0token0123456' }] : []
     } else if (url.pathname.endsWith('/trips')) {
       if (method === 'PATCH') { const changes = route.request().postDataJSON(); writes.push(changes); Object.assign(trip, changes) }
       // Like the real server: one row only when the app asks for a single object.

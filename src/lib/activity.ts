@@ -188,6 +188,7 @@ export function describeActivity(log: ActivityLog, trip?: TripDetails): Activity
       label in from && from[label] !== to[label] ? [{ label, from: from[label]!, to: to[label]! }] : [])
     if (isExpense) result.changes.push(...shareChanges(before, after, context))
     if (after.share_link_changed) result.changes.push({ label: 'Sharing link', from: 'Old link', to: 'New link' })
+    if (after.pay_link_changed) result.changes.push({ label: 'Payment link', from: 'Old link', to: 'New link' })
     if (after.share_pin_changed && before.has_pin === after.has_pin) result.changes.push({ label: 'Sharing PIN', from: 'Old PIN', to: 'New PIN' })
     if (legacy) {
       result.note = result.changes.length ? 'Older entry: changes to shares and payers were not recorded.' : 'Older entry: what changed was not recorded.'

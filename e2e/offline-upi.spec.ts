@@ -140,7 +140,7 @@ for (const theme of ['light', 'dark']) {
   test(`the payment page asks for a fixed amount, with Pay always in reach: ${theme}`, async ({ page }) => {
     await setup(page, false, { upi, theme })
     await page.setViewportSize({ width: 320, height: 480 })
-    await page.goto('/p/samplesharetoken')
+    await page.goto('/p/pay0token0123456')
     await expect(page.getByRole('heading', { name: 'Pay Maya ₹2,000' })).toBeVisible()
     await expect(page.getByText('Goa advance')).toBeVisible()
     const pay = page.getByRole('link', { name: 'Pay ₹2,000' })
@@ -148,7 +148,8 @@ for (const theme of ['light', 'dark']) {
     await expect(page.getByText(/copy the UPI ID and pay from a bank account/i)).toBeVisible()
     await expect(pay).toBeInViewport({ ratio: 1 })
     await expect(page.getByRole('button', { name: 'Edit amount' })).toHaveCount(0)
-    await page.getByRole('link', { name: 'See all expenses' }).scrollIntoViewIfNeeded()
+    await expect(page.getByRole('link', { name: 'See all expenses' })).toHaveCount(0)
+    await page.getByRole('img', { name: /UPI QR code to pay ₹2,000/ }).scrollIntoViewIfNeeded()
     await expect(pay).toBeInViewport({ ratio: 1 })
     await expect(page.getByRole('img', { name: /UPI QR code to pay ₹2,000/ })).toBeVisible()
     await audit(page)
@@ -159,7 +160,7 @@ test('visitors change the amount only for themselves, and only when allowed', as
   const options = { upi: { ...upi, allow_amount_edit: true } }
   const { writes } = await setup(page, false, options)
   await page.setViewportSize({ width: 320, height: 740 })
-  await page.goto('/p/samplesharetoken')
+  await page.goto('/p/pay0token0123456')
   const edit = page.getByRole('button', { name: 'Edit amount' })
   const pay = await page.getByRole('link', { name: 'Pay ₹2,000' }).boundingBox(), icon = await edit.boundingBox()
   expect(Math.abs(pay!.y - icon!.y)).toBeLessThan(2)

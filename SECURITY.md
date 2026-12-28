@@ -20,8 +20,8 @@ Older development history contained credentials and local data. Rewriting the br
 - CSV and JSON downloads contain trip information. JSON backups omit sharing credentials and account IDs, but include receipt references (bucket paths or legacy URLs). They do not contain signed links or image files. Keep downloads private.
 - Trips are saved unencrypted in the browser's storage for offline use, including the share link and PIN and any changes waiting to sync. Signing out removes them. Sign out on shared devices, which needs internet, and use a device lock.
 - Someone removed as a co-admin while offline can still see their saved copy until their device reconnects. The server rejects their waiting changes.
-- Anyone who has the payment link or the shared link can get the UPI ID and payee name while collection is on. The shared expenses page does not show them.
-- Activity history is limited to owners and admins. It records that a share link or PIN changed, never the value.
+- Anyone who has the payment link can see the event name, UPI ID, and payee name while UPI collection is on, even when the shared expenses link is off or PIN-protected. It never exposes expenses, member balances, or `share_token`. The shared expenses page does not show UPI details.
+- Activity history is limited to owners and admins. It records that a share link, payment link, or PIN changed, never the value.
 - Members with financial records cannot be deleted individually. Disabling a member preserves their history. Deleting a whole trip still deletes its records.
 
 ## Reporting an issue

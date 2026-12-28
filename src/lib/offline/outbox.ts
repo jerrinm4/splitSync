@@ -2,7 +2,7 @@ import { useMemo, useSyncExternalStore } from 'react'
 import { createStore, del, set, values } from 'idb-keyval'
 import type { QueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
-import type { Trip, TripDetails } from '@/types/trip'
+import type { Trip, TripDetails, UpiSettings } from '@/types/trip'
 import { activeEntries, applyOperation, needsAnswer, type Operation, type OutboxEntry } from './operations'
 import { SendError, sendOperation } from './send'
 import { lastUserId } from './session'
@@ -83,7 +83,13 @@ async function settle(entry: OutboxEntry) {
   if (operation.kind === 'trip.update') {
     queryClient?.setQueryData<Trip[]>(['trips'], trips => trips?.map(trip => trip.id === tripId ? { ...trip, ...operation.changes } : trip))
   }
-  if (operation.kind === 'upi.save') queryClient?.setQueryData(['trip-upi', tripId], { ...operation.values, trip_id: tripId })
+  if (operation.kind === 'upi.save') {
+    queryClient?.setQueryData<UpiSettings | null>(['trip-upi', tripId], current => ({
+      ...operation.values,
+      trip_id: tripId,
+      pay_token: operation.values.pay_token ?? current?.pay_token,
+    }))
+  }
   await remove([entry.id])
 }
 

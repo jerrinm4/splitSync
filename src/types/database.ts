@@ -408,6 +408,7 @@ export type Database = {
           created_at: string
           enabled: boolean
           note: string
+          pay_token: string
           payee_name: string
           show_link: boolean
           show_qr: boolean
@@ -421,6 +422,7 @@ export type Database = {
           created_at?: string
           enabled?: boolean
           note?: string
+          pay_token?: string
           payee_name: string
           show_link?: boolean
           show_qr?: boolean
@@ -434,7 +436,8 @@ export type Database = {
           created_at?: string
           enabled?: boolean
           note?: string
-          payee_name?: string
+          pay_token?: string
+          payee_name: string
           show_link?: boolean
           show_qr?: boolean
           trip_id?: string
@@ -525,6 +528,10 @@ export type Database = {
       open_pay_link: {
         Args: { p_code: string }
         Returns: string
+      }
+      open_shared_payment: {
+        Args: { p_code: string }
+        Returns: Json | null
       }
       create_expense:
         | {

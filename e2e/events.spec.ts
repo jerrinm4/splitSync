@@ -64,12 +64,12 @@ test('an event can be a wedding, a gift or a party', async ({ page }) => {
   await expect.poll(() => writes.at(-1)).toMatchObject({ kind: 'WEDDING' })
 })
 
-test('the UPI button sits beside Share, and its short link opens a page made for paying', async ({ page }) => {
+test('the UPI button sits beside Share, and its separate link works even with sharing off', async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => { Object.assign(window, { copied: text }) } } })
   })
-  const { trip } = await setup(page, true, { upi })
-  trip.share_enabled = true
+  const { trip } = await setup(page, true, { upi, pin: true })
+  trip.share_enabled = false
   await page.setViewportSize({ width: 320, height: 740 })
   await page.goto(`/trips/${tripId}`)
   await expect(page.getByRole('button', { name: 'Share', exact: true })).toBeVisible()
@@ -78,16 +78,15 @@ test('the UPI button sits beside Share, and its short link opens a page made for
   await audit(page)
   await page.getByRole('button', { name: 'Copy link' }).click()
   const url = await page.evaluate(() => (window as unknown as { copied: string }).copied)
-  expect(new URL(url).pathname).toBe('/p/samplesharetoken')
+  expect(new URL(url).pathname).toBe('/p/pay0token0123456')
 
   await page.goto(url)
   const screen = page.getByRole('region', { name: 'Pay by UPI' })
   await expect(screen.getByRole('heading', { name: 'Pay Maya ₹2,000' })).toBeVisible()
   await expect(screen.getByRole('link', { name: 'Pay ₹2,000' })).toHaveAttribute('href', 'upi://pay?pa=maya.trip@okbank&pn=Maya&am=2000.00&cu=INR&tn=Goa%20advance')
   await expect(page.getByText('Sunset dinner')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'See all expenses' })).toHaveCount(0)
   await audit(page)
-  await page.getByRole('link', { name: 'See all expenses' }).click()
-  await expect(page.getByText('Sunset dinner').first()).toBeVisible()
   await page.goto('/p/0000000000000000')
   await expect(page.getByRole('heading', { name: 'Link unavailable' })).toBeVisible()
 })
@@ -127,7 +126,7 @@ test('the QR image and link can be sent from a phone, with every button on one l
   await page.getByRole('dialog').getByRole('button', { name: 'Share', exact: true }).click()
   const [name, ...rest] = await page.evaluate(() => (window as unknown as { shared: unknown[][] }).shared[0] ?? [])
   expect(name).toMatch(/-UPI-QR-.+\.png$/)
-  expect(rest).toEqual(['image/png', true, expect.stringMatching(/^Pay ₹2,000 for Goa advance: http.+\/p\/samplesharetoken\nUPI: maya\.trip@okbank$/)])
+  expect(rest).toEqual(['image/png', true, expect.stringMatching(/^Pay ₹2,000 for Goa advance: http.+\/p\/pay0token0123456\nUPI: maya\.trip@okbank$/)])
   await audit(page)
 })
 
@@ -141,7 +140,7 @@ test('the popup has no QR image when the QR code is off', async ({ page }) => {
   await expect(page.getByRole('img', { name: /QR code/ })).toHaveCount(0)
 })
 
-test('the UPI popup explains what is missing', async ({ page }) => {
+test('the UPI popup keeps its link separate from event sharing', async ({ page }) => {
   const { trip, writes } = await setup(page, true)
   trip.share_enabled = false
   await page.goto(`/trips/${tripId}`)
@@ -153,8 +152,9 @@ test('the UPI popup explains what is missing', async ({ page }) => {
   await setup(page, true, { upi }).then(app => { app.trip.share_enabled = false })
   await page.goto(`/trips/${tripId}`)
   await page.getByRole('button', { name: 'UPI', exact: true }).click()
-  await page.getByRole('button', { name: 'Turn on link' }).click()
   await expect(page.getByRole('button', { name: 'Copy link' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Turn on link' })).toHaveCount(0)
+  await expect(page.getByText('Only shows payment details.')).toBeVisible()
   expect(writes).toHaveLength(0)
 })
 
@@ -172,7 +172,7 @@ test('a pop-up can be closed after scrolling down', async ({ page }) => {
   await expect(dialog).toHaveCount(0)
 })
 
-test('a payment link asks for the PIN and says when payments are off', async ({ page }) => {
+test('a legacy shared payment link still asks for the PIN, and a disabled separate link says payments are off', async ({ page }) => {
   await setup(page, false, { pin: true, upi, theme: 'light' })
   await page.goto('/p/samplesharetoken')
   await page.getByLabel('PIN').fill('0000')
@@ -183,7 +183,7 @@ test('a payment link asks for the PIN and says when payments are off', async ({ 
   await expect(page.getByRole('heading', { name: 'Pay Maya ₹2,000' })).toBeVisible()
 
   await setup(page, false, { upi: { ...upi, enabled: false }, theme: 'light' })
-  await page.goto('/shared/goa/sample-share-token/pay')
+  await page.goto('/p/pay0token0123456')
   await expect(page.getByText('Payments are not being collected right now.')).toBeVisible()
   await audit(page)
 })

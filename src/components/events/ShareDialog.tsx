@@ -35,7 +35,7 @@ export function ShareDialog({ trip, children }: { trip: TripDetails; children: R
         <DialogHeader>
           <DialogTitle>Share event</DialogTitle>
           <DialogDescription>
-            Anyone with this link can view the expenses and member balances for <strong>{trip.name}</strong>. Receipt images are available only to the owner and admins.
+            Anyone with this link can view the expenses and member balances for <strong>{trip.name}</strong>. Receipt images are available only to the owner and admins. Your UPI payment link is managed separately.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-5 pt-2">

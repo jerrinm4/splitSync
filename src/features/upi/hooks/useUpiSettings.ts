@@ -22,10 +22,12 @@ export function useUpiSettings(tripId: string) {
   const query = useQuery(upiQuery(tripId))
   const entries = useOutbox()
   const data = useMemo(() => activeEntries(entries).reduce<UpiSettings | null | undefined>((settings, entry) =>
-    entry.tripId === tripId && entry.operation.kind === 'upi.save' ? { ...entry.operation.values, trip_id: tripId } : settings, query.data), [query.data, entries, tripId])
+    entry.tripId === tripId && entry.operation.kind === 'upi.save'
+      ? { ...entry.operation.values, trip_id: tripId, pay_token: entry.operation.values.pay_token ?? settings?.pay_token }
+      : settings, query.data), [query.data, entries, tripId])
   const server = query.data
   // Changes only when the server's values do, so a refused save never wipes what was typed.
-  const serverVersion = server ? JSON.stringify([server.enabled, server.upi_id, server.payee_name, server.amount_paise, server.note, server.allow_amount_edit, server.show_qr, server.show_link]) : 'none'
+  const serverVersion = server ? JSON.stringify([server.enabled, server.upi_id, server.payee_name, server.amount_paise, server.note, server.allow_amount_edit, server.show_qr, server.show_link, server.pay_token]) : 'none'
   return { data, serverVersion, isLoading: query.isLoading, error: data === undefined ? query.error : null, refetch: query.refetch }
 }
 

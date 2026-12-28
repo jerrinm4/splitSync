@@ -31,7 +31,7 @@ Use this before publishing the repository or deploying the app. Local verificati
 - [ ] Edit the same expense on two devices, one of them offline. Check that "Needs attention" appears and that both Keep mine and Discard mine work.
 - [ ] Make a small real UPI payment from the payment page by QR code and by the pay button, using the UPI apps your group uses. Check the payee, amount and note. Also download the QR image from **UPI** on a phone and scan it from another phone, and open the short payment link from a chat.
 - [ ] Sign in as a co-admin with "Expenses only", "Own expenses only" and "View only" in turn. Check that allowed changes save, other buttons are hidden, and a change queued offline before access was reduced goes to "Needs attention".
-- [ ] Confirm that a co-admin cannot change the UPI ID and that the payment page shows it only while sharing and collection are both on.
+- [ ] Confirm that a co-admin cannot change the UPI ID, that the separate payment link works even with the shared expenses link off (and exposes no expenses), and that turning **Collect by UPI** off disables the payment link without affecting the shared expenses link.
 - [ ] Confirm errors can be reported to the maintainer, and document the deployed version and rollback plan. Preserve private storage policies during rollback.
 
 ## Included in this change

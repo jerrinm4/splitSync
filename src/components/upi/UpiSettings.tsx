@@ -127,7 +127,7 @@ export function UpiSettings({ trip, isOwner }: { trip: TripDetails; isOwner: boo
   return (
     <div ref={row}>
       <SettingsRow title={title}
-        help={saved ? `${formatUpiAmount(saved.amount_paise)} per person to ${saved.upi_id}` : isOwner ? 'Ask everyone to pay the same amount to your UPI ID.' : 'Not set up. Only the owner can add a UPI ID.'}
+        help={saved ? `${formatUpiAmount(saved.amount_paise)} per person to ${saved.upi_id} · ${saved.enabled ? 'Separate payment link is on.' : 'Payment link is off.'}` : isOwner ? 'Ask everyone to pay the same amount to your UPI ID using a separate payment link.' : 'Not set up. Only the owner can add a UPI ID.'}
         action={saved && <Switch aria-label="Collect by UPI" checked={saved.enabled} disabled={!isOwner || save.isPending} onCheckedChange={toggle} />}>
         {editing && isOwner
           ? <UpiForm key={serverVersion} saved={saved} busy={save.isPending} onSave={values => { void submit(values) }} onCancel={() => setEditing(false)} />

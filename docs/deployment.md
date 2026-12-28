@@ -23,6 +23,7 @@ Back up the database first and validate the upgrade on staging. Apply these migr
 6. `20261227000003_event_kinds.sql`
 7. `20261227000004_admin_permissions.sql`
 8. `20261227000005_short_pay_links.sql`
+9. `20261228000001_separate_pay_link.sql`
 
 These migrations replace old expense RPC overloads, restrict payer and receipt mutations, remove shared-link delete access, validate trip membership, add display settings, prevent deletion of members with financial history, and correct wallet refund checks. The new edit form sends `p_expected_version` to detect concurrent edits.
 

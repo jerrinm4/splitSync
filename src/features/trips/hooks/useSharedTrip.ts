@@ -52,7 +52,20 @@ export function useSharedTrip(shareToken: string, sharePin?: string) {
   })
 }
 
-/** Finds the token behind a short payment address, or null when no shared event has it. */
+/** Opens a standalone UPI payment link using trip_upi_settings.pay_token, independent of shared expenses access or PIN. */
+export function useOpenPayLink(payCode: string) {
+  return useQuery({
+    queryKey: ['shared_pay_link', payCode],
+    queryFn: async () => {
+      const { data, error } = await sharedClient().rpc('open_shared_payment', { p_code: payCode })
+      if (error) throw error
+      return data as { name: string; upi: UpiSettings | null } | null
+    },
+    enabled: !!payCode
+  })
+}
+
+/** Finds the token behind a legacy short payment address derived from share_token. */
 export function usePayToken(payCode: string) {
   return useQuery({
     queryKey: ['shared_pay_token', payCode],
