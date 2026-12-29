@@ -7,6 +7,8 @@ import { setup } from './mock-app'
 
 const [aarav, maya] = sampleTrip.trip_members.map(member => member.id) as [string, string]
 const funds = `/trips/${tripId}/funds`
+/** The development server builds the form when it is first opened, which can take a while. */
+const FIRST_OPEN = { timeout: 20000 }
 const preset = (id: string) => [...PRESETS.find(item => item.id === id)!.permissions]
 
 const handover = (type: 'GIVE' | 'RETURN', amount_paise: number, member_id = maya): CashHandover => ({
@@ -39,6 +41,7 @@ const person = (page: Page, name = 'Maya') => people(page).getByRole('button', {
 const splitBetween = async (page: Page, ...names: string[]) => { for (const name of names) await page.getByRole('checkbox', { name: `Include ${name} in Split Between` }).check() }
 
 test('money is given, partly spent and taken back', async ({ page }) => {
+  test.slow() // Many pages, each checked for accessibility in both themes.
   const { trip, writes } = await wallet(page)
   await page.goto(funds)
   await people(page).getByRole('button', { name: 'Give money' }).click()
@@ -111,10 +114,38 @@ test('money is given, partly spent and taken back', async ({ page }) => {
   await expect(page.getByText('In wallet')).toHaveCount(0)
 })
 
+test('the form keeps its amounts while a slow server answers, and works again after a refusal', async ({ page }) => {
+  const { writes } = await wallet(page, [handover('GIVE', 700000)])
+  let answer = () => {}
+  let refuse = false
+  await page.route('**/rpc/move_cash', async route => {
+    await new Promise<void>(resolve => { answer = resolve })
+    await (refuse ? route.fulfill({ status: 400, json: { message: 'This member does not have that much wallet money', code: 'P0001' } }) : route.fallback())
+  })
+  await page.goto(funds)
+  await person(page).click()
+  await people(page).getByRole('button', { name: 'Take back' }).click()
+  const back = page.getByRole('dialog', { name: 'Take money back from Maya' })
+  await back.getByRole('button', { name: 'Fill all ₹7,000' }).click()
+  for (refuse of [true, false]) {
+    const asked = page.waitForRequest('**/rpc/move_cash')
+    await back.getByRole('button', { name: 'Take back' }).click()
+    await asked
+    await expect(back.getByRole('button', { name: 'Saving...' })).toBeDisabled()
+    await expect(back.getByText('After this: ₹10,000 in the wallet, ₹0 with Maya.')).toBeVisible()
+    await expect(back.getByRole('alert')).toHaveCount(0)
+    answer()
+    if (refuse) await expect(back.getByRole('button', { name: 'Take back' })).toBeEnabled()
+  }
+  await expect(back).toHaveCount(0)
+  await expect(person(page)).toContainText('Settled')
+  expect(writes).toHaveLength(1)
+})
+
 test('spending more than was given is saved, and then paid back', async ({ page }) => {
   const { writes } = await wallet(page, [handover('GIVE', 700000)])
   await page.goto(`/trips/${tripId}/expenses/new`)
-  await expect(page.getByLabel('Whose money')).toHaveValue('')
+  await expect(page.getByLabel('Whose money')).toHaveValue('', FIRST_OPEN)
   await page.getByLabel('Whose money').selectOption({ label: 'Maya (₹7,000 left)' })
   await page.getByLabel('Description').fill('Cake')
   await page.getByLabel('Total Amount').fill('7200')
@@ -127,6 +158,8 @@ test('spending more than was given is saved, and then paid back', async ({ page 
   await page.getByRole('button', { name: 'Save Expense' }).click()
   await page.getByRole('button', { name: 'Confirm', exact: true }).click()
   await expect.poll(() => writes.length).toBe(1)
+  // Opened directly, so the form goes to the event page afterwards.
+  await expect(page.getByRole('heading', { name: '₹2,800' })).toBeVisible()
 
   await page.goto(funds)
   await expect(person(page)).toContainText('₹200to pay back')
@@ -167,7 +200,7 @@ test('giving money and buying work without internet and are sent in order', asyn
   const { writes, requests } = await wallet(page)
   // The installed app keeps every page on the phone. The test server does not, so open the form once while online.
   await page.goto(`/trips/${tripId}/expenses/new`)
-  await expect(page.getByLabel('Description')).toBeVisible()
+  await expect(page.getByLabel('Description')).toBeVisible(FIRST_OPEN)
   await page.getByRole('link', { name: 'Funds' }).click()
   await expect(people(page)).toBeVisible()
   await context.setOffline(true)

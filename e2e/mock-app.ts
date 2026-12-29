@@ -38,7 +38,7 @@ export async function setup(page: Page, signedIn = true, options: { theme?: stri
         await route.fulfill(options.receiptError
           ? { status: 403, json: { message: 'Access denied' } }
           : { json: { signedURL: '/object/sign/receipts/' + trip.id + '/demo.png?token=demo' } })
-      } else await route.fulfill({ contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5WQAAAAASUVORK5CYII=', 'base64') })
+      } else await route.fulfill({ contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=', 'base64') })
       return
     }
     if (options.pin && url.pathname.endsWith('/trips') && url.searchParams.has('share_token') && route.request().headers()['x-share-pin'] !== '1234') {

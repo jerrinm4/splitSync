@@ -23,7 +23,7 @@ export default function EditExpensePage() {
   const router = useRouter()
 
   const goBack = () => {
-    if (window.history.length > 2) {
+    if (router.history.canGoBack()) {
       router.history.go(-1)
     } else {
       navigate({ to: "/trips/$tripId/expenses", params: { tripId: tripId } })

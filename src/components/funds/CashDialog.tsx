@@ -14,7 +14,10 @@ export interface CashMove { type: CashHandover['type']; memberId?: string }
 
 const nameIn = (trip: TripDetails, id: string | undefined) => trip.trip_members.find(member => member.id === id)?.name
 
-function CashForm({ trip, move, onClose }: { trip: TripDetails; move: CashMove; onClose: () => void }) {
+function CashForm({ trip: current, move, onClose }: { trip: TripDetails; move: CashMove; onClose: () => void }) {
+  // A change counts as soon as it is queued. Keep the amounts from before it, or the form says there is not enough while it is saving.
+  const [saving, setSaving] = useState<TripDetails | null>(null)
+  const trip = saving || current
   const giving = move.type === 'GIVE'
   const held = cashByMember(trip)
   const { inWallet } = walletSplit(trip)
@@ -42,11 +45,13 @@ function CashForm({ trip, move, onClose }: { trip: TripDetails; move: CashMove; 
     event.preventDefault()
     setTried(true)
     if (!name || paise <= 0 || tooMuch) return
+    setSaving(trip)
     try {
       await moveCash.mutateAsync({ tripId: trip.id, type: move.type, memberId, amountPaise: paise, note: note.trim() })
       toast({ title: giving ? `${money(paise)} given to ${name}` : `${money(paise)} taken back from ${name}` })
       onClose()
     } catch (error) {
+      setSaving(null)
       toast({ title: 'This was not saved', description: error instanceof Error ? error.message : undefined, variant: 'destructive' })
     }
   }
