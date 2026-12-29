@@ -53,7 +53,11 @@ pnpm preview
 
 `pnpm check` includes the production build. Publish `dist/` to a static host. Configure all application routes to fall back to `index.html`, and serve the site over HTTPS. `wrangler.jsonc` supplies the SPA fallback for Cloudflare Workers Static Assets; use that provider's deployment tooling after configuring the build environment.
 
+If Cloudflare builds the Worker from GitHub, it does not see your local `.env`. Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` to that Worker under **Settings → Build → Variables and secrets**. The runtime variables on the Worker's main settings page do not reach the build. A build without these values stops with an error, so the published version stays in place.
+
 Vite embeds `VITE_*` variables at build time. Rebuild when changing the Supabase project. The app caches its shell through a service worker and prompts before installing a new version. Trips are saved on the device while online, and most changes made offline are sent when the app is next open with a connection. See [Offline use](architecture.md#offline-use) for what still needs internet.
+
+If a saved version cannot start, a small script in `index.html` removes the saved app files and loads the newest version from the server. It tries once by itself, then shows a **Try again** button. Trips, waiting changes and the login stay on the device.
 
 Avoid long-lived caching of `index.html`, `sw.js` and the web manifest. Fingerprinted JavaScript/CSS assets can use immutable caching. Confirm that a refresh on `/trips/<id>/expenses` works after deployment.
 

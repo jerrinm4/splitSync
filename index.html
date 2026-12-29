@@ -57,6 +57,59 @@
   </head>
   <body>
     <div id="root"></div>
+    <script>
+      // Phones have no Ctrl+Shift+R. If the saved app cannot start, this gets the newest version from the server.
+      // It is kept out of the app's own files, so it still runs when they are broken. Trips, waiting changes and the login are not touched.
+      (function () {
+        var KEY = 'splitsync-recovered-at', handled = false
+        var root = document.getElementById('root')
+        function show(text, button) {
+          root.innerHTML = '<div role="alert" style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;text-align:center;font-family:system-ui,sans-serif;background:#09090b;color:#fafafa"><p style="margin:0;max-width:22rem"></p></div>'
+          root.querySelector('p').textContent = text
+          if (!button) return
+          var retry = document.createElement('button')
+          retry.textContent = 'Try again'
+          retry.style.cssText = 'min-height:44px;padding:0 20px;border:0;border-radius:10px;background:#6d28d9;color:#fff;font:600 16px system-ui,sans-serif'
+          retry.onclick = recover
+          root.firstChild.appendChild(retry)
+        }
+        async function recover() {
+          show('Getting the newest version...')
+          try {
+            // Keep the saved copy unless the server can be reached.
+            var answer = await fetch('/sw.js', { cache: 'no-store', signal: AbortSignal.timeout ? AbortSignal.timeout(15000) : undefined })
+            if (!answer.ok) throw new Error('Server answered ' + answer.status)
+            try { sessionStorage.setItem(KEY, String(Date.now())) } catch (e) { /* Storage is blocked. */ }
+            if ('serviceWorker' in navigator) {
+              var workers = await navigator.serviceWorker.getRegistrations()
+              await Promise.all(workers.map(function (worker) { return worker.unregister() }))
+            }
+            if ('caches' in window) {
+              var names = await caches.keys()
+              await Promise.all(names.map(function (name) { return caches.delete(name) }))
+            }
+            location.reload()
+          } catch (e) {
+            show('SplitSync could not start. Check your internet and try again.', true)
+          }
+        }
+        function recoveredRecently() {
+          try { return Date.now() - Number(sessionStorage.getItem(KEY)) < 60000 } catch (e) { return true }
+        }
+        window.addEventListener('error', function (event) {
+          var file = event.target instanceof HTMLScriptElement ? event.target.src : event.filename
+          // Browser extensions report their errors here too.
+          if (handled || !file || file.indexOf(location.origin) !== 0 || root.childElementCount) return
+          handled = true
+          // Some errors do not stop the app, so give it a moment to appear.
+          setTimeout(function () {
+            if (root.childElementCount) { handled = false; return }
+            if (recoveredRecently()) show('SplitSync could not start. Please try again in a few minutes.', true)
+            else recover()
+          }, 2000)
+        }, true)
+      })()
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

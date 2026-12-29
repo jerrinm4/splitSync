@@ -11,6 +11,15 @@ export default defineConfig({
   define: { __BUILD_TIME__: JSON.stringify(new Date().toISOString()) },
   plugins: [
     react(),
+    {
+      // Without these the app shows a blank page. Stopping the build keeps the version that is already published.
+      name: 'require-supabase-settings',
+      apply: 'build',
+      configResolved({ env }) {
+        if (env.VITE_SUPABASE_URL && (env.VITE_SUPABASE_PUBLISHABLE_KEY || env.VITE_SUPABASE_KEY)) return
+        throw new Error('Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY before building. See docs/deployment.md.')
+      },
+    },
     { name: 'remember-out-dir', configResolved(config) { outDir = path.resolve(config.root, config.build.outDir) } },
     VitePWA({
       registerType: 'prompt',
