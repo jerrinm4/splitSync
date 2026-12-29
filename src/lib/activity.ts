@@ -111,11 +111,12 @@ const OTHER_FIELDS: Record<string, Record<string, [string, (value: any, context:
     name: ['Name', text], color: ['Colour', text],
     estimated_amount_paise: ['Budget', (value, context) => value ? formatMoney(value, context.currency) : EMPTY],
   },
-  GROUP: { name: ['Name', text], members: ['Members', value => value?.length ? value.join(', ') : EMPTY] },
+  GROUP: { name: ['Name', text], amount_paise: ['Amount per head', (value, context) => value ? formatMoney(value, context.currency) : EMPTY], members: ['Members', value => value?.length ? value.join(', ') : EMPTY] },
   TRIP: {
     kind: ['Type', value => eventKind(value).label], name: ['Name', text], note: ['Note', text], start_date: ['Start date', text], end_date: ['End date', text], status: ['Status', text],
     share_enabled: ['Sharing', yesNo], has_pin: ['Sharing PIN', value => value ? 'Set' : EMPTY],
     rounding_mode: ['Rounding', value => value === 'FLOOR' ? 'Floor' : value === 'CEIL' ? 'Ceil' : 'Keep paise'],
+    per_head_paise: ['Amount per person', (value, context) => value ? formatMoney(value, context.currency) : EMPTY],
     show_estimated_per_head: ['Estimated per head', value => value ? 'Shown' : 'Hidden'],
   },
   ADMIN: { email: ['Email', text], permissions: ['Access', value => Array.isArray(value) ? describeAccess(value) : EMPTY] },

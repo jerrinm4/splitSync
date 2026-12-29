@@ -8,10 +8,10 @@ Supabase provides authentication, PostgreSQL and receipt storage. The browser us
 
 | Table | Purpose |
 | --- | --- |
-| `trips` | Owner, currency, dates, sharing and display settings |
+| `trips` | Owner, currency, dates, sharing and display settings, and the optional expected amount for everyone outside a group with its own amount |
 | `trip_admins` | Additional signed-in trip managers and what each may change |
 | `trip_members` | People taking part, including inactive members |
-| `trip_member_groups` | Saved member selections |
+| `trip_member_groups` | Saved member selections, with an optional expected amount per head |
 | `expenses` | Amount, date, status, payer source and receipt reference |
 | `expense_splits` | Each member's share of an expense |
 | `expense_payers` | Contributions from one or more paying members |
@@ -27,6 +27,8 @@ The app supports INR. All stored amounts use integer paise; formatting divides b
 `calculateMemberBalances` uses paid, active expenses. A member's balance is their direct payments plus net wallet contributions minus their expense shares. Positive means money to receive; negative means money owed. This is a balance summary, not a peer-to-peer settlement ledger.
 
 Wallet balance is additions minus refunds minus paid wallet expenses. Estimates appear in planning summaries and do not change actual balances. Display rounding does not change stored financial records.
+
+Expected amounts (`trip_member_groups.amount_paise` and `trips.per_head_paise`) are targets. `src/lib/expected.ts` compares them with what each active member has put in: direct payments plus net wallet contributions. They never change balances, splits or the wallet. A person has one amount: saving a group with an amount takes its people out of other groups with an amount. The app does this, not the database, because offline changes arrive one at a time. If two co-admins still put someone in two such groups, the older group counts. Groups without an amount only pick people for a split and may overlap.
 
 Expense dates are calendar dates. `toDateOnly` and `fromDateOnly` avoid conversion through UTC, which would shift local midnight in some time zones.
 

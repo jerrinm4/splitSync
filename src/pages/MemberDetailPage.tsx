@@ -12,7 +12,10 @@ import { useTripAccess } from '@/features/trips/hooks/useTripAccess'
 import { useUpdateMember, useDeleteMember } from '@/features/members/hooks/useMembers'
 import { useManageFunds } from '@/features/funds/hooks/useFunds'
 import { useUpdateExpense } from '@/features/expenses/hooks/useExpenses'
-import { formatMoney, parseMoneyToPaise, calculateEqualSplits } from '@/lib/money'
+import { ExpectedAmount, FillAmountLeft } from '@/components/members/ExpectedAmount'
+import { calculateMemberBalances } from '@/lib/balances'
+import { expectedByMember } from '@/lib/expected'
+import { amountText, formatMoney, parseMoneyToPaise, calculateEqualSplits } from '@/lib/money'
 import { addFundSchema } from '@/lib/validation'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -85,6 +88,8 @@ export default function MemberDetailPage() {
   const walletContribution = memberFunds.reduce((acc, tx) => {
     return tx.transaction_type === 'ADD' ? acc + tx.amount_paise : acc - tx.amount_paise
   }, 0)
+
+  const expected = useMemo(() => trip ? expectedByMember(trip, calculateMemberBalances(trip.trip_members, trip.expenses, trip.fund_transactions))[memberId] : undefined, [trip, memberId])
 
   const onFundSubmit = (data: z.infer<typeof addFundSchema>) => {
     setConfirmFundData(data)
@@ -260,6 +265,7 @@ export default function MemberDetailPage() {
                 <Badge variant="outline" className="bg-destructive/5 border-destructive/20 text-destructive text-[10px] px-2 py-0.5"><UserMinus className="w-3 h-3 mr-1" /> {unInvolvedExpenses.length} Missing</Badge>
               )}
             </div>
+            <ExpectedAmount value={expected} currency={trip?.currency} className="mt-2" />
             {member.note && (
               <p className="text-xs bg-muted/50 rounded-lg px-2 py-1 mt-2 inline-block font-medium border border-border/50 max-w-xs truncate">
                 {member.note}
@@ -308,7 +314,7 @@ export default function MemberDetailPage() {
                               <span className="absolute left-3 top-2.5 text-sm font-bold text-muted-foreground group-focus-within:text-primary transition-colors">₹</span>
                               <FormControl><Input type="number" step="0.01" min="0" placeholder="0.00" {...field} className="pl-7 bg-background/50 border-border/50 font-bold rounded-xl h-10 focus-visible:ring-primary/50" /></FormControl>
                             </div>
-
+                          {actionType === 'ADD' && <FillAmountLeft value={expected} currency={trip?.currency} onFill={paise => form.setValue('amountString', amountText(paise), { shouldValidate: true })} />}
                           <FormMessage />
                         </FormItem>
                       )}

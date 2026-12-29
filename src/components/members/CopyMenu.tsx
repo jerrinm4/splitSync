@@ -5,6 +5,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { useToast } from '@/hooks/use-toast'
 import type { Balance } from '@/lib/balances'
 import { COPY_CHOICES, copySummary, groupByPaid, lastCopyChoice, saveCopyChoice, type CopyWho } from '@/lib/copy-summary'
+import { expectedByMember } from '@/lib/expected'
 import { copyText } from '@/lib/share'
 import type { TripDetails, TripMember } from '@/types/trip'
 
@@ -14,7 +15,7 @@ const NOBODY: Record<CopyWho, string> = { EVERYONE: 'No members yet', PAID: 'Nob
 export function CopyMenu({ trip, members, balances }: { trip: TripDetails; members: TripMember[]; balances: Record<string, Balance> }) {
   const { toast } = useToast()
   const [who, setWho] = useState(lastCopyChoice)
-  const groups = groupByPaid(members, balances)
+  const groups = groupByPaid(members, balances, expectedByMember(trip, balances))
 
   const choose = (value: string) => {
     setWho(value as CopyWho)

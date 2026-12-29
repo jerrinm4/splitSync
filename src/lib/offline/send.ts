@@ -94,7 +94,7 @@ export async function sendOperation({ id: requestId, tripId, operation: op }: Ou
     }), DUPLICATE)
     case 'category.update': return updateRow('expense_categories', op.id, op.changes)
     case 'category.delete': return deleteRow('expense_categories', op.id)
-    case 'group.create': return check(await supabase.from('trip_member_groups').insert({ id: op.id, trip_id: tripId, name: op.name, member_ids: op.memberIds }), DUPLICATE)
+    case 'group.create': return check(await supabase.from('trip_member_groups').insert({ id: op.id, trip_id: tripId, name: op.name, member_ids: op.memberIds, amount_paise: op.amountPaise ?? null }), DUPLICATE)
     case 'group.update': return updateRow('trip_member_groups', op.id, op.changes)
     case 'group.delete': return deleteRow('trip_member_groups', op.id)
     case 'trip.update': return updateRow('trips', op.id, op.changes)

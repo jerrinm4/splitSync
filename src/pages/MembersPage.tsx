@@ -8,6 +8,8 @@ import { useMembers, useAddMember } from '@/features/members/hooks/useMembers'
 import { useTrip } from '@/features/trips/hooks/useTrip'
 import { useTripAccess } from '@/features/trips/hooks/useTripAccess'
 import { useUpdateExpense } from '@/features/expenses/hooks/useExpenses'
+import { useUpdateMemberGroup } from '@/features/members/hooks/useMemberGroups'
+import { expectedByMember } from '@/lib/expected'
 import { sameName } from '@/lib/people'
 import { calculateEqualSplits, formatMoney, applyRounding } from '@/lib/money'
 import type { RoundingMode } from '@/lib/money'
@@ -18,6 +20,7 @@ import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
 import { useToast } from '@/hooks/use-toast'
 import { Checkbox } from '@/components/ui/checkbox'
+import { ExpectedAmount } from '@/components/members/ExpectedAmount'
 import { AddPeopleFields } from '@/components/members/AddPeopleFields'
 import { CopyMenu } from '@/components/members/CopyMenu'
 import { ManageGroupsModal } from '@/components/members/ManageGroupsModal'
@@ -32,6 +35,7 @@ export default function MembersPage() {
   const access = useTripAccess(trip)
 
   const addMember = useAddMember()
+  const updateGroup = useUpdateMemberGroup()
   const updateExpense = useUpdateExpense()
   const { toast } = useToast()
 
@@ -39,6 +43,7 @@ export default function MembersPage() {
   const [name, setName] = useState('')
   const [note, setNote] = useState('')
   const [chosen, setChosen] = useState<string[]>([])
+  const [groupId, setGroupId] = useState('')
   const pastPeople = usePastPeople(tripId, members, open)
   const typedName = chosen.some(person => sameName(person) === sameName(name)) ? '' : name.trim()
   const newNames = [...chosen, ...(typedName ? [typedName] : [])]
@@ -61,12 +66,17 @@ export default function MembersPage() {
 
     const newIds: string[] = []
     try {
-      for (const person of newNames) {
-        const isTyped = person === typedName
-        newIds.push((await addMember.mutateAsync({ tripId, name: person, note: isTyped ? note : '' })).id)
-        // If a later one fails, trying again must not add this person twice.
-        if (isTyped) setName('')
-        else setChosen(current => current.filter(other => other !== person))
+      try {
+        for (const person of newNames) {
+          const isTyped = person === typedName
+          newIds.push((await addMember.mutateAsync({ tripId, name: person, note: isTyped ? note : '' })).id)
+          // If a later one fails, trying again must not add this person twice.
+          if (isTyped) setName('')
+          else setChosen(current => current.filter(other => other !== person))
+        }
+      } finally {
+        const group = trip?.trip_member_groups.find(item => item.id === groupId)
+        if (group && newIds.length) await updateGroup.mutateAsync({ tripId, groupId: group.id, updates: { member_ids: [...group.member_ids, ...newIds] } })
       }
 
       if (selectedPastExpenses.length > 0) {
@@ -111,6 +121,7 @@ export default function MembersPage() {
       setName('')
       setChosen([])
       setNote('')
+      setGroupId('')
       setSelectedPastExpenses([])
     } catch (err: any) {
       const everyoneAdded = newIds.length === newNames.length
@@ -122,6 +133,8 @@ export default function MembersPage() {
   const memberBalances = useMemo(() => calculateMemberBalances(
     trip?.trip_members || [], trip?.expenses || [], trip?.fund_transactions || []
   ), [trip])
+
+  const expected = useMemo(() => trip ? expectedByMember(trip, memberBalances) : {}, [trip, memberBalances])
 
   const sortedMembers = useMemo(() => {
     if (!members) return []
@@ -251,7 +264,7 @@ export default function MembersPage() {
 
           {access.can('members.add') && <Dialog open={open} onOpenChange={(o) => {
             setOpen(o)
-            if (!o) { setName(''); setChosen([]); setNote(''); setSelectedPastExpenses([]) }
+            if (!o) { setName(''); setChosen([]); setNote(''); setGroupId(''); setSelectedPastExpenses([]) }
           }}>
             <DialogTrigger asChild>
               <Button aria-label="Add member" className="rounded-full shadow-lg shadow-primary/20"><UserPlus className="w-4 h-4 sm:mr-2" /> <span className="hidden sm:inline">Add Member</span></Button>
@@ -267,6 +280,13 @@ export default function MembersPage() {
                   {(!chosen.length || typedName) && <div className="space-y-2">
                     <Label htmlFor="note">Note (Optional)</Label>
                     <Input id="note" value={note} onChange={(e) => setNote(e.target.value)} className="bg-background/50" placeholder="Enter note" />
+                  </div>}
+                  {trip.trip_member_groups?.length > 0 && access.can('members.edit') && <div className="space-y-2">
+                    <Label htmlFor="new-member-group">Group (Optional)</Label>
+                    <select id="new-member-group" value={groupId} onChange={event => setGroupId(event.target.value)} className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring">
+                      <option value="">No group{trip.per_head_paise ? ` · ${formatMoney(trip.per_head_paise, trip.currency)}` : ''}</option>
+                      {trip.trip_member_groups.map(group => <option key={group.id} value={group.id}>{group.name}{group.amount_paise ? ` · ${formatMoney(group.amount_paise, trip.currency)}` : ''}</option>)}
+                    </select>
                   </div>}
                 </div>
 
@@ -432,6 +452,8 @@ export default function MembersPage() {
                     <ChevronRight className="w-5 h-5 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity hidden md:block shrink-0" />
                   </div>
                 </div>
+
+                <ExpectedAmount value={expected[member.id]} currency={trip.currency} className="px-4 pb-3" />
 
                 <div className="grid grid-cols-3 gap-px bg-border/30 border-t border-border/30">
                   <div className="bg-card px-3 py-2.5 text-center">

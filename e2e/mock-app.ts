@@ -115,8 +115,19 @@ export async function setup(page: Page, signedIn = true, options: { theme?: stri
       if (method === 'PATCH') { const changes = route.request().postDataJSON(); writes.push(changes); Object.assign(trip, changes) }
       // Like the real server: one row only when the app asks for a single object.
       if (method === 'PATCH') result = route.request().headers().accept?.includes('pgrst.object') ? trip : [trip]
-      else if (method === 'POST') { const values = route.request().postDataJSON(); writes.push(values); result = { ...trip, ...values } }
+      else if (method === 'POST') { const values = route.request().postDataJSON(); writes.push(values); if ('per_head_paise' in values) trip.per_head_paise = values.per_head_paise; result = { ...trip, ...values } }
       else result = url.searchParams.has('id') || url.searchParams.has('share_token') ? options.others?.find(other => other.id === id) || trip : [trip, ...(options.others || [])]
+    } else if (url.pathname.endsWith('/trip_member_groups')) {
+      const groups = trip.trip_member_groups
+      if (method === 'POST') {
+        const group = route.request().postDataJSON()
+        writes.push(group)
+        groups.push({ ...group, created_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+      }
+      const matches = groups.filter(group => group.id === id)
+      if (method === 'PATCH') { const changes = route.request().postDataJSON(); writes.push(changes); matches.forEach(group => Object.assign(group, changes)) }
+      if (method === 'DELETE') trip.trip_member_groups = groups.filter(group => group.id !== id)
+      result = matches
     } else if (url.pathname.endsWith('/trip_members')) {
       if (method === 'POST') { const member = route.request().postDataJSON(); writes.push(member); trip.trip_members.push({ ...trip.trip_members[0]!, note: '', ...member }) }
       result = trip.trip_members

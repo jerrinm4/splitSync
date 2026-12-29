@@ -1,6 +1,7 @@
 import { format } from 'date-fns'
 import type { Balance } from './balances'
 import { fromDateOnly } from './dates'
+import { expectedByMember, paidBy, type Expected } from './expected'
 import { formatMoney } from './money'
 import type { TripDetails, TripMember } from '@/types/trip'
 
@@ -21,13 +22,13 @@ export function lastCopyChoice(): CopyWho {
 }
 export const saveCopyChoice = (who: CopyWho) => localStorage.setItem(LAST_USED, who)
 
-type Event = Pick<TripDetails, 'currency' | 'expenses' | 'expense_categories' | 'fund_transactions'>
+type Event = Pick<TripDetails, 'currency' | 'expenses' | 'expense_categories' | 'fund_transactions' | 'trip_members' | 'trip_member_groups' | 'per_head_paise'>
 type Person = Pick<TripMember, 'id' | 'name'>
 
-/** What each person has put in so far, through the wallet or by paying an expense. */
-export function groupByPaid(people: Person[], balances: Record<string, Balance>): Record<CopyWho, (Person & { paid: number })[]> {
-  const list = people.map(({ id, name }) => ({ id, name, paid: (balances[id]?.totalPaid || 0) + (balances[id]?.walletContribution || 0) }))
-  return { EVERYONE: list, PAID: list.filter(person => person.paid > 0), NOT_PAID: list.filter(person => person.paid <= 0) }
+/** What each person has put in so far. Someone who paid only part of an expected amount is in both lists. */
+export function groupByPaid(people: Person[], balances: Record<string, Balance>, expected: Record<string, Expected>): Record<CopyWho, (Person & { paid: number; left: number })[]> {
+  const list = people.map(({ id, name }) => ({ id, name, paid: paidBy(balances[id]), left: expected[id]?.left || 0 }))
+  return { EVERYONE: list, PAID: list.filter(person => person.paid > 0), NOT_PAID: list.filter(person => expected[person.id] ? person.left > 0 : person.paid <= 0) }
 }
 
 const paidExpenses = (event: Event) => event.expenses.filter(expense => expense.is_paid !== false && expense.status !== 'VOIDED')
@@ -49,12 +50,13 @@ function paymentLines(event: Event, personId: string, money: (amount: number) =>
 /** A message for a group chat about who has paid. Stars make it bold in WhatsApp. */
 export function copySummary({ event, people, balances, who, detailed }: { event: Event; people: Person[]; balances: Record<string, Balance>; who: CopyWho; detailed: boolean }): string {
   const money = (amount: number) => formatMoney(amount, event.currency)
-  const groups = groupByPaid(people, balances)
-  const names = groups[who].flatMap(({ id, name, paid }, index) => [
-    `${index + 1}. ${name}${paid > 0 ? ` - ${money(paid)}✅` : ' 🚨'}`,
+  const groups = groupByPaid(people, balances, expectedByMember(event, balances))
+  const status = (paid: number, left: number) => left > 0 ? ` - ${paid > 0 ? `${money(paid)}, ` : ''}${money(left)} left 🚨` : paid > 0 ? ` - ${money(paid)}✅` : ' 🚨'
+  const names = groups[who].flatMap(({ id, name, paid, left }, index) => [
+    `${index + 1}. ${name}${status(paid, left)}`,
     ...(detailed ? paymentLines(event, id, money) : []),
   ])
-  if (who === 'NOT_PAID') return ['*🚨 Not Paid Yet 🚨*', LINE, ...names, LINE, `*Paid so far: ${groups.PAID.length} of ${people.length}*`, LINE].join('\n')
+  if (who === 'NOT_PAID') return ['*🚨 Not Paid Yet 🚨*', LINE, ...names, LINE, `*Paid so far: ${people.length - groups.NOT_PAID.length} of ${people.length}*`, LINE].join('\n')
 
   const billed = paidExpenses(event)
   const total = groups.PAID.reduce((sum, person) => sum + person.paid, 0)

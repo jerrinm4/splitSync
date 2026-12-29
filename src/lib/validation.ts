@@ -1,16 +1,31 @@
 import { z } from 'zod';
-import { parseMoneyToPaise } from './money';
+import { parseMoneyToPaise, parseOptionalAmount } from './money';
 
 const positiveMoney = z.string().trim().refine(
   value => parseMoneyToPaise(value) > 0,
   'Enter a positive amount with at most two decimal places'
 );
 
+const AMOUNT_HELP = 'Enter an amount above 0, or leave it empty';
+const optionalAmount = z.string().refine(value => parseOptionalAmount(value) !== undefined, AMOUNT_HELP);
+
+/** "All" is the built-in group with every active member. */
+export const isReservedGroupName = (name: string) => name.trim().toLowerCase() === 'all';
+
 export const createTripSchema = z.object({
   name: z.string().trim().min(1, 'Name is required').max(120),
   kind: z.enum(['TRIP', 'PARTY', 'WEDDING', 'GIFT', 'HOME', 'OTHER']),
   note: z.string().optional(),
   currency: z.literal('INR'),
+  perHead: optionalAmount,
+  groups: z.array(z.object({ name: z.string().trim().max(60), amount: optionalAmount })).superRefine((groups, context) => {
+    groups.forEach((group, index) => {
+      const problem = !group.name ? (group.amount.trim() ? 'Enter a group name' : '')
+        : isReservedGroupName(group.name) ? 'Choose another name. All is built in'
+          : groups.findIndex(other => other.name.toLowerCase() === group.name.toLowerCase()) < index ? 'This name is used twice' : '';
+      if (problem) context.addIssue({ code: 'custom', message: problem, path: [index, 'name'] });
+    });
+  }),
   startDate: z.date().optional(),
   endDate: z.date().optional(),
 }).refine(

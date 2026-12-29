@@ -56,7 +56,7 @@ describe('changes shown on top of the saved trip', () => {
   it('gives the same result when the server already has the change', () => {
     const changes: Operation[] = [
       { kind: 'expense.create', id: 'e2', fields }, { kind: 'fund', id: 'f1', action: 'ADD', memberId: 'm1', amountPaise: 500, note: '' },
-      { kind: 'member.create', id: 'm2', name: 'Rohan' }, { kind: 'group.create', id: 'g1', name: 'Car', memberIds: ['m1'] }, { kind: 'expense.delete', id: 'e1', title: 'Dinner' },
+      { kind: 'member.create', id: 'm2', name: 'Rohan' }, { kind: 'group.create', id: 'g1', name: 'Car', memberIds: ['m1'] }, { kind: 'group.create', id: 'g2', name: 'Veg', memberIds: [], amountPaise: 50000 }, { kind: 'expense.delete', id: 'e1', title: 'Dinner' },
     ]
     for (const operation of changes) {
       const once = applyOperation(trip, entry(operation))

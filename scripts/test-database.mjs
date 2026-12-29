@@ -142,6 +142,15 @@ try {
   await db.query('DELETE FROM trip_members WHERE id = $1', [memberId])
   assert.deepEqual((await history(memberId)).map(e => e.action), ['DELETE', 'UPDATE', 'CREATE'])
   assert.deepEqual((await history()).find(e => e.entity_type === 'GROUP').after_data.members, ['Alice', 'Cara'])
+  // Expected amounts: empty at first, saved, in the history, and cleared again.
+  for (const [table, column, key, type] of [['trip_member_groups', 'amount_paise', 'trip_id', 'GROUP'], ['trips', 'per_head_paise', 'id', 'TRIP']]) {
+    const setAmount = async amount => (await db.query(`UPDATE ${table} SET ${column} = $2 WHERE ${key} = $1 RETURNING ${column} AS amount`, [trip, amount])).rows[0].amount
+    assert.equal((await db.query(`SELECT ${column} AS amount FROM ${table} WHERE ${key} = $1`, [trip])).rows[0].amount, null, `${column} starts empty`)
+    assert.equal(Number(await setAmount(120000)), 120000)
+    assert.equal((await history()).find(e => e.entity_type === type).after_data[column], 120000, `${column} is in the history`)
+    for (const wrong of [0, -100, '9007199254740992']) await assert.rejects(setAmount(wrong), new RegExp(`${column}_check`))
+    assert.equal(await setAmount(null), null)
+  }
   assert.equal((await db.query('SELECT kind FROM trips WHERE id = $1', [trip])).rows[0].kind, 'TRIP', 'everything saved before event types stays a trip')
   await assert.rejects(db.query("UPDATE trips SET kind = 'BANK' WHERE id = $1", [trip]), /trips_kind_check/)
   await db.query("UPDATE trips SET kind = 'WEDDING' WHERE id = $1", [trip])
@@ -307,8 +316,8 @@ try {
     'members.add': row("INSERT INTO trip_members (trip_id, name) VALUES ($1, 'New')", [event]),
     'members.edit': row("UPDATE trip_members SET name = 'x' WHERE id = $1", [asha]),
     'members.delete': row('DELETE FROM trip_members WHERE id = $1', [spare]),
-    'add group': row("INSERT INTO trip_member_groups (trip_id, name) VALUES ($1, 'New')", [event]),
-    'edit group': row("UPDATE trip_member_groups SET name = 'x' WHERE id = $1", [group]),
+    'add group': row("INSERT INTO trip_member_groups (trip_id, name, amount_paise) VALUES ($1, 'New', 50000)", [event]),
+    'edit group': row("UPDATE trip_member_groups SET name = 'x', amount_paise = 60000 WHERE id = $1", [group]),
     'delete group': row('DELETE FROM trip_member_groups WHERE id = $1', [group]),
     'categories.add': row("INSERT INTO expense_categories (trip_id, name) VALUES ($1, 'New')", [event]),
     'categories.edit': row("UPDATE expense_categories SET name = 'x' WHERE id = $1", [category]),
@@ -317,7 +326,7 @@ try {
     'wallet.withdraw': () => funds('remove_funds'),
     'delete wallet entry': row('DELETE FROM fund_transactions WHERE trip_id = $1', [event]),
     'rename event': row("UPDATE trips SET name = 'x', kind = 'WEDDING' WHERE id = $1", [event]),
-    'change rounding': row("UPDATE trips SET rounding_mode = 'CEIL', show_estimated_per_head = false WHERE id = $1", [event]),
+    'change rounding': row("UPDATE trips SET rounding_mode = 'CEIL', show_estimated_per_head = false, per_head_paise = 50000 WHERE id = $1", [event]),
     'turn sharing off': row('UPDATE trips SET share_enabled = false WHERE id = $1', [event]),
     'change link and PIN': row("UPDATE trips SET share_token = 'new', share_pin = '1' WHERE id = $1", [event]),
     'add receipt': row("INSERT INTO storage.objects (bucket_id, name) VALUES ('receipts', $1)", [`${event}/new.png`]),

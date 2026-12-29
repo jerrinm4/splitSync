@@ -9,12 +9,13 @@ SplitSync is a shared expense tracker for trips, parties, weddings, gifts and ho
 ## Features
 
 - **Events and members:** any number of events of any kind, people suggested from earlier events, member groups, and inactive members with preserved history.
+- **Expected amounts:** set what each person should pay, for everyone or for groups such as "With alcohol" and "Without alcohol", when creating an event or later. See what is expected, paid and left for each person, group and event. These are targets and never change a balance.
 - **Co-admin access:** choose what each co-admin may add, edit or delete, from presets such as Expenses only, Own expenses only or View only.
 - **Flexible expenses:** equal or custom shares, one or multiple payers, wallet payments, private receipt images (JPEG/PNG/WebP, up to 10 MB before compression), categories, and paid or estimated costs.
 - **Accurate balances:** integer paise, deterministic remainder handling, separate actual and estimated spending, and wallet refunds.
 - **Search and filters:** find descriptions, notes, payers, categories or amounts; filter by status, category, payer, included person and dates; see the matching total. Filters stay while the app is open, and the sort order is remembered.
 - **Managing expenses:** a list by day with totals and spending against budget; who paid and each share in one tap; mark an estimate as paid; or select several to change their category, mark, export or delete them together.
-- **Exports:** filtered CSV, printable PDF expense reports, all-member balances, individual member statements, a JSON backup, and a ready-made group message about who has paid: everyone, only those who paid, or only those who have not, with each payment and its date if you want.
+- **Exports:** filtered CSV, printable PDF expense reports, all-member balances, individual member statements, a JSON backup, and a ready-made group message about who has paid: everyone, only those who paid, or only those who still have to pay and how much, with each payment and its date if you want.
 - **Sharing:** a read-only link with an optional PIN.
 - **UPI collection:** send a separate payment link that opens a page made for paying one amount by UPI app, QR code or copied UPI ID, turned on or off independently of the shared expenses link and PIN. People can change the amount for themselves if you allow it. **UPI** also makes a ready-to-send image with the QR code, amount and payee, which you can download. The app does not see or confirm payments.
 - **Works offline:** saved events open without internet, and changes wait on the device until it reconnects. Creating or deleting an event, sharing, co-admins and stored receipt images need internet.
@@ -66,8 +67,8 @@ Open [localhost:5173](http://localhost:5173). Follow the [database setup and dep
 
 ## Typical workflow
 
-1. Sign in and create an event.
-2. Add members and optional categories/budgets.
+1. Sign in and create an event. Add groups and an amount per person if people pay in advance.
+2. Add members, choose their group, and add optional categories/budgets.
 3. Add funds if the group uses a shared wallet.
 4. Record an expense, choose the payer(s), and select each member's share.
 5. Review member balances, filter expenses, or export a report.

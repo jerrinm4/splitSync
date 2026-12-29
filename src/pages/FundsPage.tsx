@@ -1,16 +1,18 @@
 import { LoadError } from '@/components/layout/LoadError'
 import { PendingBadge } from '@/components/layout/SyncStatus'
-import { calculateWalletBalance } from '@/lib/balances'
-import { useState } from 'react'
+import { FillAmountLeft } from '@/components/members/ExpectedAmount'
+import { calculateMemberBalances, calculateWalletBalance } from '@/lib/balances'
+import { expectedByMember } from '@/lib/expected'
+import { useMemo, useState } from 'react'
 import { useParams } from '@tanstack/react-router'
-import { useForm } from 'react-hook-form'
+import { useForm, useWatch } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { useTrip } from '@/features/trips/hooks/useTrip'
 import { useTripAccess } from '@/features/trips/hooks/useTripAccess'
 import { useManageFunds } from '@/features/funds/hooks/useFunds'
 import { addFundSchema } from '@/lib/validation'
-import { formatMoney, parseMoneyToPaise } from '@/lib/money'
+import { amountText, formatMoney, parseMoneyToPaise } from '@/lib/money'
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card'
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form'
 import { Button } from '@/components/ui/button'
@@ -36,6 +38,9 @@ export default function FundsPage() {
     resolver: zodResolver(addFundSchema),
     defaultValues: { memberId: '', amountString: '', note: '' }
   })
+
+  const memberId = useWatch({ control: form.control, name: 'memberId' })
+  const expected = useMemo(() => trip ? expectedByMember(trip, calculateMemberBalances(trip.trip_members, trip.expenses, trip.fund_transactions)) : {}, [trip])
 
   const onSubmit = (data: FundFormValues) => {
     setConfirmFundData(data)
@@ -169,6 +174,7 @@ export default function FundsPage() {
                             <FormControl>
                               <Input type="number" step="0.01" min="0" placeholder="0.00" {...field} className="bg-background/50 font-bold" />
                             </FormControl>
+                            {actionType === 'ADD' && <FillAmountLeft value={expected[memberId]} currency={trip?.currency} onFill={paise => form.setValue('amountString', amountText(paise), { shouldValidate: true })} />}
                             <FormMessage />
                           </FormItem>
                         )}

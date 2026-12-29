@@ -44,6 +44,12 @@ export const formatMoneyRounded = (
 };
 
 
+/** For amounts that may be left empty: null when empty, undefined when it is not a valid amount. */
+export const parseOptionalAmount = (value: string): number | null | undefined => value.trim() ? parseMoneyToPaise(value) || undefined : null;
+
+/** An amount as it would be typed, for filling in a field. */
+export const amountText = (paise: number | null | undefined): string => paise ? (paise / 100).toFixed(2).replace(/\.00$/, '') : '';
+
 export const parseMoneyToPaise = (amountString: string): number => {
   const value = amountString.trim();
   if (!/^\d+(?:\.\d{1,2})?$/.test(value)) return 0;

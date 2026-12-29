@@ -18,8 +18,8 @@ export type Operation =
   | { kind: 'category.create'; id: string; name: string; color: string; estimatedAmountPaise: number }
   | { kind: 'category.update'; id: string; changes: Pick<Category, 'name' | 'color' | 'estimated_amount_paise'> }
   | { kind: 'category.delete'; id: string }
-  | { kind: 'group.create'; id: string; name: string; memberIds: string[] }
-  | { kind: 'group.update'; id: string; changes: { name?: string; member_ids?: string[] } }
+  | { kind: 'group.create'; id: string; name: string; memberIds: string[]; /** Missing on changes queued before groups had amounts. */ amountPaise?: number | null }
+  | { kind: 'group.update'; id: string; changes: { name?: string; member_ids?: string[]; amount_paise?: number | null } }
   | { kind: 'group.delete'; id: string }
   | { kind: 'trip.update'; id: string; changes: Partial<Trip> }
   | { kind: 'upi.save'; id: string; values: Omit<UpiSettings, 'trip_id'> }
@@ -90,7 +90,7 @@ export function applyOperation(trip: TripDetails, entry: OutboxEntry, pending = 
       expenses: trip.expenses.map(expense => expense.category_id === op.id ? { ...expense, category_id: null } : expense),
     }
     case 'group.create': {
-      const group = { id: op.id, trip_id: trip.id, name: op.name, member_ids: op.memberIds, created_at: createdAt, updated_at: createdAt }
+      const group = { id: op.id, trip_id: trip.id, name: op.name, member_ids: op.memberIds, amount_paise: op.amountPaise ?? null, created_at: createdAt, updated_at: createdAt }
       return trip.trip_member_groups.some(item => item.id === op.id) ? trip : { ...trip, trip_member_groups: [...trip.trip_member_groups, group] }
     }
     case 'group.update': return { ...trip, trip_member_groups: change(trip.trip_member_groups, op.id, defined(op.changes)) }

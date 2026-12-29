@@ -13,12 +13,13 @@ export type Expense = Row<'expenses'> & {
   expense_splits: ExpenseShare[]
   expense_payers: ExpenseShare[]
 } & Pending
-export type Trip = Row<'trips'> & { kind?: EventKind; show_estimated_per_head?: boolean; rounding_mode?: 'PAISE' | 'FLOOR' | 'CEIL' }
+export type MemberGroup = Row<'trip_member_groups'> & { /** What each person in it should pay. Empty when it is only used to pick people. */ amount_paise?: number | null }
+export type Trip = Row<'trips'> & { kind?: EventKind; /** What everyone outside a group with an amount should pay. */ per_head_paise?: number | null; show_estimated_per_head?: boolean; rounding_mode?: 'PAISE' | 'FLOOR' | 'CEIL' }
 export type TripDetails = Trip & {
   /** Missing on copies saved before co-admin permissions existed. */
   trip_admins?: { user_id: string; permissions?: string[] }[]
   trip_members: TripMember[]
-  trip_member_groups: Row<'trip_member_groups'>[]
+  trip_member_groups: MemberGroup[]
   expense_categories: Category[]
   expenses: Expense[]
   fund_transactions: FundTransaction[]

@@ -10,7 +10,7 @@ import { supabase } from '@/lib/supabase'
 import { SAVED_QUERIES } from '@/lib/offline/cache'
 import type { EventKind } from '@/lib/event-kinds'
 import { activeEntries } from '@/lib/offline/operations'
-import { useOutbox } from '@/lib/offline/outbox'
+import { submitOperation, useOutbox } from '@/lib/offline/outbox'
 import { requireSession } from '@/lib/offline/session'
 
 export function useTrips() {
@@ -74,7 +74,7 @@ export function useCreateTrip() {
 
   return useMutation({
     networkMode: 'always',
-    mutationFn: async (tripData: { name: string, kind: EventKind, note?: string, currency: string }) => {
+    mutationFn: async (tripData: { name: string, kind: EventKind, note?: string, currency: string, perHeadPaise: number | null, groups: { name: string, amountPaise: number | null }[] }) => {
       if (!navigator.onLine) throw new Error('Connect to the internet to create an event.')
       const { data: user } = await supabase.auth.getUser()
       if (!user.user) throw new Error('Not authenticated')
@@ -86,13 +86,21 @@ export function useCreateTrip() {
           kind: tripData.kind,
           note: tripData.note,
           currency: tripData.currency,
+          per_head_paise: tripData.perHeadPaise,
           owner_id: user.user.id
         })
         .select()
         .single()
 
       if (error) throw error
-      return data
+      // The event exists now. Its groups wait on the device if the connection drops, so they are not lost.
+      let groupsSaved = true
+      try {
+        for (const { name, amountPaise } of tripData.groups) {
+          await submitOperation(data.id, { kind: 'group.create', id: crypto.randomUUID(), name, memberIds: [], amountPaise })
+        }
+      } catch { groupsSaved = false }
+      return { id: data.id as string, groupsSaved }
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['trips'] })

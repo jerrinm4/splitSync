@@ -1,5 +1,6 @@
 import { LoadError } from '@/components/layout/LoadError'
 import { fromDateOnly } from '@/lib/dates'
+import { CollectionCard } from '@/components/events/CollectionCard'
 import { calculateWalletBalance } from '@/lib/balances'
 import { useState, useMemo } from 'react'
 import { useParams, Link, useNavigate } from '@tanstack/react-router'
@@ -261,6 +262,8 @@ export default function TripDashboardPage() {
           <span className="text-xs font-semibold text-muted-foreground group-hover:text-foreground transition-colors">Members</span>
         </Link>
       </div>
+
+      <CollectionCard trip={trip} />
 
       {(categories.length > 0 || allExpenses.length > 0) && (
         <div className="pt-2">

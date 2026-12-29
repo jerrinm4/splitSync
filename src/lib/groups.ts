@@ -1,7 +1,7 @@
 export const ALL_GROUP_ID = 'all-members'
 
 interface Member { id: string; status?: string }
-interface Group { id: string; name: string; member_ids: string[] }
+interface Group { id: string; name: string; member_ids: string[]; amount_paise?: number | null }
 
 /** Puts a built-in "All" group first. It is worked out from the member list, so new members join it automatically. */
 export function withAllGroup(groups: Group[], members: Member[]): Group[] {

@@ -35,6 +35,8 @@ The activity and UPI migrations add optional RPC parameters, history triggers an
 
 The event kinds migration adds `trips.kind`, and existing trips stay trips. The previous frontend keeps working after it, but this frontend cannot create or edit events without it, so apply it first.
 
+The group amounts migration adds two empty columns, `trip_member_groups.amount_paise` and `trips.per_head_paise`. The previous frontend keeps working after it, but this frontend cannot create events or groups without it, so apply it first.
+
 The permissions migration gives existing co-admins full access, so nothing changes for them until the owner chooses otherwise. The previous frontend keeps working after it, but it still shows every button; the database refuses what a co-admin may not do. Before the migration, this frontend opens events normally but cannot add co-admins or change their access.
 
 Historical rows are not automatically rewritten. Review existing trips for mismatched payer totals, members from other trips, or expenses created through older broken multi-payer flows. Do not run the historical database dump as a deployment script.

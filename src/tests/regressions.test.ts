@@ -50,7 +50,8 @@ describe('expense regressions', () => {
     expect(csv).not.toContain('Sunset dinner')
   })
   it('includes complete shares in a backup without account or sharing credentials', () => {
-    const backup = createTripBackup(sampleTrip)
+    const backup = createTripBackup({ ...sampleTrip, per_head_paise: 50000, trip_member_groups: [{ id: 'g', trip_id: sampleTrip.id, name: 'Veg', member_ids: [], amount_paise: 30000, created_at: '', updated_at: '' }] })
+    expect([backup.trip.per_head_paise, backup.trip.groups[0]?.amount_paise]).toEqual([50000, 30000])
     expect(backup.trip.expenses[0]?.payers).toHaveLength(2)
     const json = JSON.stringify(backup)
     expect(json).not.toContain('share_pin')

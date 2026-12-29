@@ -8,7 +8,9 @@ import { Card, CardHeader, CardTitle, CardContent, CardFooter } from '@/componen
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
 import { EventKindPicker } from '@/components/events/EventKindPicker'
+import { AmountFields } from '@/components/events/AmountFields'
 import { eventKind } from '@/lib/event-kinds'
+import { parseOptionalAmount } from '@/lib/money'
 import { Button } from '@/components/ui/button'
 import { useToast } from '@/hooks/use-toast'
 import { z } from 'zod'
@@ -27,6 +29,8 @@ export default function CreateTripPage() {
       kind: 'TRIP',
       note: '',
       currency: 'INR',
+      perHead: '',
+      groups: [],
     }
   })
 
@@ -35,8 +39,13 @@ export default function CreateTripPage() {
 
   const onSubmit = async (data: CreateTripValues) => {
     try {
-      const trip = await createTrip.mutateAsync(data)
-      toast({ title: 'Event created' })
+      const { perHead, groups, ...details } = data
+      const trip = await createTrip.mutateAsync({
+        ...details, perHeadPaise: parseOptionalAmount(perHead) ?? null,
+        groups: groups.filter(group => group.name).map(group => ({ name: group.name, amountPaise: parseOptionalAmount(group.amount) ?? null })),
+      })
+      toast(trip.groupsSaved ? { title: 'Event created' }
+        : { title: 'Event created without all its groups', description: 'Open Members, then Groups, to add them.', variant: 'destructive' })
       navigate({ to: "/trips/$tripId", params: { tripId: trip.id } })
     } catch (error: any) {
       toast({
@@ -84,6 +93,7 @@ export default function CreateTripPage() {
                   </FormItem>
                 )}
               />
+              <AmountFields form={form} />
             </CardContent>
             {!online && <p id="needs-internet" className="px-6 pb-4 text-sm text-foreground"><strong>Needs internet.</strong> You can create an event when you are back online. What you typed stays here.</p>}
             <CardFooter className="justify-end space-x-2">
