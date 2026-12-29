@@ -38,12 +38,13 @@ export function createTripBackup(trip: TripDetails) {
       members: trip.trip_members.map(({ id, name, note, status }) => ({ id, name, note, status })),
       groups: (trip.trip_member_groups || []).map(({ id, name, member_ids, amount_paise }) => ({ id, name, member_ids, amount_paise: amount_paise ?? null })),
       categories: trip.expense_categories.map(({ id, name, color, estimated_amount_paise }) => ({ id, name, color, estimated_amount_paise })),
-      expenses: trip.expenses.map(({ id, title, note, amount_paise, expense_date, payment_source, paid_by_member_id, split_method, is_paid, category_id, status, receipt_url, expense_splits, expense_payers }) => ({
-        id, title, note, amount_paise, expense_date, payment_source, paid_by_member_id, split_method, is_paid, category_id, status, receipt_url,
+      expenses: trip.expenses.map(({ id, title, note, amount_paise, expense_date, payment_source, paid_by_member_id, split_method, is_paid, category_id, status, receipt_url, cash_member_id, expense_splits, expense_payers }) => ({
+        id, title, note, amount_paise, expense_date, payment_source, paid_by_member_id, split_method, is_paid, category_id, status, receipt_url, cash_member_id: cash_member_id ?? null,
         splits: expense_splits.map(({ member_id, amount_paise }) => ({ member_id, amount_paise })),
         payers: expense_payers.map(({ member_id, amount_paise }) => ({ member_id, amount_paise })),
       })),
       funds: trip.fund_transactions.map(({ id, member_id, transaction_type, amount_paise, note, occurred_at, status }) => ({ id, member_id, transaction_type, amount_paise, note, occurred_at, status })),
+      cash_handovers: (trip.cash_handovers || []).map(({ id, member_id, type, amount_paise, note, occurred_at }) => ({ id, member_id, type, amount_paise, note, occurred_at })),
     },
   }
 }

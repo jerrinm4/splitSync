@@ -37,7 +37,7 @@ export interface ActivityDescription {
 
 const EMPTY = 'None'
 const TYPE_LABELS: Record<string, string> = {
-  EXPENSE: 'Expense', FUND_TRANSACTION: 'Wallet', MEMBER: 'Member', CATEGORY: 'Category', GROUP: 'Group', TRIP: 'Event', ADMIN: 'Co-admin', UPI: 'UPI',
+  EXPENSE: 'Expense', FUND_TRANSACTION: 'Wallet', CASH: 'Money given', MEMBER: 'Member', CATEGORY: 'Category', GROUP: 'Group', TRIP: 'Event', ADMIN: 'Co-admin', UPI: 'UPI',
 }
 export const activityTypeLabel = (type: string) => TYPE_LABELS[type] || type
 
@@ -45,7 +45,7 @@ export const activityActor = (log: ActivityLog, currentUserId?: string) =>
   log.actor_user_id === currentUserId ? 'You' : log.actor_name || log.actor_email
 
 export const activityKind = (log: ActivityLog): ActivityKind =>
-  log.action === 'CREATE' || log.action === 'ADD_FUNDS' ? 'ADDED'
+  log.action === 'CREATE' || log.action === 'ADD_FUNDS' || log.action === 'GIVE_CASH' ? 'ADDED'
     : log.action === 'DELETE' || log.action === 'VOID' ? 'DELETED' : 'CHANGED'
 
 const yesNo = (value: unknown) => value ? 'On' : 'Off'
@@ -92,7 +92,7 @@ function expenseFields(values: Values, context: Context): Record<string, string>
   }
   if (values.payment_source) {
     const payers = shares(values, 'payers', context) || []
-    fields['Paid by'] = values.payment_source === 'TRIP_WALLET' ? 'Shared wallet'
+    fields['Paid by'] = values.payment_source === 'TRIP_WALLET' ? values.cash_member_name ? `Shared wallet (${values.cash_member_name})` : 'Shared wallet'
       : payers.length > 1 ? payers.map(payer => `${payer.name} ${money(payer.amount)}`).join(', ')
         : payers[0]?.name || context.trip?.trip_members.find(member => member.id === values.paid_by_member_id)?.name || 'Removed member'
   }
@@ -106,6 +106,7 @@ const OTHER_FIELDS: Record<string, Record<string, [string, (value: any, context:
   FUND_TRANSACTION: {
     member_name: ['Member', text], amount_paise: ['Amount', (value, context) => formatMoney(value, context.currency)], note: ['Note', text],
   },
+  CASH: { amount_paise: ['Amount', (value, context) => formatMoney(value, context.currency)] },
   MEMBER: { name: ['Name', text], note: ['Note', text], status: ['Status', value => value === 'INACTIVE' ? 'Disabled' : 'Active'] },
   CATEGORY: {
     name: ['Name', text], color: ['Colour', text],
@@ -169,6 +170,14 @@ export function describeActivity(log: ActivityLog, trip?: TripDetails): Activity
       verb: log.action === 'ADD_FUNDS' ? 'added to the wallet' : log.action === 'REMOVE_FUNDS' ? 'withdrew from the wallet' : 'deleted a wallet entry',
       subject: member ? `for ${member}` : '', amount: currentFields.Amount, changes: [],
       details: current.note ? [{ label: 'Note', value: current.note }] : [],
+    }
+  }
+
+  if (log.entity_type === 'CASH') {
+    const gave = log.action === 'GIVE_CASH'
+    return {
+      kind, verb: gave ? 'gave wallet money' : 'took back wallet money', subject: `${gave ? 'to' : 'from'} ${after.member_name || 'a removed member'}`,
+      amount: currentFields.Amount, changes: [], details: after.note ? [{ label: 'Note', value: after.note }] : [],
     }
   }
 

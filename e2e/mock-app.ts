@@ -17,6 +17,7 @@ export async function setup(page: Page, signedIn = true, options: { theme?: stri
     trip.expenses.slice(1).forEach(expense => { expense.created_by = otherOwner.id })
   }
   trip.trip_admins = admins
+  trip.cash_handovers = []
   const signedRequests: Record<string, unknown>[] = []
   const user = { id: ownerId, email: 'traveler@example.test', aud: 'authenticated', role: 'authenticated', app_metadata: {}, user_metadata: {}, created_at: '2026-01-01T00:00:00Z' }
   await page.addInitScript(({ signedIn, user, theme }) => {
@@ -83,8 +84,10 @@ export async function setup(page: Page, signedIn = true, options: { theme?: stri
         title: input.p_title, amount_paise: input.p_amount_paise, expense_date: input.p_expense_date, payment_source: input.p_payment_source, paid_by_member_id: input.p_paid_by_member_id,
         split_method: input.p_split_method, note: input.p_note, is_paid: input.p_is_paid, category_id: input.p_category_id, receipt_url: input.p_receipt_url,
         expense_splits: input.p_splits, expense_payers: input.p_payers || [],
+        // Like the real server: an edit that does not say whose money paid keeps the person.
+        ...(input.p_payment_source === 'MEMBER' ? { cash_member_id: null } : 'p_cash_member_id' in input ? { cash_member_id: input.p_cash_member_id } : {}),
       }
-      if (url.pathname.endsWith('create_expense')) trip.expenses.push({ ...trip.expenses[0]!, ...values, id: input.p_id, version: 1, created_at: new Date().toISOString() })
+      if (url.pathname.endsWith('create_expense')) trip.expenses.push({ ...sampleTrip.expenses[0]!, cash_member_id: null, ...values, id: input.p_id, version: 1, created_at: new Date().toISOString() })
       else {
         const expense = trip.expenses.find(item => item.id === input.p_expense_id)!
         if (input.p_expected_version !== null && input.p_expected_version !== expense.version) {
@@ -97,6 +100,14 @@ export async function setup(page: Page, signedIn = true, options: { theme?: stri
       const input = route.request().postDataJSON()
       writes.push(input)
       trip.fund_transactions.push({ ...trip.fund_transactions[0]!, id: crypto.randomUUID(), member_id: input.p_member_id, amount_paise: input.p_amount_paise, idempotency_key: input.p_idempotency_key })
+    } else if (url.pathname.endsWith('/rpc/move_cash')) {
+      const input = route.request().postDataJSON()
+      writes.push(input)
+      const now = new Date().toISOString()
+      trip.cash_handovers!.push({
+        id: crypto.randomUUID(), trip_id: trip.id, member_id: input.p_member_id, type: input.p_type, amount_paise: input.p_amount_paise, note: input.p_note,
+        occurred_at: now, created_at: now, created_by: ownerId, idempotency_key: input.p_idempotency_key,
+      })
     } else if (url.pathname.endsWith('/expenses')) {
       const version = url.searchParams.get('version')?.replace('eq.', '')
       const matches = trip.expenses.filter(item => item.id === id && (!version || String(item.version) === version))
@@ -133,6 +144,8 @@ export async function setup(page: Page, signedIn = true, options: { theme?: stri
       result = trip.trip_members
     }
     else if (url.pathname.endsWith('/expense_categories')) result = trip.expense_categories
+    // Whose money paid is a table of its own, next to each expense.
+    if (result === trip) result = { ...trip, expenses: trip.expenses.map(({ cash_member_id, ...expense }) => ({ ...expense, expense_cash: cash_member_id ? { member_id: cash_member_id } : null })) }
     await route.fulfill({ json: result })
   })
   return { trip, writes, requests, signedRequests }

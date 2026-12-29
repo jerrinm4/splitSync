@@ -5,6 +5,7 @@ import { CheckCircle2, ChevronDown, Clock, Edit, History, Receipt, Trash2 } from
 import { ReceiptViewer } from '@/components/expenses/ReceiptViewer'
 import { PendingBadge } from '@/components/layout/SyncStatus'
 import { Button } from '@/components/ui/button'
+import { walletLabel } from '@/lib/cash'
 import { fromDateOnly } from '@/lib/dates'
 import { isEstimated, payersOf, savePlace } from '@/lib/expense-list'
 import { formatMoney } from '@/lib/money'
@@ -50,10 +51,11 @@ export const ExpenseRow = memo(function ExpenseRow({ trip, expense, access, show
   const category = trip.expense_categories.find(item => item.id === expense.category_id)
   const named = (shares: ExpenseShare[]) => shares.map(share => ({ name: trip.trip_members.find(member => member.id === share.member_id)?.name || 'Unknown', amount: share.amount_paise }))
   const byWallet = expense.payment_source === 'TRIP_WALLET'
-  const payers = byWallet ? [{ name: 'Shared wallet', amount: expense.amount_paise }] : named(payersOf(expense))
+  const wallet = walletLabel(expense, trip.trip_members)
+  const payers = byWallet ? [{ name: wallet, amount: expense.amount_paise }] : named(payersOf(expense))
   const splits = named(expense.expense_splits || []).sort((a, b) => a.name.localeCompare(b.name))
   const people = trip.trip_members.length
-  const paidBy = byWallet ? 'Shared wallet' : `Paid by ${payers[0]?.name || 'Unknown'}${payers.length > 1 ? ` + ${payers.length - 1} more` : ''}`
+  const paidBy = byWallet ? wallet : `Paid by ${payers[0]?.name || 'Unknown'}${payers.length > 1 ? ` + ${payers.length - 1} more` : ''}`
   const infoId = `expense-info-${expense.id}`
 
   const Icon = estimated ? Clock : Receipt

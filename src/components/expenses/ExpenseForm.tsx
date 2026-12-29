@@ -3,6 +3,7 @@ import { useState, useMemo, useEffect, useRef } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
+import { cashByMember, walletLabel } from '@/lib/cash'
 import { fromDateOnly, toDateOnly } from '@/lib/dates'
 import { createExpenseSchema } from '@/lib/validation'
 import { parseMoneyToPaise, formatMoney, isEqualSplit } from '@/lib/money'
@@ -25,6 +26,8 @@ interface ExpenseFormProps {
   trip: any;
   initialData?: any;
   prefillMemberId?: string;
+  /** Starts with this person's held wallet money chosen. */
+  cashMemberId?: string;
   onSubmit: (data: {
     title: string;
     amountPaise: number;
@@ -38,6 +41,7 @@ interface ExpenseFormProps {
     customTotalPaise?: number;
     isPaid?: boolean;
     categoryId?: string | null;
+    cashMemberId?: string | null;
   }) => Promise<void>;
   onCancel: () => void;
   isSubmitting: boolean;
@@ -45,7 +49,7 @@ interface ExpenseFormProps {
   pageTitle: string;
 }
 
-export function ExpenseForm({ trip, initialData, prefillMemberId, onSubmit, onCancel, isSubmitting, submitLabel, pageTitle }: ExpenseFormProps) {
+export function ExpenseForm({ trip, initialData, prefillMemberId, cashMemberId, onSubmit, onCancel, isSubmitting, submitLabel, pageTitle }: ExpenseFormProps) {
   const { toast } = useToast()
 
   const receiptInputRef = useRef<HTMLInputElement>(null)
@@ -74,12 +78,15 @@ export function ExpenseForm({ trip, initialData, prefillMemberId, onSubmit, onCa
       note: initialData?.note || '',
       isPaid: initialData?.is_paid !== false,
       categoryId: initialData?.category_id || null,
+      cashMemberId: initialData?.cash_member_id || trip?.trip_members?.find((m: any) => m.id === cashMemberId)?.id || null,
     }
   })
 
   const paymentSource = useWatch({ control: form.control, name: 'paymentSource' })
   const payerMode = useWatch({ control: form.control, name: 'payerMode' })
   const amountString = useWatch({ control: form.control, name: 'amountString' })
+  const holderId = useWatch({ control: form.control, name: 'cashMemberId' })
+  const isPaid = useWatch({ control: form.control, name: 'isPaid' })
 
   const payerOptions = useMemo(() => {
     if (!trip?.trip_members) return []
@@ -91,8 +98,21 @@ export function ExpenseForm({ trip, initialData, prefillMemberId, onSubmit, onCa
     return [...trip.trip_members].sort((a: any, b: any) => a.name.localeCompare(b.name)).filter((m: any) => m.status !== 'INACTIVE' || initialData?.expense_splits?.some((s: any) => s.member_id === m.id))
   }, [trip, initialData])
 
+  // What each person has without this expense, so editing it does not count it twice.
+  const held = useMemo(() => cashByMember({ ...trip, expenses: (trip?.expenses || []).filter((e: any) => e.id !== initialData?.id) }), [trip, initialData])
+  const holders = (trip?.trip_members || []).filter((m: any) => m.id === holderId || m.id === initialData?.cash_member_id || m.id === cashMemberId || held[m.id]?.left)
+  const holderLeft = holderId ? held[holderId]?.left || 0 : 0
+  const holderNote = () => {
+    const amount = parseMoneyToPaise(amountString || '0')
+    const name = memberName(holderId || undefined)
+    if (!isPaid) return `An estimate does not use ${name}'s money until it is marked paid.`
+    if (!amount) return ''
+    return amount <= holderLeft ? `${name} will have ${formatMoney(holderLeft - amount, trip?.currency)} left.`
+      : `This is more than ${name} has. You can save it, and then pay ${name} back ${formatMoney(amount - holderLeft, trip?.currency)} from the wallet.`
+  }
+
   const memberName = (id?: string) => trip?.trip_members?.find((m: any) => m.id === id)?.name || 'Unknown'
-  const paidBy = ({ paymentSource: source, payers, paidByMemberId }: any) => source === 'TRIP_WALLET' ? 'Shared wallet'
+  const paidBy = ({ paymentSource: source, payers, paidByMemberId, cashMemberId: holder }: any) => source === 'TRIP_WALLET' ? walletLabel({ payment_source: source, cash_member_id: holder }, trip?.trip_members || [])
     : payers?.length > 1 ? payers.map((payer: any) => `${memberName(payer.memberId)} ${formatMoney(payer.amountPaise, trip?.currency)}`).join(', ')
       : memberName(payers?.[0]?.memberId || paidByMemberId)
 
@@ -124,7 +144,9 @@ export function ExpenseForm({ trip, initialData, prefillMemberId, onSubmit, onCa
         splits: splitsToUse,
         customTotalPaise: splitsTotal,
         isPaid: data.isPaid,
-        categoryId: data.categoryId
+        categoryId: data.categoryId,
+        // A copy saved before money could be given to people does not say who paid. Then nothing is sent, and the server keeps what it has.
+        cashMemberId: data.paymentSource !== 'TRIP_WALLET' ? null : data.cashMemberId ?? (initialData && initialData.cash_member_id === undefined ? undefined : null)
       })
     } catch (err: any) {
       toast({ title: 'Validation Error', description: err.message, variant: 'destructive' })
@@ -353,6 +375,31 @@ export function ExpenseForm({ trip, initialData, prefillMemberId, onSubmit, onCa
                   </FormItem>
                 )}
               />
+
+              {paymentSource === 'TRIP_WALLET' && holders.length > 0 && (
+                <FormField
+                  control={form.control}
+                  name="cashMemberId"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel className="text-xs uppercase tracking-wider text-muted-foreground font-bold">Whose money</FormLabel>
+                      <FormControl><select aria-label="Whose money"
+                        className="flex h-12 w-full items-center justify-between rounded-xl border border-transparent bg-background/80 shadow-sm px-4 py-2 text-base font-semibold focus:outline-none focus:ring-2 focus:ring-primary/50 transition-shadow"
+                        {...field}
+                        value={field.value || ''}
+                        onChange={event => field.onChange(event.target.value || null)}
+                      >
+                        <option value="">Wallet</option>
+                        {holders.map((m: any) => {
+                          const left = held[m.id]?.left || 0
+                          return <option key={m.id} value={m.id}>{m.name} ({formatMoney(Math.abs(left), trip?.currency)} {left < 0 ? 'to pay back' : 'left'})</option>
+                        })}
+                      </select></FormControl>
+                      {field.value && <p role="status" className={`text-sm ${isPaid && parseMoneyToPaise(amountString || '0') > holderLeft ? 'font-medium text-amber-800 dark:text-amber-300' : 'text-muted-foreground'}`}>{holderNote()}</p>}
+                    </FormItem>
+                  )}
+                />
+              )}
 
               {paymentSource === 'MEMBER' && (
                 <div className="space-y-4">

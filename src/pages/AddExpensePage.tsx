@@ -9,7 +9,7 @@ import { ExpenseForm } from '@/components/expenses/ExpenseForm'
 
 export default function AddExpensePage() {
   const { tripId } = useParams({ strict: false }) as { tripId: string }
-  const search = useSearch({ strict: false }) as { prefillMemberId?: string }
+  const search = useSearch({ strict: false }) as { prefillMemberId?: string; cashMemberId?: string }
   const { data: trip, isLoading, refetch } = useTrip(tripId)
   const access = useTripAccess(trip)
   const addExpense = useAddExpense()
@@ -45,7 +45,8 @@ export default function AddExpensePage() {
         receiptUrl: data.receiptUrl,
         receiptFile: data.receiptFile,
         isPaid: data.isPaid,
-        categoryId: data.categoryId
+        categoryId: data.categoryId,
+        cashMemberId: data.cashMemberId
       })
 
       toast({ title: 'Expense added successfully' })
@@ -64,6 +65,7 @@ export default function AddExpensePage() {
     <ExpenseForm
       trip={trip}
       prefillMemberId={search.prefillMemberId}
+      cashMemberId={search.cashMemberId}
       onSubmit={handleSubmit}
       onCancel={handleCancel}
       isSubmitting={addExpense.isPending}

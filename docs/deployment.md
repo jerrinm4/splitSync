@@ -24,6 +24,8 @@ Back up the database first and validate the upgrade on staging. Apply these migr
 7. `20261227000004_admin_permissions.sql`
 8. `20261227000005_short_pay_links.sql`
 9. `20261228000001_separate_pay_link.sql`
+10. `20261229000001_group_amounts.sql`
+11. `20261229000002_money_with_people.sql`
 
 These migrations replace old expense RPC overloads, restrict payer and receipt mutations, remove shared-link delete access, validate trip membership, add display settings, prevent deletion of members with financial history, and correct wallet refund checks. The new edit form sends `p_expected_version` to detect concurrent edits.
 
@@ -36,6 +38,8 @@ The activity and UPI migrations add optional RPC parameters, history triggers an
 The event kinds migration adds `trips.kind`, and existing trips stay trips. The previous frontend keeps working after it, but this frontend cannot create or edit events without it, so apply it first.
 
 The group amounts migration adds two empty columns, `trip_member_groups.amount_paise` and `trips.per_head_paise`. The previous frontend keeps working after it, but this frontend cannot create events or groups without it, so apply it first.
+
+The money with people migration adds the `cash_handovers` and `expense_cash` tables and an optional parameter on the expense RPCs. The previous frontend keeps working after it, and its edits keep the person saved on an expense, but this frontend cannot open events without it, so apply it first.
 
 The permissions migration gives existing co-admins full access, so nothing changes for them until the owner chooses otherwise. The previous frontend keeps working after it, but it still shows every button; the database refuses what a co-admin may not do. Before the migration, this frontend opens events normally but cannot add co-admins or change their access.
 

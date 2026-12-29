@@ -1,5 +1,7 @@
 import { LoadError } from '@/components/layout/LoadError'
 import { PendingBadge } from '@/components/layout/SyncStatus'
+import { CashCard } from '@/components/funds/CashCard'
+import { WalletSplit, WithdrawLimit } from '@/components/funds/WalletSplit'
 import { FillAmountLeft } from '@/components/members/ExpectedAmount'
 import { calculateMemberBalances, calculateWalletBalance } from '@/lib/balances'
 import { expectedByMember } from '@/lib/expected'
@@ -20,9 +22,15 @@ import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogDescription, DialogFooter } from '@/components/ui/dialog'
 import { useToast } from '@/hooks/use-toast'
 import { format } from 'date-fns'
-import { Wallet, ArrowDownToLine, ArrowUpFromLine, Plus, Minus, CreditCard } from 'lucide-react'
+import { Wallet, ArrowDownToLine, ArrowUpFromLine, Plus, Minus, CreditCard, HandCoins } from 'lucide-react'
 
 type FundFormValues = z.infer<typeof addFundSchema>
+
+const HISTORY = {
+  ADD: { icon: ArrowDownToLine, sign: '+', box: 'bg-green-500/10', text: 'text-green-800 dark:text-green-300' },
+  REMOVE: { icon: ArrowUpFromLine, sign: '-', box: 'bg-red-500/10', text: 'text-red-700 dark:text-red-300' },
+  MOVED: { icon: HandCoins, sign: '', box: 'bg-muted', text: 'text-foreground' },
+}
 
 export default function FundsPage() {
   const { tripId } = useParams({ strict: false }) as { tripId: string }
@@ -92,6 +100,15 @@ export default function FundsPage() {
   // Assuming the final estimated trip cost is the overall budget, the projected balance subtracts the final estimated trip cost from the total funds added.
   const projectedBalance = calculateWalletBalance([], trip.fund_transactions) - finalEstimatedTripCost;
 
+  const nameOf = (id: string) => trip.trip_members?.find(member => member.id === id)?.name || 'Unknown Member'
+  // Money given to a buyer stays in the total, so it has no plus or minus here.
+  const history = [
+    ...trip.fund_transactions.map(({ id, member_id, transaction_type, amount_paise, note, occurred_at, pending }) =>
+      ({ id, title: nameOf(member_id), type: transaction_type === 'ADD' ? 'ADD' as const : 'REMOVE' as const, amount_paise, note, occurred_at, pending })),
+    ...(trip.cash_handovers || []).map(({ id, member_id, type, amount_paise, note, occurred_at, pending }) =>
+      ({ id, title: `${type === 'GIVE' ? 'Given to' : 'Taken back from'} ${nameOf(member_id)}`, type: 'MOVED' as const, amount_paise, note, occurred_at, pending })),
+  ].sort((a, b) => new Date(b.occurred_at).getTime() - new Date(a.occurred_at).getTime())
+
   return (
     <div className="max-w-4xl mx-auto space-y-8 animate-in-up pb-20 md:pb-0">
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
@@ -115,6 +132,7 @@ export default function FundsPage() {
             <div className="text-5xl font-black text-foreground tracking-tighter">
               {formatMoney(walletBalance, trip.currency)}
             </div>
+            <WalletSplit trip={trip} className="mt-3" />
 
             {finalEstimatedTripCost > 0 && (
               <div className="mt-4 p-3 bg-muted/50 rounded-xl border border-border/50">
@@ -175,6 +193,7 @@ export default function FundsPage() {
                               <Input type="number" step="0.01" min="0" placeholder="0.00" {...field} className="bg-background/50 font-bold" />
                             </FormControl>
                             {actionType === 'ADD' && <FillAmountLeft value={expected[memberId]} currency={trip?.currency} onFill={paise => form.setValue('amountString', amountText(paise), { shouldValidate: true })} />}
+                            {actionType === 'REMOVE' && <WithdrawLimit trip={trip} />}
                             <FormMessage />
                           </FormItem>
                         )}
@@ -206,49 +225,50 @@ export default function FundsPage() {
           </CardContent>
         </Card>
 
-        <Card className="glass-card md:col-span-2 border-border/50 flex flex-col h-full">
-          <CardHeader className="border-b border-border/30 pb-4">
-            <CardTitle className="text-lg">Transaction History</CardTitle>
-          </CardHeader>
-          <CardContent className="pt-4 flex-1">
-            {trip.fund_transactions?.length === 0 ? (
-              <div className="flex flex-col items-center justify-center h-full min-h-[200px] text-muted-foreground">
-                <Wallet className="w-12 h-12 mb-3 opacity-20" />
-                <p>No transactions yet.</p>
-                <p className="text-sm opacity-60">Add funds to start the shared wallet.</p>
-              </div>
-            ) : (
-              <div role="region" aria-label="Wallet transactions" tabIndex={0} className="space-y-3 max-h-[400px] overflow-y-auto pr-2 no-scrollbar">
-                {[...trip.fund_transactions].sort((a, b) => new Date(b.occurred_at).getTime() - new Date(a.occurred_at).getTime()).map(tx => {
-                  const member = trip.trip_members?.find(m => m.id === tx.member_id)
-                  const isAdd = tx.transaction_type === 'ADD'
-
-                  return (
-                    <div key={tx.id} className="flex justify-between items-center bg-muted/10 p-4 rounded-xl border border-border/30 transition-colors hover:bg-muted/20">
-                      <div className="flex items-center space-x-4">
-                        <div className={`w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 ${isAdd ? 'bg-green-500/10 text-green-800 dark:text-green-300' : 'bg-red-500/10 text-red-700 dark:text-red-300'}`}>
-                          {isAdd ? <ArrowDownToLine className="w-5 h-5" /> : <ArrowUpFromLine className="w-5 h-5" />}
-                        </div>
-                        <div>
-                          <div className="font-bold text-foreground flex flex-wrap items-center gap-2">
-                            {member?.name || 'Unknown Member'} <PendingBadge show={tx.pending} />
+        <div className="min-w-0 space-y-6 md:col-span-2">
+          <CashCard trip={trip} access={access} />
+          <Card className="glass-card border-border/50 flex flex-col">
+            <CardHeader className="border-b border-border/30 pb-4">
+              <CardTitle className="text-lg">Transaction History</CardTitle>
+            </CardHeader>
+            <CardContent className="pt-4 flex-1">
+              {history.length === 0 ? (
+                <div className="flex flex-col items-center justify-center h-full min-h-[200px] text-muted-foreground">
+                  <Wallet className="w-12 h-12 mb-3 opacity-20" />
+                  <p>No transactions yet.</p>
+                  <p className="text-sm">Add funds to start the shared wallet.</p>
+                </div>
+              ) : (
+                <div role="region" aria-label="Wallet transactions" tabIndex={0} className="space-y-3 max-h-[400px] overflow-y-auto pr-2 no-scrollbar">
+                  {history.map(({ id, title, type, amount_paise, note, occurred_at, pending }) => {
+                    const { icon: Icon, sign, box, text } = HISTORY[type]
+                    return (
+                      <div key={id} className="flex justify-between items-center gap-3 bg-muted/10 p-4 rounded-xl border border-border/30 transition-colors hover:bg-muted/20">
+                        <div className="flex min-w-0 items-center space-x-4">
+                          <div className={`w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 ${box} ${text}`}>
+                            <Icon className="w-5 h-5" />
                           </div>
-                          <p className="text-xs text-muted-foreground font-medium">
-                            {format(new Date(tx.occurred_at), 'MMM d, h:mm a')}
-                            {tx.note && <span className=""> • {tx.note}</span>}
-                          </p>
+                          <div className="min-w-0">
+                            <div className="font-bold text-foreground flex flex-wrap items-center gap-2 break-words">
+                              {title} <PendingBadge show={pending} />
+                            </div>
+                            <p className="text-xs text-muted-foreground font-medium break-words">
+                              {format(new Date(occurred_at), 'MMM d, h:mm a')}
+                              {note && <span className=""> • {note}</span>}
+                            </p>
+                          </div>
+                        </div>
+                        <div className={`shrink-0 font-black text-lg ${text}`}>
+                          {sign}{formatMoney(amount_paise, trip.currency)}
                         </div>
                       </div>
-                      <div className={`font-black text-lg ${isAdd ? 'text-green-800 dark:text-green-300' : 'text-red-700 dark:text-red-300'}`}>
-                        {isAdd ? '+' : '-'}{formatMoney(tx.amount_paise, trip.currency)}
-                      </div>
-                    </div>
-                  )
-                })}
-              </div>
-            )}
-          </CardContent>
-        </Card>
+                    )
+                  })}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </div>
       </div>
 
       <Dialog open={!!confirmFundData} onOpenChange={(open) => !open && setConfirmFundData(null)}>

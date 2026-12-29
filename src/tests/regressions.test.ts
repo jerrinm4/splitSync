@@ -53,6 +53,9 @@ describe('expense regressions', () => {
     const backup = createTripBackup({ ...sampleTrip, per_head_paise: 50000, trip_member_groups: [{ id: 'g', trip_id: sampleTrip.id, name: 'Veg', member_ids: [], amount_paise: 30000, created_at: '', updated_at: '' }] })
     expect([backup.trip.per_head_paise, backup.trip.groups[0]?.amount_paise]).toEqual([50000, 30000])
     expect(backup.trip.expenses[0]?.payers).toHaveLength(2)
+    const handover = { id: 'h', trip_id: sampleTrip.id, member_id: 'm', type: 'GIVE' as const, amount_paise: 700000, note: null, occurred_at: '', created_at: '', created_by: 'u', idempotency_key: 'k' }
+    const held = createTripBackup({ ...sampleTrip, cash_handovers: [handover], expenses: [{ ...sampleTrip.expenses[1]!, cash_member_id: 'm' }] }).trip
+    expect([held.expenses[0]?.cash_member_id, held.cash_handovers]).toEqual(['m', [{ id: 'h', member_id: 'm', type: 'GIVE', amount_paise: 700000, note: null, occurred_at: '' }]])
     const json = JSON.stringify(backup)
     expect(json).not.toContain('share_pin')
     expect(json).not.toContain('share_token')

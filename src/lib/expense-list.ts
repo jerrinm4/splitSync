@@ -1,4 +1,5 @@
 import { format } from 'date-fns'
+import { walletLabel } from './cash'
 import { fromDateOnly, toDateOnly } from './dates'
 import type { Category, Expense, ExpenseShare, TripDetails } from '@/types/trip'
 
@@ -54,7 +55,7 @@ export function filterExpenses(expenses: Expense[], filters: ExpenseFilters, eve
     if ((filters.from && day < filters.from) || (filters.to && day > filters.to)) return false
     if (!search) return true
     return [
-      expense.title, expense.note, byWallet && 'Shared wallet', expense.amount_paise / 100,
+      expense.title, expense.note, byWallet && walletLabel(expense, event.trip_members), expense.amount_paise / 100,
       event.expense_categories.find(category => category.id === expense.category_id)?.name,
       ...payers.map(payer => event.trip_members.find(member => member.id === payer.member_id)?.name),
     ].filter(Boolean).join(' ').toLowerCase().includes(search)

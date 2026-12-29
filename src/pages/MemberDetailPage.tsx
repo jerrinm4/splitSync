@@ -12,6 +12,8 @@ import { useTripAccess } from '@/features/trips/hooks/useTripAccess'
 import { useUpdateMember, useDeleteMember } from '@/features/members/hooks/useMembers'
 import { useManageFunds } from '@/features/funds/hooks/useFunds'
 import { useUpdateExpense } from '@/features/expenses/hooks/useExpenses'
+import { CashCard } from '@/components/funds/CashCard'
+import { WithdrawLimit } from '@/components/funds/WalletSplit'
 import { ExpectedAmount, FillAmountLeft } from '@/components/members/ExpectedAmount'
 import { calculateMemberBalances } from '@/lib/balances'
 import { expectedByMember } from '@/lib/expected'
@@ -131,8 +133,8 @@ export default function MemberDetailPage() {
     }
   }
 
-  const hasFinancialHistory = memberFunds.length > 0 || trip?.expenses.some(expense =>
-    expense.paid_by_member_id === memberId || expense.expense_payers?.some(payer => payer.member_id === memberId) || expense.expense_splits?.some(split => split.member_id === memberId)
+  const hasFinancialHistory = memberFunds.length > 0 || trip?.cash_handovers?.some(handover => handover.member_id === memberId) || trip?.expenses.some(expense =>
+    expense.paid_by_member_id === memberId || expense.cash_member_id === memberId || expense.expense_payers?.some(payer => payer.member_id === memberId) || expense.expense_splits?.some(split => split.member_id === memberId)
   )
 
   const handleDeleteMember = () => setOpenDeleteConfirm(true)
@@ -315,6 +317,7 @@ export default function MemberDetailPage() {
                               <FormControl><Input type="number" step="0.01" min="0" placeholder="0.00" {...field} className="pl-7 bg-background/50 border-border/50 font-bold rounded-xl h-10 focus-visible:ring-primary/50" /></FormControl>
                             </div>
                           {actionType === 'ADD' && <FillAmountLeft value={expected} currency={trip?.currency} onFill={paise => form.setValue('amountString', amountText(paise), { shouldValidate: true })} />}
+                          {actionType === 'REMOVE' && trip && <WithdrawLimit trip={trip} />}
                           <FormMessage />
                         </FormItem>
                       )}
@@ -345,6 +348,8 @@ export default function MemberDetailPage() {
           </div>}
         </div>
       </div>
+
+      {trip && <CashCard trip={trip} access={access} memberId={memberId} />}
 
       <Tabs defaultValue="expenses" className="w-full mt-2">
         <TabsList className="grid w-full grid-cols-2 bg-muted/30 p-1 rounded-2xl backdrop-blur-md border border-border/50 h-auto">

@@ -73,6 +73,14 @@ describe('activity descriptions', () => {
     expect(describeActivity(log({ entity_type: 'UPI', before_data: { upi_id: 'a@bank' }, after_data: { upi_id: 'b@bank' } }), trip).changes).toEqual([{ label: 'UPI ID', from: 'a@bank', to: 'b@bank' }])
   })
 
+  it('explains wallet money given to people, and whose money paid', () => {
+    const cash = (action: string, note = '') => describeActivity(log({ entity_type: 'CASH', entity_id: 'c1', action, after_data: { amount_paise: 700000, note, member_id: 'm', member_name: 'Maya' } }), trip)
+    expect(cash('GIVE_CASH', 'Groceries')).toMatchObject({ kind: 'ADDED', verb: 'gave wallet money', subject: 'to Maya', amount: '₹7,000', details: [{ label: 'Note', value: 'Groceries' }] })
+    expect(cash('RETURN_CASH')).toMatchObject({ kind: 'CHANGED', verb: 'took back wallet money', subject: 'from Maya', details: [] })
+    expect(describeActivity(log({ before_data: snapshot(), after_data: snapshot({ cash_member_id: 'm', cash_member_name: 'Maya' }) }), trip).changes)
+      .toEqual([{ label: 'Paid by', from: 'Shared wallet', to: 'Shared wallet (Maya)' }])
+  })
+
   it('names the person and finds entries by changed values', () => {
     const entry = log({ before_data: snapshot(), after_data: snapshot({ amount_paise: 45000 }) })
     expect(activityActor(entry, 'u1')).toBe('You')

@@ -77,6 +77,8 @@ export async function sendOperation({ id: requestId, tripId, operation: op }: Ou
         p_title: fields.title, p_amount_paise: fields.amount_paise, p_expense_date: fields.expense_date, p_payment_source: fields.payment_source,
         p_paid_by_member_id: fields.paid_by_member_id, p_split_method: fields.split_method, p_note: fields.note || '', p_splits: fields.expense_splits,
         p_payers: fields.expense_payers.length ? fields.expense_payers : null, p_receipt_url: fields.receipt_url, p_is_paid: fields.is_paid, p_category_id: fields.category_id,
+        // Not sent when unknown, and then the server keeps the person that is saved.
+        p_cash_member_id: fields.cash_member_id,
       }
       return check(op.kind === 'expense.create'
         ? await supabase.rpc('create_expense', { ...values, p_trip_id: tripId, p_id: op.id, p_idempotency_key: requestId })
@@ -85,6 +87,9 @@ export async function sendOperation({ id: requestId, tripId, operation: op }: Ou
     case 'expense.delete': return deleteRow('expenses', op.id, op.expectedVersion)
     case 'fund': return check(await supabase.rpc(op.action === 'ADD' ? 'add_funds' : 'remove_funds', {
       p_trip_id: tripId, p_member_id: op.memberId, p_amount_paise: op.amountPaise, p_note: op.note, p_idempotency_key: requestId,
+    }))
+    case 'cash': return check(await supabase.rpc('move_cash', {
+      p_trip_id: tripId, p_member_id: op.memberId, p_type: op.action, p_amount_paise: op.amountPaise, p_note: op.note, p_idempotency_key: requestId,
     }))
     case 'member.create': return check(await supabase.from('trip_members').insert({ id: op.id, trip_id: tripId, name: op.name, note: op.note }), DUPLICATE)
     case 'member.update': return updateRow('trip_members', op.id, op.changes)

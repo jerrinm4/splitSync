@@ -21,7 +21,7 @@ vi.mock('@/lib/supabase', () => ({
 }))
 vi.mock('@/lib/offline/send', async importOriginal => ({ ...await importOriginal<typeof import('@/lib/offline/send')>(), sendOperation: send }))
 
-const { applyEntries, applyOperation } = await import('@/lib/offline/operations')
+const { applyEntries, applyOperation, describeOperation } = await import('@/lib/offline/operations')
 const { SendError, toSendError } = await import('@/lib/offline/send')
 const outbox = await import('@/lib/offline/outbox')
 const { saveUser } = await import('@/lib/offline/session')
@@ -56,12 +56,22 @@ describe('changes shown on top of the saved trip', () => {
   it('gives the same result when the server already has the change', () => {
     const changes: Operation[] = [
       { kind: 'expense.create', id: 'e2', fields }, { kind: 'fund', id: 'f1', action: 'ADD', memberId: 'm1', amountPaise: 500, note: '' },
+      { kind: 'cash', id: 'c1', action: 'GIVE', memberId: 'm1', amountPaise: 500, note: '' }, { kind: 'expense.create', id: 'e3', fields: { ...fields, cash_member_id: 'm1' } },
       { kind: 'member.create', id: 'm2', name: 'Rohan' }, { kind: 'group.create', id: 'g1', name: 'Car', memberIds: ['m1'] }, { kind: 'group.create', id: 'g2', name: 'Veg', memberIds: [], amountPaise: 50000 }, { kind: 'expense.delete', id: 'e1', title: 'Dinner' },
     ]
     for (const operation of changes) {
       const once = applyOperation(trip, entry(operation))
       expect(applyOperation(once, entry(operation)), operation.kind).toEqual(once)
     }
+  })
+  it('keeps whose money paid when a change does not say', () => {
+    const held = { ...trip, expenses: trip.expenses.map(expense => ({ ...expense, cash_member_id: 'm1' })) }
+    expect(applyOperation(held, entry(edit('Late dinner'))).expenses[0]).toMatchObject({ title: 'Late dinner', cash_member_id: 'm1' })
+    expect(applyOperation(held, entry({ kind: 'expense.update', id: 'e1', fields: { ...fields, cash_member_id: null } })).expenses[0]!.cash_member_id).toBeNull()
+  })
+  it('describes money given and taken back', () => {
+    const cash = (action: 'GIVE' | 'RETURN') => entry({ kind: 'cash', id: 'c1', action, memberId: 'm1', amountPaise: 700000, note: '' })
+    expect([describeOperation(cash('GIVE'), trip), describeOperation(cash('RETURN'), trip)]).toEqual(['Give ₹7,000 to Maya', 'Take back ₹7,000 from Maya'])
   })
   it('builds later edits on earlier ones and hides a change that needs attention', () => {
     const first = entry(edit('First')); const second = entry(edit('Second', 4), { id: 'request-2', order: 2 })

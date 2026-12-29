@@ -284,6 +284,16 @@ try {
   await login(owner)
   const othersExpense = await addExpense()
   await db.query("SELECT add_funds($1::uuid, $2::uuid, 5000::bigint, '', $3::uuid)", [event, asha, crypto.randomUUID()])
+  const moveCash = (type, amount, { member = asha, key = crypto.randomUUID(), note = '' } = {}) => db.query('SELECT move_cash($1::uuid, $2::uuid, $3, $4::bigint, $5, $6::uuid) AS id', [event, member, type, amount, note, key])
+  /** A wallet expense. Leave out `cash` to call it like an app version that does not know about held money. */
+  const buy = async (amount, cash, paid = true) => (await db.query(`SELECT create_expense(p_trip_id => $1::uuid, p_title => 'Snacks', p_amount_paise => $2::bigint, p_expense_date => '2026-12-29'::date,
+    p_payment_source => 'TRIP_WALLET', p_paid_by_member_id => NULL::uuid, p_split_method => 'EQUAL', p_note => '', p_idempotency_key => $3::uuid, p_splits => $4::jsonb, p_is_paid => $5::boolean${cash === undefined ? '' : ', p_cash_member_id => $6::uuid'}) AS id`,
+  [event, amount, crypto.randomUUID(), JSON.stringify([{ member_id: ravi, amount_paise: amount }]), paid, ...(cash === undefined ? [] : [cash])])).rows[0].id
+  const editBuy = (expense, amount, cash, source = 'TRIP_WALLET') => db.query(`SELECT update_expense(p_expense_id => $1::uuid, p_title => 'Snacks', p_amount_paise => $2::bigint, p_expense_date => '2026-12-29'::date,
+    p_payment_source => $3, p_paid_by_member_id => $4::uuid, p_split_method => 'EQUAL', p_note => '', p_splits => $5::jsonb${cash === undefined ? '' : ', p_cash_member_id => $6::uuid'})`,
+  [expense, amount, source, source === 'MEMBER' ? ravi : null, JSON.stringify([{ member_id: ravi, amount_paise: amount }]), ...(cash === undefined ? [] : [cash])])
+  await moveCash('GIVE', 1000)
+  const othersPurchase = await buy(100, asha)
   await db.query("SELECT add_trip_admin_by_email($1::uuid, 'admin@example.test', $2::text[])", [event, ['expenses.add']])
   await login(admin)
   const ownExpense = await addExpense()
@@ -324,6 +334,12 @@ try {
     'categories.delete': row('DELETE FROM expense_categories WHERE id = $1', [category]),
     'wallet.add': () => funds('add_funds'),
     'wallet.withdraw': () => funds('remove_funds'),
+    'give wallet money': () => moveCash('GIVE', 100),
+    'take wallet money back': () => moveCash('RETURN', 100),
+    'buy with held money': () => buy(100, asha),
+    'change whose money paid': () => editBuy(othersPurchase, 100, null),
+    'give money directly': row("INSERT INTO cash_handovers (trip_id, member_id, type, amount_paise, idempotency_key, created_by) VALUES ($1, $2, 'GIVE', 1, gen_random_uuid(), auth.uid())", [event, asha]),
+    'clear whose money paid directly': row('DELETE FROM expense_cash WHERE expense_id = $1', [othersPurchase]),
     'delete wallet entry': row('DELETE FROM fund_transactions WHERE trip_id = $1', [event]),
     'rename event': row("UPDATE trips SET name = 'x', kind = 'WEDDING' WHERE id = $1", [event]),
     'change rounding': row("UPDATE trips SET rounding_mode = 'CEIL', show_estimated_per_head = false, per_head_paise = 50000 WHERE id = $1", [event]),
@@ -344,6 +360,8 @@ try {
     'edit own directly': ['expenses.edit', 'expenses.edit_own'], 'edit other directly': ['expenses.edit'],
     'delete own': ['expenses.delete', 'expenses.delete_own'], 'delete other': ['expenses.delete'],
     'change own payers': ['expenses.edit', 'expenses.edit_own'], 'add own payer': ['expenses.edit', 'expenses.edit_own'], 'add other payer': ['expenses.edit'],
+    'give wallet money': ['wallet.withdraw'], 'take wallet money back': ['wallet.add'], 'buy with held money': ['expenses.add'],
+    'change whose money paid': ['expenses.edit'], 'give money directly': ['wallet.withdraw'], 'clear whose money paid directly': ['expenses.edit'],
     'add group': ['members.add'], 'edit group': ['members.edit'], 'delete group': ['members.delete'], 'delete wallet entry': [],
     'rename event': ['settings'], 'change rounding': ['settings'], 'turn sharing off': ['sharing'], 'change link and PIN': ['sharing'],
     'add receipt': ['expenses.add', 'expenses.edit', 'expenses.edit_own'], 'delete receipt': ['expenses.edit'],
@@ -365,7 +383,8 @@ try {
       const expected = (needs[write] || [write]).some(key => permissions.includes(key))
       assert.equal(await allowed(run), expected, `${name}: ${write} should be ${expected ? 'allowed' : 'refused'}`)
     }
-    assert.equal((await db.query('SELECT count(*)::int AS n FROM expenses WHERE trip_id = $1', [event])).rows[0].n, 2, `${name}: can still see the event`)
+    assert.equal((await db.query('SELECT count(*)::int AS n FROM expenses WHERE trip_id = $1', [event])).rows[0].n, 3, `${name}: can still see the event`)
+    assert.equal((await db.query('SELECT (SELECT count(*) FROM cash_handovers)::int + (SELECT count(*) FROM expense_cash)::int AS n')).rows[0].n, 2, `${name}: can see who holds wallet money`)
   }
   await login(owner)
   for (const [write, run] of Object.entries(writes)) {
@@ -400,7 +419,70 @@ try {
   await db.query('DELETE FROM trip_admins WHERE trip_id = $1 AND user_id = $2', [event, outsider])
   await login(outsider)
   for (const [write, run] of Object.entries(writes)) assert.equal(await allowed(run), false, `someone who is not a co-admin cannot: ${write}`)
-  console.log(`Database checks passed: ${migrations.length} migrations; owner/admin writes, idempotency, input validation, stale edits, RLS, PIN sharing, receipt ownership, history protection, wallet refunds, activity details, paging, UPI access and ${accessLists.length} co-admin access lists.`)
+  const heldRows = 'SELECT (SELECT count(*) FROM cash_handovers)::int + (SELECT count(*) FROM expense_cash)::int AS n'
+  assert.equal((await db.query(heldRows)).rows[0].n, 0, 'outsiders cannot see who holds wallet money')
+  await login('', 'anon', { 'x-share-token': 'preset-token' })
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM expenses')).rows[0].n, 3, 'the shared link still shows the expenses')
+  for (const table of ['cash_handovers', 'expense_cash']) await assert.rejects(db.query(`SELECT * FROM ${table}`), /permission denied/, `the shared link cannot read ${table}`)
+  for (const call of ['wallet_in_hand($1::uuid)', 'cash_left($1::uuid, $1::uuid)']) await assert.rejects(db.query(`SELECT ${call}`, [event]), /permission denied/)
+  await assert.rejects(moveCash('GIVE', 1), /permission denied/)
+
+  // Wallet money given to a buyer. Starts with 5000 in the wallet, 1000 given to Asha and 100 of that spent.
+  await login(owner)
+  const held = async (member = asha) => {
+    const { hand, left } = (await db.query('SELECT wallet_in_hand($1::uuid) AS hand, cash_left($1::uuid, $2::uuid) AS left', [event, member])).rows[0]
+    return [Number(hand), Number(left)]
+  }
+  assert.deepEqual(await held(), [4000, 900], 'a purchase uses the money of the person who holds it, not the wallet')
+  await assert.rejects(moveCash('GIVE', 4001), /not enough money in the wallet/)
+  await assert.rejects(moveCash('RETURN', 901), /does not have that much/)
+  await assert.rejects(moveCash('RETURN', 1, { member: ravi }), /does not have that much/)
+  for (const amount of [0, -5]) for (const type of ['GIVE', 'RETURN']) await assert.rejects(moveCash(type, amount), /Invalid amount/)
+  await assert.rejects(moveCash('LEND', 5), /Invalid type/)
+  await assert.rejects(moveCash('GIVE', 5, { member: foreign }), /Members must belong/)
+  await assert.rejects(buy(100, foreign), /Members must belong/)
+  await assert.rejects(db.query("SELECT remove_funds($1::uuid, $2::uuid, 4001::bigint, '', $3::uuid)", [event, asha, crypto.randomUUID()]), /Insufficient funds/, 'money people hold cannot be withdrawn')
+  const giveKey = crypto.randomUUID()
+  const giveId = (await moveCash('GIVE', 4000, { member: ravi, key: giveKey, note: 'Groceries' })).rows[0].id
+  assert.equal((await moveCash('GIVE', 4000, { member: ravi, key: giveKey })).rows[0].id, giveId, 'giving twice with one key is idempotent')
+  assert.deepEqual([await held(), await held(ravi)], [[0, 900], [0, 4000]])
+  const eventHistory = async entity => (await db.query('SELECT * FROM get_trip_audit_logs($1::uuid, $2::uuid)', [event, entity])).rows
+  assert.deepEqual((await eventHistory(giveId)).map(entry => [entry.entity_type, entry.action, entry.after_data.member_name, entry.after_data.amount_paise, entry.after_data.note]), [['CASH', 'GIVE_CASH', 'Ravi', 4000, 'Groceries']])
+  await moveCash('RETURN', 4000, { member: ravi })
+  assert.deepEqual(await held(ravi), [4000, 0])
+
+  // Spending more than was given is recorded, and giving the difference settles it.
+  const large = await buy(1000, asha)
+  assert.deepEqual(await held(), [4000, -100])
+  await assert.rejects(moveCash('RETURN', 1), /does not have that much/)
+  await moveCash('GIVE', 100)
+  assert.deepEqual(await held(), [3900, 0])
+  await buy(500, asha, false)
+  assert.deepEqual(await held(), [3900, 0], 'an estimate does not use held money')
+
+  const holder = async expense => (await db.query('SELECT member_id FROM expense_cash WHERE expense_id = $1', [expense])).rows[0]?.member_id
+  await editBuy(large, 600)
+  assert.equal(await holder(large), asha, 'an edit from an older app version keeps the person')
+  assert.deepEqual(await held(), [3900, 400])
+  await editBuy(large, 600, ravi)
+  assert.deepEqual([await holder(large), await held(), await held(ravi)], [ravi, [3900, 1000], [3900, -600]])
+  const [changed] = await eventHistory(large)
+  assert.deepEqual([changed.before_data.cash_member_name, changed.after_data.cash_member_name], ['Asha', 'Ravi'], 'history shows whose money paid')
+  await editBuy(large, 600, null)
+  assert.deepEqual([await holder(large), await held()], [undefined, [3300, 1000]], 'NULL means straight from the wallet')
+  assert.ok(!('cash_member_id' in (await eventHistory(large))[0].after_data))
+  await editBuy(large, 600, asha)
+  await editBuy(large, 600, asha, 'MEMBER')
+  assert.deepEqual([await holder(large), await held()], [undefined, [3900, 1000]], 'an expense a member paid never uses held money')
+  await assert.rejects(db.query('INSERT INTO expense_cash (expense_id, member_id) VALUES ($1, $2)', [large, asha]), /Only a wallet expense/)
+
+  for (const change of ['UPDATE cash_handovers SET amount_paise = 1', 'DELETE FROM cash_handovers', 'UPDATE expense_cash SET member_id = NULL']) await assert.rejects(db.query(change), /permission denied/, 'even the owner cannot rewrite who held money')
+  await moveCash('GIVE', 1, { member: spare })
+  await assert.rejects(db.query('DELETE FROM trip_members WHERE id = $1', [spare]), /financial history/, 'a member who held money can only be disabled')
+  await db.query('DELETE FROM trips WHERE id = $1', [event])
+  await db.exec('RESET ROLE')
+  assert.equal((await db.query(heldRows)).rows[0].n, 0, 'deleting the event removes its held money too')
+  console.log(`Database checks passed: ${migrations.length} migrations; owner/admin writes, idempotency, input validation, stale edits, RLS, PIN sharing, receipt ownership, history protection, wallet refunds, money with people, activity details, paging, UPI access and ${accessLists.length} co-admin access lists.`)
 } finally {
   await db.close()
 }

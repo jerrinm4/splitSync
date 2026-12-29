@@ -16,6 +16,8 @@ Supabase provides authentication, PostgreSQL and receipt storage. The browser us
 | `expense_splits` | Each member's share of an expense |
 | `expense_payers` | Contributions from one or more paying members |
 | `fund_transactions` | Money added to or refunded from the trip wallet |
+| `cash_handovers` | Shared wallet money given to a member who buys for the event, or taken back |
+| `expense_cash` | The member whose held wallet money paid an expense |
 | `expense_categories` | Category labels, colors and estimated budgets |
 | `audit_logs` | Who added, changed or deleted what, with values before and after |
 | `trip_upi_settings` | One optional UPI request per trip: payee, amount, note and display switches |
@@ -27,6 +29,10 @@ The app supports INR. All stored amounts use integer paise; formatting divides b
 `calculateMemberBalances` uses paid, active expenses. A member's balance is their direct payments plus net wallet contributions minus their expense shares. Positive means money to receive; negative means money owed. This is a balance summary, not a peer-to-peer settlement ledger.
 
 Wallet balance is additions minus refunds minus paid wallet expenses. Estimates appear in planning summaries and do not change actual balances. Display rounding does not change stored financial records.
+
+Money given to a member (`cash_handovers`) only moves inside the wallet, so it never changes the wallet balance or anyone's balance. A purchase with it is a normal wallet expense that also has an `expense_cash` row. `src/lib/cash.ts` works out what each person was given, spent, returned and has left, and how much is really in the wallet; `wallet_in_hand` and `cash_left` in the database must give the same answers. `move_cash` and `remove_funds` refuse to use more than is in the wallet, or to take back more than someone has. Spending more than was given is allowed, because it already happened: the amount left goes below zero, and giving the difference settles it. Handovers cannot be edited or deleted; the opposite entry corrects a mistake.
+
+`expense_cash` is a separate table and not a column on `expenses`, because shared-link visitors can read every expense column. They can read neither of these tables. CSV and PDF files leave the person out too, since they are often sent to others; the JSON backup includes it. `update_expense` keeps the saved person when `p_cash_member_id` is not sent, which is how older app versions behave, and clears it when NULL is sent.
 
 Expected amounts (`trip_member_groups.amount_paise` and `trips.per_head_paise`) are targets. `src/lib/expected.ts` compares them with what each active member has put in: direct payments plus net wallet contributions. They never change balances, splits or the wallet. A person has one amount: saving a group with an amount takes its people out of other groups with an amount. The app does this, not the database, because offline changes arrive one at a time. If two co-admins still put someone in two such groups, the older group counts. Groups without an amount only pick people for a split and may overlap.
 
@@ -54,8 +60,8 @@ Query invalidation refreshes the relevant trip after mutations. Shared-link clie
 - **Reading:** `cache.ts` saves the query cache in IndexedDB. While online, `useSaveTripsForOffline` also loads trips that were never opened. Signed receipt links and shared-link data are never saved; the shared query key contains the PIN.
 - **Login:** `session.ts` keeps the last signed-in user, so an expired login that cannot be renewed offline does not close the app. Queries call `requireSession` first, because an anonymous request returns an empty list that would replace the saved trips.
 - **Writing:** hooks turn a change into an `Operation` (`operations.ts`). `outbox.ts` stores it in IndexedDB, then sends changes one at a time, in order, under a browser-wide lock. `useTrip` shows waiting changes on top of the last server data, so a refresh cannot hide them.
-- **Waiting:** a form closes as soon as its change is stored on the device; a later refusal goes to "Needs attention". `needsAnswer` lists the changes that wait for the server, such as withdrawals and deletes, because it may refuse them for a reason the device cannot know. Changing several expenses at once waits too.
-- **Repeats:** new rows get their ID on the device. `create_expense`, `add_funds` and `remove_funds` use an idempotency key, and `update_expense` uses a mutation ID, so repeating a request whose reply was lost changes nothing.
+- **Waiting:** a form closes as soon as its change is stored on the device; a later refusal goes to "Needs attention". `needsAnswer` lists the changes that wait for the server, such as withdrawals, money given to people and deletes, because it may refuse them for a reason the device cannot know. Changing several expenses at once waits too.
+- **Repeats:** new rows get their ID on the device. `create_expense`, `add_funds`, `remove_funds` and `move_cash` use an idempotency key, and `update_expense` uses a mutation ID, so repeating a request whose reply was lost changes nothing.
 - **Messages:** a normal online save shows nothing. One lost request is tried again after 3 seconds without a message. "Waiting to sync" appears offline, after a second failure, or when a save takes over 10 seconds. Saves give up after 30 seconds, because one stuck request would hold up all later changes.
 - **Conflicts:** expense edits and deletes carry the version they were based on. A mismatch goes to "Needs attention" with Keep mine or Discard mine. Members, categories, groups and trip settings have no version, so the last change to arrive wins.
 - **Refusals:** if the server refuses a change while the form is open, the form shows the reason. If it was sent later, it goes to "Needs attention".

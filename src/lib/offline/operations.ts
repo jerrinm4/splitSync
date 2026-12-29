@@ -1,9 +1,9 @@
 import { formatMoney } from '@/lib/money'
-import type { Category, Expense, ExpenseShare, FundTransaction, TripDetails, TripMember, Trip, UpiSettings } from '@/types/trip'
+import type { CashHandover, Category, Expense, ExpenseShare, FundTransaction, TripDetails, TripMember, Trip, UpiSettings } from '@/types/trip'
 
 /** Expense values in the same shape as a database row, so they can be shown and sent unchanged. */
 export type ExpenseFields = Pick<Expense, 'title' | 'amount_paise' | 'expense_date' | 'payment_source' | 'paid_by_member_id'
-  | 'split_method' | 'note' | 'receipt_url' | 'is_paid' | 'category_id'> & { expense_splits: ExpenseShare[]; expense_payers: ExpenseShare[] }
+  | 'split_method' | 'note' | 'receipt_url' | 'is_paid' | 'category_id' | 'cash_member_id'> & { expense_splits: ExpenseShare[]; expense_payers: ExpenseShare[] }
 export interface PendingReceipt { path: string; file: Blob }
 
 /** Every change that can be made without internet. Creating a trip, sharing and co-admins are not here on purpose. */
@@ -12,6 +12,7 @@ export type Operation =
   | { kind: 'expense.update'; id: string; fields: ExpenseFields; expectedVersion?: number; receipt?: PendingReceipt }
   | { kind: 'expense.delete'; id: string; title: string; expectedVersion?: number }
   | { kind: 'fund'; id: string; action: 'ADD' | 'REMOVE'; memberId: string; amountPaise: number; note: string }
+  | { kind: 'cash'; id: string; action: CashHandover['type']; memberId: string; amountPaise: number; note: string }
   | { kind: 'member.create'; id: string; name: string; note?: string }
   | { kind: 'member.update'; id: string; changes: Partial<Pick<TripMember, 'name' | 'note' | 'status'>> }
   | { kind: 'member.delete'; id: string }
@@ -25,7 +26,7 @@ export type Operation =
   | { kind: 'upi.save'; id: string; values: Omit<UpiSettings, 'trip_id'> }
 
 /** Changes the server may refuse for a reason this phone cannot know, such as too little money in the wallet. */
-export const needsAnswer = (op: Operation) => op.kind === 'trip.update' || op.kind === 'upi.save' || op.kind.endsWith('.delete') || (op.kind === 'fund' && op.action === 'REMOVE')
+export const needsAnswer = (op: Operation) => op.kind === 'trip.update' || op.kind === 'upi.save' || op.kind === 'cash' || op.kind.endsWith('.delete') || (op.kind === 'fund' && op.action === 'REMOVE')
 
 export interface OutboxEntry {
   /** Also sent to the server, which uses it to ignore a repeated request. */
@@ -74,6 +75,15 @@ export function applyOperation(trip: TripDetails, entry: OutboxEntry, pending = 
       } as FundTransaction
       return { ...trip, fund_transactions: [...trip.fund_transactions, fund] }
     }
+    case 'cash': {
+      const handovers = trip.cash_handovers || []
+      if (handovers.some(handover => handover.idempotency_key === entry.id)) return trip
+      const handover: CashHandover = {
+        id: op.id, trip_id: trip.id, member_id: op.memberId, type: op.action, amount_paise: op.amountPaise, note: op.note,
+        occurred_at: createdAt, created_at: createdAt, created_by: userId, idempotency_key: entry.id, ...mark,
+      }
+      return { ...trip, cash_handovers: [...handovers, handover] }
+    }
     case 'member.create': {
       const member = { id: op.id, trip_id: trip.id, name: op.name, note: op.note ?? null, status: 'ACTIVE', created_at: createdAt, updated_at: createdAt, ...mark } as TripMember
       return trip.trip_members.some(item => item.id === op.id) ? trip : { ...trip, trip_members: [...trip.trip_members, member] }
@@ -121,6 +131,10 @@ export function describeOperation(entry: OutboxEntry, trip?: TripDetails): strin
     case 'expense.update': return `Change expense ${op.fields.title}, ${formatMoney(op.fields.amount_paise)}`
     case 'expense.delete': return `Delete expense ${op.title}`
     case 'fund': return `${op.action === 'ADD' ? 'Add' : 'Withdraw'} ${formatMoney(op.amountPaise)} for ${name(trip?.trip_members, op.memberId, 'a member')}`
+    case 'cash': {
+      const person = name(trip?.trip_members, op.memberId, 'a member')
+      return op.action === 'GIVE' ? `Give ${formatMoney(op.amountPaise)} to ${person}` : `Take back ${formatMoney(op.amountPaise)} from ${person}`
+    }
     case 'member.create': return `Add member ${op.name}`
     case 'member.update': return `Change member ${op.changes.name || name(trip?.trip_members, op.id, '')}`
     case 'member.delete': return `Delete member ${name(trip?.trip_members, op.id, '')}`

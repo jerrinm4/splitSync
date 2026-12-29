@@ -12,6 +12,13 @@ export type ExpenseShare = { member_id: string; amount_paise: number }
 export type Expense = Row<'expenses'> & {
   expense_splits: ExpenseShare[]
   expense_payers: ExpenseShare[]
+  /** The member whose held wallet money paid this. Missing on copies saved before money could be given to people. */
+  cash_member_id?: string | null
+} & Pending
+/** Shared wallet money given to a member to buy things, or taken back. */
+export type CashHandover = {
+  id: string; trip_id: string; member_id: string; type: 'GIVE' | 'RETURN'; amount_paise: number; note: string | null
+  occurred_at: string; created_at: string; created_by: string; idempotency_key: string
 } & Pending
 export type MemberGroup = Row<'trip_member_groups'> & { /** What each person in it should pay. Empty when it is only used to pick people. */ amount_paise?: number | null }
 export type Trip = Row<'trips'> & { kind?: EventKind; /** What everyone outside a group with an amount should pay. */ per_head_paise?: number | null; show_estimated_per_head?: boolean; rounding_mode?: 'PAISE' | 'FLOOR' | 'CEIL' }
@@ -23,6 +30,8 @@ export type TripDetails = Trip & {
   expense_categories: Category[]
   expenses: Expense[]
   fund_transactions: FundTransaction[]
+  /** Missing on the shared page, and on copies saved before money could be given to people. */
+  cash_handovers?: CashHandover[]
 }
 export interface UpiSettings {
   trip_id: string

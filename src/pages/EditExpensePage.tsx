@@ -52,7 +52,8 @@ export default function EditExpensePage() {
         receiptUrl: data.receiptUrl,
         receiptFile: data.receiptFile,
         isPaid: data.isPaid,
-        categoryId: data.categoryId
+        categoryId: data.categoryId,
+        cashMemberId: data.cashMemberId
       })
 
       toast({ title: 'Expense updated successfully' })

@@ -40,7 +40,7 @@ export const ACCESS_AREAS: AccessArea[] = [
   },
   { label: 'People and groups', actions: [{ label: 'Add', key: 'members.add' }, { label: 'Edit', key: 'members.edit' }, { label: 'Delete', key: 'members.delete' }] },
   { label: 'Categories and budgets', actions: [{ label: 'Add', key: 'categories.add' }, { label: 'Edit', key: 'categories.edit' }, { label: 'Delete', key: 'categories.delete' }] },
-  { label: 'Shared wallet', actions: [{ label: 'Add money', key: 'wallet.add' }, { label: 'Withdraw', key: 'wallet.withdraw' }] },
+  { label: 'Shared wallet', help: 'Withdraw also allows giving money to someone who buys. Add money also allows taking it back.', actions: [{ label: 'Add money', key: 'wallet.add' }, { label: 'Withdraw', key: 'wallet.withdraw' }] },
   { label: 'Event settings', help: 'Name, type, note, rounding and estimates', actions: [{ label: 'Can change', key: 'settings' }] },
   { label: 'Shared link and PIN', actions: [{ label: 'Can change', key: 'sharing' }] },
 ]

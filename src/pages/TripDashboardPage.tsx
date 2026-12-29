@@ -1,7 +1,8 @@
 import { LoadError } from '@/components/layout/LoadError'
 import { fromDateOnly } from '@/lib/dates'
 import { CollectionCard } from '@/components/events/CollectionCard'
-import { calculateWalletBalance } from '@/lib/balances'
+import { WalletSplit } from '@/components/funds/WalletSplit'
+import { walletSplit } from '@/lib/cash'
 import { useState, useMemo } from 'react'
 import { useParams, Link, useNavigate } from '@tanstack/react-router'
 import { useTrip, useDeleteTrip } from '@/features/trips/hooks/useTrip'
@@ -67,7 +68,7 @@ export default function TripDashboardPage() {
   if (isLoading) return <div className="flex h-full items-center justify-center"><div className="animate-pulse text-primary font-medium">Loading dashboard...</div></div>
   if (error || !trip) return <LoadError retry={refetch} />
 
-  const walletBalance = calculateWalletBalance(trip.expenses, trip.fund_transactions);
+  const { total: walletBalance, withPeople, toPayBack } = walletSplit(trip);
 
   const paidExpenses = allExpenses.filter(e => e.is_paid !== false)
   const totalPaid = paidExpenses.reduce((acc, exp) => acc + exp.amount_paise, 0)
@@ -165,6 +166,7 @@ export default function TripDashboardPage() {
             <h2 className="text-4xl md:text-5xl font-black tracking-tight">
               {formatMoney(walletBalance)}
             </h2>
+            {(withPeople > 0 || toPayBack > 0) && <Link to="/trips/$tripId/funds" params={{ tripId: trip.id }} className="block w-fit rounded underline-offset-4 hover:underline"><WalletSplit trip={trip} className="pt-1" /></Link>}
           </div>
 
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 bg-muted/50 p-4 rounded-2xl border border-border/50 backdrop-blur-sm">

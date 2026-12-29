@@ -1,10 +1,18 @@
 import { useMemo } from 'react'
 import { queryOptions, useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import type { Trip, TripDetails } from '@/types/trip'
+import type { Expense, Trip, TripDetails } from '@/types/trip'
 import { supabase } from '@/lib/supabase'
 import { applyEntries } from '@/lib/offline/operations'
 import { discardForTrip, submitOperation, useOutbox } from '@/lib/offline/outbox'
 import { requireSession } from '@/lib/offline/session'
+
+type Holder = { member_id: string }
+type SavedExpense = Expense & { expense_cash?: Holder | Holder[] | null }
+
+/** Whose held money paid is stored apart from the expense, so the shared link cannot read it. Here it joins the expense again. */
+export function withCashHolders(trip: Omit<TripDetails, 'expenses'> & { expenses: SavedExpense[] }): TripDetails {
+  return { ...trip, expenses: trip.expenses.map(({ expense_cash, ...expense }) => ({ ...expense, cash_member_id: [expense_cash].flat()[0]?.member_id ?? null })) }
+}
 
 export const tripQuery = (tripId: string) => queryOptions({
   queryKey: ['trips', tripId],
@@ -21,16 +29,18 @@ export const tripQuery = (tripId: string) => queryOptions({
         expenses (
           *,
           expense_splits (*),
-          expense_payers (*)
+          expense_payers (*),
+          expense_cash (member_id)
         ),
-        fund_transactions (*)
+        fund_transactions (*),
+        cash_handovers (*)
       `)
       .eq('id', tripId)
       .maybeSingle()
 
     if (error) throw error
     // Deleted, or access was removed: replace the saved copy too.
-    return data as TripDetails | null
+    return data && withCashHolders(data)
   },
   enabled: !!tripId
 })

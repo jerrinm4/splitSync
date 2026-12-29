@@ -20,6 +20,7 @@ import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
 import { useToast } from '@/hooks/use-toast'
 import { Checkbox } from '@/components/ui/checkbox'
+import { HeldAmount } from '@/components/funds/WalletSplit'
 import { ExpectedAmount } from '@/components/members/ExpectedAmount'
 import { AddPeopleFields } from '@/components/members/AddPeopleFields'
 import { CopyMenu } from '@/components/members/CopyMenu'
@@ -454,6 +455,7 @@ export default function MembersPage() {
                 </div>
 
                 <ExpectedAmount value={expected[member.id]} currency={trip.currency} className="px-4 pb-3" />
+                <HeldAmount trip={trip} memberId={member.id} className="px-4 pb-3" />
 
                 <div className="grid grid-cols-3 gap-px bg-border/30 border-t border-border/30">
                   <div className="bg-card px-3 py-2.5 text-center">
