@@ -7,7 +7,7 @@ Use this before publishing the repository or deploying the app. Local verificati
 - [ ] Rotate credentials that appeared in older commits, including OAuth and Supabase runtime credentials. Inspect historical database exports for private data.
 - [x] Replace the development branch history with a single clean release commit.
 - [ ] Address any older clones, forks, pull-request references and cached views containing sensitive data. See [Security](../SECURITY.md).
-- [ ] Confirm `.env`, `client_secret_*.json`, `dump.sql`, and `supabase/.temp/` are absent from the committed tree. Keep `.env.example` with placeholders only.
+- [ ] Confirm `.env`, `client_secret_*.json`, `dump.sql`, and `supabase/.temp/` are absent from the committed tree. Keep `.env.example` with placeholders only, and only the public Supabase URL and publishable key in `.env.production`.
 - [ ] Review `git diff --cached` and `git diff` before committing. Screenshots must use fictional data.
 - [ ] Enable the GitHub quality-check workflow and require it before merging release changes.
 
