@@ -54,6 +54,23 @@ beforeEach(async () => {
   online(true)
 })
 
+describe('a photo in a private Safari window, which keeps bytes but no files', () => {
+  it('is saved with its expense and sent as the same photo', async () => {
+    online(false)
+    writes.mockImplementationOnce(() => { throw new DOMException('Files are not supported', 'DataCloneError') })
+    await outbox.submitOperation('trip-1', { kind: 'expense.create', id: 'e2', fields, receipt: { path: 'trip-1/a.jpg', file: new Blob(['bill'], { type: 'image/jpeg' }) } })
+    expect(queue()[0]!.operation).toMatchObject({ receipt: { path: 'trip-1/a.jpg', file: { bytes: expect.anything(), type: 'image/jpeg' } } })
+    online(true)
+    await outbox.flushOutbox()
+    const { file } = send.mock.calls[0]![0].operation.receipt
+    expect([file instanceof Blob, file.type, file.size]).toEqual([true, 'image/jpeg', 4])
+  })
+  it('still says so when nothing can be saved', async () => {
+    writes.mockImplementationOnce(() => { throw new Error('Storage is full') })
+    await expect(outbox.submitOperation('trip-1', edit('Lunch'))).rejects.toThrow('Storage is full')
+  })
+})
+
 describe('changes shown on top of the saved trip', () => {
   it('gives the same result when the server already has the change', () => {
     const changes: Operation[] = [

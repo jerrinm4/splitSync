@@ -185,7 +185,11 @@ export async function setup(page: Page, signedIn = true, options: { theme?: stri
       if (method === 'PATCH') { const changes = route.request().postDataJSON(); writes.push(changes); matches.forEach(member => Object.assign(member, changes)) }
       result = method === 'GET' ? trip.trip_members : matches
     }
-    else if (url.pathname.endsWith('/expense_categories')) result = trip.expense_categories
+    else if (url.pathname.endsWith('/expense_categories')) {
+      // Kept like the real server does. Otherwise the list grows and shrinks again, and buttons move away under a click.
+      if (method === 'POST') { const category = route.request().postDataJSON(); eventOf(category.trip_id).expense_categories.push({ ...sampleTrip.expense_categories[0]!, ...category }) }
+      result = trip.expense_categories
+    }
     // Whose money paid is a table of its own, next to each expense.
     if (result === trip || created.includes(result as TripDetails)) {
       const event = result as TripDetails

@@ -131,6 +131,65 @@ test('the QR image and link can be sent from a phone, with every button on one l
   await audit(page)
 })
 
+test('each group with its own amount has its own QR code and link, and any other amount can be typed', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => { Object.assign(window, { copied: text }) } } })
+  })
+  const { trip, writes } = await setup(page, true, { upi: { ...upi, allow_amount_edit: true } })
+  const group = (id: number, name: string, amount_paise: number, member: number) => ({ id: `80000000-0000-4000-8000-00000000000${id}`, trip_id: tripId, name, amount_paise, member_ids: [trip.trip_members[member]!.id], created_at: `2026-09-0${id}T10:00:00Z`, updated_at: `2026-09-0${id}T10:00:00Z` })
+  trip.trip_member_groups = [group(1, 'With alcohol', 120000, 0), group(2, 'Without alcohol', 80000, 1)]
+  await page.setViewportSize({ width: 320, height: 740 })
+  await page.goto(`/trips/${tripId}/settings`)
+  await expect(page.getByText('Each group with its own amount also has its own QR code and link.')).toBeVisible()
+  await page.getByRole('button', { name: 'QR and link' }).click()
+  const dialog = page.getByRole('dialog', { name: 'UPI payment' })
+  const amounts = dialog.getByRole('group', { name: 'Amount', exact: true }).getByRole('button')
+  const picture = dialog.getByRole('img')
+  const link = async () => {
+    await dialog.getByRole('button', { name: 'Copy link' }).click()
+    return page.evaluate(() => { const { copied } = window as unknown as { copied: string }; const { pathname, search } = new URL(copied); return pathname + search })
+  }
+  await expect(amounts).toHaveText(['₹2,000', 'With alcohol', 'Without alcohol', 'Custom'])
+  await expect(picture).toHaveAccessibleName('UPI QR code to pay ₹2,000 to Maya')
+  expect(await link()).toBe('/p/pay0token0123456')
+  await audit(page)
+
+  // Only the one in view counts, however someone got there.
+  await amounts.nth(2).click()
+  await expect(picture).toHaveAccessibleName('UPI QR code to pay ₹800 to Maya')
+  await expect(picture).toBeInViewport({ ratio: 1 })
+  await expect(amounts.nth(2)).toHaveAttribute('aria-pressed', 'true')
+  const [download] = await Promise.all([page.waitForEvent('download'), dialog.getByRole('button', { name: 'Download' }).click()])
+  expect(download.suggestedFilename()).toMatch(/^Goa-Long-weekend-Without-alcohol-UPI-QR-.+\.png$/)
+  await dialog.getByRole('group', { name: 'Without alcohol' }).evaluate(track => { track.scrollTo({ left: track.scrollLeft - track.clientWidth * 0.7, behavior: 'instant' }) })
+  await expect(amounts.nth(1)).toHaveAttribute('aria-pressed', 'true')
+  await expect(picture).toHaveAccessibleName('UPI QR code to pay ₹1,200 to Maya')
+  expect(await link()).toBe('/p/pay0token0123456?amount=1200')
+
+  await amounts.nth(3).click()
+  await expect(dialog.getByRole('button', { name: 'Copy link' })).toBeDisabled()
+  const typed = dialog.getByLabel('Any amount (₹)')
+  await typed.fill('0')
+  await expect(dialog.getByRole('alert')).toContainText('at least ₹1')
+  await audit(page)
+  await typed.fill('650.50')
+  await expect(picture).toHaveAccessibleName('UPI QR code to pay ₹650.50 to Maya')
+  await expect(dialog.getByRole('button', { name: 'Download' })).toBeEnabled()
+  await audit(page)
+  expect(await link()).toBe('/p/pay0token0123456?amount=650.50')
+  expect(writes).toEqual([])
+
+  // The page behind the link asks for that amount. Anything else in the address is ignored.
+  await page.goto(await page.evaluate(() => (window as unknown as { copied: string }).copied))
+  await expect(page.getByRole('heading', { name: 'Pay Maya ₹650.50' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Pay ₹650.50' })).toHaveAttribute('href', /&am=650\.50&/)
+  await expect(page.getByText('Maya asked for')).toHaveCount(0)
+  for (const wrong of ['0', '-5', 'abc', '99999999', '{"a":1}']) {
+    await page.goto(`/p/pay0token0123456?amount=${encodeURIComponent(wrong)}`)
+    await expect(page.getByRole('heading', { name: 'Pay Maya ₹2,000' })).toBeVisible()
+  }
+})
+
 test('the popup has no QR image when the QR code is off', async ({ page }) => {
   await setup(page, true, { upi: { ...upi, show_qr: false } })
   await page.goto(`/trips/${tripId}`)
@@ -234,7 +293,8 @@ test('copying makes a group message about what is left or who has paid, and reme
   trip.fund_transactions = trip.fund_transactions.filter(fund => fund.member_id !== trip.trip_members[3]!.id)
   await page.setViewportSize({ width: 320, height: 740 })
   await page.goto(`/trips/${tripId}/members`)
-  const open = () => page.getByRole('button', { name: 'Copy message' }).click()
+  // With the keyboard: the last message can still be above the button, and a mouse that rests on a message keeps it open.
+  const open = () => page.getByRole('button', { name: 'Copy message' }).press('Enter')
   await open()
   const dialog = page.getByRole('dialog', { name: 'Copy message' })
   const who = dialog.getByRole('group', { name: 'Who to include' }).getByRole('button')

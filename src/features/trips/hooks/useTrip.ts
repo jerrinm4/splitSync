@@ -3,6 +3,7 @@ import { queryOptions, useQuery, useMutation, useQueryClient } from '@tanstack/r
 import type { Expense, Trip, TripDetails } from '@/types/trip'
 import { supabase } from '@/lib/supabase'
 import { creationOf, localTrip } from '@/lib/offline/operations'
+import { forgetDrafts } from '@/lib/draft-storage'
 import { discardForTrip, discardUnsentTrip, submitOperation, useOutbox } from '@/lib/offline/outbox'
 import { requireSession } from '@/lib/offline/session'
 
@@ -97,6 +98,7 @@ export function useDeleteTrip() {
     },
     onSuccess: (_, tripId) => {
       void discardForTrip(tripId)
+      void forgetDrafts(tripId)
       if (localStorage.getItem('lastSelectedTrip') === tripId) localStorage.removeItem('lastSelectedTrip')
       queryClient.setQueryData<Trip[]>(['trips'], trips => trips?.filter(trip => trip.id !== tripId))
       queryClient.setQueryData(['trips', tripId], null)

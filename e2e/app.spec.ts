@@ -61,6 +61,7 @@ test('adding a category from the expense form does not save the expense', async 
   // Reading in the background also uses POST, for calls named get_…
   await expect.poll(() => requests.filter(request => !request.includes(' get_'))).toEqual(['POST expense_categories'])
   await expect(page.getByRole('dialog')).toHaveCount(1)
+  await expect(page.getByRole('dialog').getByText('Cakes', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Close' }).click()
   await page.getByRole('button', { name: 'Save Expense' }).click()
   await expect.poll(() => writes.at(-1)).toMatchObject({ p_title: 'Cake', p_payment_source: 'MEMBER', p_paid_by_member_id: sampleTrip.trip_members[1]!.id })

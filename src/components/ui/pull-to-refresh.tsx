@@ -114,7 +114,8 @@ export function PullToRefresh({ onRefresh, onScroll, children, ref }: { onRefres
       </div>
       {/* There from the start of the pull, because screen readers only read what changes in it. */}
       {phase !== 'idle' && <p role="status" className="sr-only">{phase === 'busy' || finished ? WORDS[phase] : ''}</p>}
-      <div ref={scroller} data-page-scroll onScroll={event => onScroll?.(event.currentTarget.scrollTop)} className="pull-page h-full w-full flex-1 overflow-y-auto overscroll-y-contain">
+      {/* "relative" keeps hidden fields inside this box. Otherwise focusing one, such as the photo of a bill, scrolls the clipped box around it and the page is gone. */}
+      <div ref={scroller} data-page-scroll onScroll={event => onScroll?.(event.currentTarget.scrollTop)} className="pull-page relative h-full w-full flex-1 overflow-y-auto overscroll-y-contain">
         {children}
       </div>
     </div>

@@ -2,13 +2,13 @@ import { createRef } from 'react'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { SplitSelector, type SplitSelectorRef } from '../components/expenses/SplitSelector'
+import { startingSplit } from '../lib/expense-draft'
 
 it('preserves manual shares and rejects an over-allocation when another share is automatic', async () => {
   const ref = createRef<SplitSelectorRef>()
   render(<SplitSelector ref={ref} title="Shares" amountPaise={10000} currency="INR"
     members={[{ id: 'a', name: 'Alice' }, { id: 'b', name: 'Bob' }]}
-    initialSplits={[{ member_id: 'a', amount_paise: 5000 }, { member_id: 'b', amount_paise: 5000 }]}
-    initialSplitMethod="CUSTOM" />)
+    start={startingSplit([{ member_id: 'a', amount_paise: 5000 }, { member_id: 'b', amount_paise: 5000 }], 'CUSTOM')} />)
   await waitFor(() => expect(ref.current?.isAllAuto()).toBe(false))
   expect(ref.current?.getSplits()).toEqual([{ memberId: 'a', amountPaise: 5000 }, { memberId: 'b', amountPaise: 5000 }])
   fireEvent.click(screen.getByRole('button', { name: 'Automatic amount for Bob in Shares' }))
@@ -37,7 +37,7 @@ it('never selects a disabled member who is hidden from the list', () => {
 it('refuses to save when a selected member would get nothing, instead of leaving them out', () => {
   const ref = createRef<SplitSelectorRef>()
   render(<SplitSelector ref={ref} title="Shares" amountPaise={10000} currency="INR" members={[{ id: 'a', name: 'Alice' }, { id: 'b', name: 'Bob' }]}
-    initialSplits={[{ member_id: 'a', amount_paise: 10000 }]} initialSplitMethod="CUSTOM" />)
+    start={startingSplit([{ member_id: 'a', amount_paise: 10000 }], 'CUSTOM')} />)
   expect(() => ref.current?.validate(10000)).not.toThrow()
   fireEvent.click(screen.getByRole('checkbox', { name: 'Include Bob in Shares' }))
   expect(() => ref.current?.validate(10000)).toThrow(/Nothing is left for Bob/)
@@ -47,7 +47,7 @@ describe('choosing a group', () => {
   const people = ['Asha', 'Bala', 'Chitra', 'Dev', 'Esha'].map(name => ({ id: name, name, status: 'ACTIVE' }))
   const open = (chosen: string[] = []) => render(<SplitSelector title="Shares" amountPaise={10000} currency="INR" showGroups members={people}
     groups={[{ id: 'g1', name: 'Drivers', member_ids: ['Asha', 'Bala'] }, { id: 'g2', name: 'Cooks', member_ids: ['Bala', 'Chitra'] }]}
-    initialSplits={chosen.map(id => ({ member_id: id, amount_paise: 1000 }))} />)
+    start={startingSplit(chosen.map(id => ({ member_id: id, amount_paise: 1000 })), 'EQUAL')} />)
   const tap = (name: string) => fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${name} ?\\(`) }))
   const chosen = () => people.filter(({ name }) => screen.getByLabelText(`Include ${name} in Shares`).getAttribute('data-state') === 'checked').map(({ name }) => name)
   const lit = () => screen.getAllByRole('button', { pressed: true }).map(button => button.textContent)
@@ -87,5 +87,25 @@ describe('choosing a group', () => {
     fireEvent.click(screen.getByLabelText('Include Esha in Shares'))
     expect(chosen()).toEqual(['Asha', 'Bala', 'Esha'])
     expect(lit()).toEqual(['Drivers(2)'])
+  })
+})
+
+describe('when the people of the event change while the form is open', () => {
+  const [asha, bala, chitra] = ['Asha', 'Bala', 'Chitra'].map(name => ({ id: name, name }))
+  const show = (withNewPeople: boolean, ticked: string[], before: { id: string; name: string }[], after: { id: string; name: string }[]) => {
+    const ref = createRef<SplitSelectorRef>()
+    const start = startingSplit(ticked.map(member_id => ({ member_id, amount_paise: 0 })), 'EQUAL')
+    const form = (members: typeof before) => <SplitSelector ref={ref} title="Shares" amountPaise={9000} currency="INR" withNewPeople={withNewPeople} start={start} members={members} />
+    render(form(before)).rerender(form(after))
+    return ref.current!.getSplits()
+  }
+
+  it('gives nothing to someone who is not on the list anymore', () => {
+    expect(show(true, ['Asha', 'Bala', 'Chitra'], [asha!, bala!, chitra!], [asha!, chitra!])).toEqual([{ memberId: 'Asha', amountPaise: 4500 }, { memberId: 'Chitra', amountPaise: 4500 }])
+  })
+  it('includes someone new only in a new expense for everyone', () => {
+    expect(show(true, ['Asha', 'Bala'], [asha!, bala!], [asha!, bala!, chitra!])).toHaveLength(3)
+    expect(show(true, ['Asha'], [asha!, bala!], [asha!, bala!, chitra!])).toHaveLength(1)
+    expect(show(false, ['Asha', 'Bala'], [asha!, bala!], [asha!, bala!, chitra!])).toHaveLength(2)
   })
 })

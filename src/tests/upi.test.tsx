@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest'
 import { PayScreen } from '@/components/upi/PayScreen'
 import { payUrl } from '@/lib/share'
 import { isUpiId, parseUpiAmount, upiAmountError, upiMessage, upiPaymentLink, upiPictureHint, upiPictureLink } from '@/lib/upi'
+import { upiChoices } from '@/lib/upi-choices'
 import { wrapText } from '@/lib/upi-image'
+import type { MemberGroup } from '@/types/trip'
 
 const settings = { upi_id: 'maya.trip@okbank', payee_name: 'Maya', amount_paise: 200000, note: 'Goa advance', allow_amount_edit: false, show_qr: true, show_link: true }
 
@@ -43,6 +45,30 @@ describe('UPI links', () => {
 it('makes a short payment address from the start of the share token', () => {
   expect(payUrl('ab12cd34-ef56-4a78-9b01-23456789abcd')).toBe(`${window.location.origin}/p/ab12cd34ef564a78`)
   expect(payUrl('0123456789abcdef'.repeat(4))).toBe(`${window.location.origin}/p/0123456789abcdef`)
+  expect(payUrl('0123456789abcdef', 80000)).toBe(`${window.location.origin}/p/0123456789abcdef?amount=800`)
+  expect(payUrl('0123456789abcdef', 65050)).toBe(`${window.location.origin}/p/0123456789abcdef?amount=650.50`)
+})
+
+describe('the amounts with a QR code of their own', () => {
+  const group = (id: string, name: string, amount_paise: number | null) => ({ id, name, amount_paise, member_ids: [], created_at: `2026-12-0${id}T10:00:00Z` }) as unknown as MemberGroup
+  const list = (groups: MemberGroup[], per_head_paise: number | null = null, amount_paise = 200000, note = 'Goa advance') =>
+    upiChoices({ trip_member_groups: groups, per_head_paise }, { amount_paise, note }).map(({ label, amountPaise, note }) => [label, amountPaise, note])
+
+  it('has one for the usual amount and one for each group with an amount', () => {
+    expect(list([group('2', 'Without alcohol', 80000), group('1', 'With alcohol', 120000), group('3', 'Drivers', null)])).toEqual([
+      ['₹2,000', 200000, 'Goa advance'], ['With alcohol', 120000, 'Goa advance - With alcohol'], ['Without alcohol', 80000, 'Goa advance - Without alcohol'],
+    ])
+  })
+  it('leaves the usual amount out when a group already has it', () => {
+    expect(list([group('1', 'With alcohol', 200000)], 80000)).toEqual([['With alcohol', 200000, 'Goa advance - With alcohol'], ['Everyone else', 80000, 'Goa advance']])
+    expect(list([], 200000)).toEqual([['Everyone', 200000, 'Goa advance']])
+    expect(list([])).toEqual([['₹2,000', 200000, 'Goa advance']])
+  })
+  it('skips amounts UPI does not allow, and keeps a note within its limit', () => {
+    expect(list([group('1', 'Hall', 10_000_100), group('2', 'Tiny', 50)])).toEqual([['₹2,000', 200000, 'Goa advance']])
+    expect(list([group('1', 'With alcohol', 120000)], null, 200000, 'x'.repeat(80))[1]![2]).toBe(`${'x'.repeat(65)} - With alcohol`)
+    expect(list([group('1', 'With alcohol', 120000)], null, 200000, ' ')[1]![2]).toBe('With alcohol')
+  })
 })
 
 describe('UPI QR image text', () => {

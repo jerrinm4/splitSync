@@ -7,6 +7,7 @@ import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { useSaveUpiSettings, useUpiSettings } from '@/features/upi/hooks/useUpiSettings'
 import { useToast } from '@/hooks/use-toast'
+import { hasAmount } from '@/lib/expected'
 import { useOutbox } from '@/lib/offline/outbox'
 import { formatUpiAmount, isUpiId, parseUpiAmount, UPI_NOTE_LENGTH, upiAmountError } from '@/lib/upi'
 import type { TripDetails, UpiSettings as Saved } from '@/types/trip'
@@ -134,6 +135,7 @@ export function UpiSettings({ trip, isOwner }: { trip: TripDetails; isOwner: boo
           : <div className="flex flex-wrap gap-2">
               {isOwner && <Button variant="outline" size="sm" onClick={() => setEditing(true)}>{saved ? 'Edit UPI details' : 'Set up UPI'}</Button>}
               {saved?.enabled && <PayLinkDialog trip={trip}><Button variant="outline" size="sm">QR and link</Button></PayLinkDialog>}
+              {saved?.enabled && trip.trip_member_groups.some(hasAmount) && <p className="w-full text-xs text-muted-foreground">Each group with its own amount also has its own QR code and link.</p>}
             </div>}
       </SettingsRow>
     </div>

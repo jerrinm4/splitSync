@@ -4,10 +4,10 @@ This audit combines automated browser checks, keyboard interaction checks, and r
 
 ## Verification status — December 30, 2026
 
-After the new Members page, page and refresh animations, clearer Home buttons, faster disabling and the new window for copying a message:
+After the new Members page, page and refresh animations, clearer Home buttons, faster disabling, the new window for copying a message, and a QR code for each amount:
 
-- Unit tests: 201 passed. Database suite: all 35 migrations and access checks passed. Lint and the production build passed.
-- Chromium: 159 tests passed; Firefox and WebKit: 158 each, on the built app. The 4 tests that need source files passed on the development server in all three. The 2 screenshot tests are skipped by design, and pulling down to refresh is tested in Chromium only.
+- Unit tests: 217 passed. Database suite: all 35 migrations and access checks passed. Lint and the production build passed.
+- Chromium: 168 tests passed; Firefox and WebKit: 167 each, on the built app. The 4 tests that need source files passed on the development server in all three. The 2 screenshot tests are skipped by design, and pulling down to refresh is tested in Chromium only.
 - **Installed app** (`pnpm test:installed`, Chromium only): 8 tests passed, including the update from the version before this one.
 - Firefox is slow with the development server, which sends many separate files: in long runs on this computer some pages took over a minute and a few tests ran out of time. The same tests pass on the built app. CI uses the development server and tries a failed test twice more; its run must pass before a release is approved.
 - Live Supabase, real phones and screen readers remain in the release checklist.
@@ -36,7 +36,11 @@ Axe checks use WCAG 2 A/AA, 2.1 A/AA, 2.2 AA and best-practice tags, with no rul
 
 `e2e/polish.spec.ts` covers the animated messages (above an open pop-up, on the screen from the first moment, one at a time, Undo in time and too late), Settle, adding an expense again, the custom split and the menu. It also opens every page, the selection bar and the pop-ups at 320, 360, 390, 412 and 430 pixels and fails when a button, tab, chip or amount needs a second line.
 
+`e2e/drafts.spec.ts` covers the unfinished expense: it is there after leaving, a reload and offline, with its photo; Clear and Undo; a copy beside it; people who are gone; and signing out. It also adds a photo like a person does and focuses every field on every page, because a hidden field once scrolled the whole page out of view.
+
 The window for copying a message (left to pay, gets back, who has paid) is covered in `e2e/events.spec.ts`.
+
+The QR codes for each group and for a typed amount, with their links and the payment page behind them, are covered there too.
 
 `e2e/members.spec.ts` covers the totals and groups that filter the list, Settle, the letters at the side (hidden at rest, usable with a thumb or the keyboard), and disabling someone in 80 expenses, which must be quick and change each expense once. `e2e/motion.spec.ts` runs with movement on: the old page keeps its place until the new one is there, no empty screen in between, Back returns to the same place, and pulling down refreshes.
 

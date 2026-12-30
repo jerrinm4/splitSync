@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { zodResolver } from '@hookform/resolvers/zod'
-import imageCompression from 'browser-image-compression'
-import { CheckCircle2, Clock, History, ImagePlus, Trash2, User, Undo2, UserPlus, Wallet } from 'lucide-react'
+import { CheckCircle2, Clock, Eraser, History, ImagePlus, Trash2, User, Undo2, UserPlus, Wallet } from 'lucide-react'
 import { useForm, useWatch } from 'react-hook-form'
 import type { z } from 'zod'
 import { ManageCategoriesModal } from '@/components/expenses/ManageCategoriesModal'
@@ -18,12 +17,16 @@ import { PageHeader } from '@/components/ui/page-header'
 import { Segmented } from '@/components/ui/segmented'
 import { Select } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
+import { useExpenseDraft, type UntouchedExpense } from '@/features/expenses/hooks/useExpenseDraft'
 import type { ExpenseInput } from '@/features/expenses/hooks/useExpenses'
 import { useToast } from '@/hooks/use-toast'
 import { cashByMember, walletSplit } from '@/lib/cash'
 import { fromDateOnly, toDateOnly } from '@/lib/dates'
+import { readDraftPhoto, writeDraftPhoto } from '@/lib/draft-storage'
+import { readDraft, splitForNow, startingSplit, type SplitState } from '@/lib/expense-draft'
 import { payersOf } from '@/lib/expense-list'
 import { formatMoney, isEqualSplit, parseMoneyToPaise } from '@/lib/money'
+import { shrinkPhoto } from '@/lib/photo'
 import { cn } from '@/lib/utils'
 import { createExpenseSchema } from '@/lib/validation'
 import type { Expense, TripDetails } from '@/types/trip'
@@ -40,26 +43,28 @@ interface ExpenseFormProps {
   prefillMemberId?: string
   /** Starts with this person's held wallet money chosen. */
   cashMemberId?: string
+  /** What is filled in stays on this device under this name, until it is saved or cleared. `open` opens the form again. */
+  draft?: { key: string; open: () => void }
   onSubmit: (data: ExpenseFormData) => Promise<void>
   onCancel: () => void
   submitLabel: string
   pageTitle: string
 }
 
-const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp']
 /** The label and its field beside each other. A message goes below them. */
 const ONE_LINE = 'flex flex-wrap items-center gap-x-3 gap-y-1 space-y-0 [&>span]:w-0 [&>span]:flex-1'
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name)
 
 /** Adds and changes expenses. The bar at the bottom always says what saving will do, so there is no second question afterwards. */
-export function ExpenseForm({ trip, initialData, copyFrom, prefillMemberId, cashMemberId, onSubmit, onCancel, submitLabel, pageTitle }: ExpenseFormProps) {
+export function ExpenseForm({ trip, initialData, copyFrom, prefillMemberId, cashMemberId, draft, onSubmit, onCancel, submitLabel, pageTitle }: ExpenseFormProps) {
   const { toast } = useToast()
   const receiptInputRef = useRef<HTMLInputElement>(null)
   const payersRef = useRef<SplitSelectorRef>(null)
   const splitsRef = useRef<SplitSelectorRef>(null)
   const [editingVersion] = useState(initialData?.version)
-  const [receiptFile, setReceiptFile] = useState<File | null>(null)
+  const [receiptFile, setReceiptFile] = useState<Blob | null>(null)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+  const photoTurn = useRef(0)
   const [removeExistingReceipt, setRemoveExistingReceipt] = useState(false)
   const [split, setSplit] = useState<SplitSummary | null>(null)
   const [problem, setProblem] = useState('')
@@ -67,31 +72,11 @@ export function ExpenseForm({ trip, initialData, copyFrom, prefillMemberId, cash
   const busy = useRef(false)
   const money = (paise: number) => formatMoney(paise, trip.currency)
   const start = initialData ?? copyFrom
+  const draftKey = draft?.key
+  const [kept] = useState(() => draftKey ? readDraft(draftKey) : undefined)
+  const [preparing, setPreparing] = useState(!!kept?.photo)
 
   useEffect(() => () => { if (previewUrl) URL.revokeObjectURL(previewUrl) }, [previewUrl])
-
-  const form = useForm<ExpenseFormValues>({
-    resolver: zodResolver(createExpenseSchema),
-    defaultValues: {
-      title: start?.title || '',
-      amountString: start ? (start.amount_paise / 100).toFixed(2) : '',
-      expenseDate: initialData ? fromDateOnly(initialData.expense_date) : new Date(),
-      paymentSource: start ? (start.payment_source === 'MEMBER' ? 'MEMBER' : 'TRIP_WALLET') : prefillMemberId ? 'MEMBER' : 'TRIP_WALLET',
-      payerMode: (start?.expense_payers?.length || 0) > 1 ? 'MULTIPLE' : 'SINGLE',
-      // Someone who is disabled by now cannot pay for a copy.
-      paidByMemberId: start ? trip.trip_members.find(member => member.id === payersOf(start)[0]?.member_id && (initialData || member.status !== 'INACTIVE'))?.id : prefillMemberId,
-      splitMethod: 'CUSTOM',
-      note: start?.note || '',
-      isPaid: start?.is_paid !== false,
-      categoryId: start?.category_id || null,
-      cashMemberId: start?.cash_member_id || trip.trip_members.find(member => member.id === cashMemberId)?.id || null,
-    },
-  })
-  const paymentSource = useWatch({ control: form.control, name: 'paymentSource' })
-  const payerMode = useWatch({ control: form.control, name: 'payerMode' })
-  const amountPaise = parseMoneyToPaise(useWatch({ control: form.control, name: 'amountString' }) || '0')
-  const holderId = useWatch({ control: form.control, name: 'cashMemberId' })
-  const isPaid = useWatch({ control: form.control, name: 'isPaid' })
 
   // A disabled person is listed only when this expense already includes them.
   const { payerOptions, splitMembers } = useMemo(() => {
@@ -105,6 +90,51 @@ export function ExpenseForm({ trip, initialData, copyFrom, prefillMemberId, cash
   // A new expense is for everyone until someone is unticked.
   const [initialSplits] = useState(() => start?.expense_splits?.filter(share => splitMembers.some(member => member.id === share.member_id)) || splitMembers.map(member => ({ member_id: member.id, amount_paise: 0 })))
   const [initialPayers] = useState(() => (start?.expense_payers || []).filter(share => payerOptions.some(member => member.id === share.member_id)))
+
+  const [untouched] = useState((): UntouchedExpense => ({
+    values: {
+      title: start?.title || '',
+      amountString: start ? (start.amount_paise / 100).toFixed(2) : '',
+      expenseDate: initialData ? fromDateOnly(initialData.expense_date) : new Date(),
+      paymentSource: start ? (start.payment_source === 'MEMBER' ? 'MEMBER' : 'TRIP_WALLET') : prefillMemberId ? 'MEMBER' : 'TRIP_WALLET',
+      payerMode: (start?.expense_payers?.length || 0) > 1 ? 'MULTIPLE' : 'SINGLE',
+      // Someone who is disabled by now cannot pay for a copy.
+      paidByMemberId: start ? trip.trip_members.find(member => member.id === payersOf(start)[0]?.member_id && (initialData || member.status !== 'INACTIVE'))?.id : prefillMemberId,
+      splitMethod: 'CUSTOM',
+      note: start?.note || '',
+      isPaid: start?.is_paid !== false,
+      categoryId: start?.category_id || null,
+      cashMemberId: start?.cash_member_id || trip.trip_members.find(member => member.id === cashMemberId)?.id || null,
+    },
+    split: startingSplit(initialSplits, start?.split_method === 'CUSTOM' ? 'CUSTOM' : 'EQUAL'),
+    payers: startingSplit(initialPayers, isEqualSplit(initialPayers) ? 'EQUAL' : 'CUSTOM'),
+  }))
+  /** With what was filled in before. */
+  const [opened] = useState((): UntouchedExpense => {
+    const { expenseDate, ...fields } = kept?.fields ?? {}
+    return {
+      values: { ...untouched.values, ...fields, ...(expenseDate && { expenseDate: fromDateOnly(expenseDate) }) },
+      split: kept?.split ? splitForNow(kept.split, splitMembers.map(({ id }) => id)) : untouched.split,
+      payers: kept?.payers ? splitForNow(kept.payers, payerOptions.map(({ id }) => id)) : untouched.payers,
+    }
+  })
+  const form = useForm<ExpenseFormValues>({ resolver: zodResolver(createExpenseSchema), defaultValues: opened.values })
+  const { filled, keep, finish, clear } = useExpenseDraft(draftKey, kept, form, untouched)
+  const keepSplit = useCallback((state: SplitState) => keep({ split: state }), [keep])
+  const keepPayers = useCallback((state: SplitState) => keep({ payers: state }), [keep])
+  // A person or category can be gone by now, or go while this is open. A list would then show another name than the one that is saved.
+  useEffect(() => {
+    const lists = { paidByMemberId: payerOptions, categoryId: trip.expense_categories, cashMemberId: trip.trip_members }
+    for (const [name, list] of Object.entries(lists) as [keyof typeof lists, { id: string }[]][]) {
+      const chosen = form.getValues(name)
+      if (chosen && !list.some(({ id }) => id === chosen)) form.setValue(name, null)
+    }
+  }, [form, payerOptions, trip.expense_categories, trip.trip_members])
+  const paymentSource = useWatch({ control: form.control, name: 'paymentSource' })
+  const payerMode = useWatch({ control: form.control, name: 'payerMode' })
+  const amountPaise = parseMoneyToPaise(useWatch({ control: form.control, name: 'amountString' }) || '0')
+  const holderId = useWatch({ control: form.control, name: 'cashMemberId' })
+  const isPaid = useWatch({ control: form.control, name: 'isPaid' })
 
   // What is in the wallet and with each person without this expense, so editing it does not count it twice.
   const { held, inWallet } = useMemo(() => {
@@ -141,13 +171,6 @@ export function ExpenseForm({ trip, initialData, copyFrom, prefillMemberId, cash
     setSaving(true)
     setProblem('')
     try {
-      let receiptUrl = removeExistingReceipt ? null : initialData?.receipt_url
-      let receipt: File | undefined
-      if (receiptFile) {
-        // The worker loads its script from the internet; offline the photo is compressed on the page.
-        receipt = await imageCompression(receiptFile, { maxSizeMB: 1, maxWidthOrHeight: 1920, useWebWorker: navigator.onLine })
-        receiptUrl = `${trip.id}/${crypto.randomUUID()}.${receipt.name.split('.').pop()}`
-      }
       await onSubmit({
         version: editingVersion,
         title: data.title,
@@ -163,9 +186,10 @@ export function ExpenseForm({ trip, initialData, copyFrom, prefillMemberId, cash
         categoryId: data.categoryId,
         // A copy saved before money could be given to people does not say who paid. Then nothing is sent, and the server keeps what it has.
         cashMemberId: data.paymentSource !== 'TRIP_WALLET' ? null : data.cashMemberId ?? (initialData && initialData.cash_member_id === undefined ? undefined : null),
-        receiptUrl,
-        receiptFile: receipt,
+        receiptUrl: receiptFile ? `${trip.id}/${crypto.randomUUID()}.jpg` : removeExistingReceipt ? null : initialData?.receipt_url,
+        receiptFile: receiptFile ?? undefined,
       })
+      finish()
       // The page closes now. The button stays off until then, so a second tap cannot save it twice.
     } catch (error) {
       toast({ title: 'Could not save expense', description: error instanceof Error ? error.message : undefined, variant: 'destructive' })
@@ -174,23 +198,49 @@ export function ExpenseForm({ trip, initialData, copyFrom, prefillMemberId, cash
     }
   }
 
-  const choosePhoto = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0]
+  const showPhoto = (file?: Blob) => {
+    setReceiptFile(file ?? null)
+    setPreviewUrl(file ? URL.createObjectURL(file) : null)
+  }
+  const choosePhoto = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const input = event.target
+    const file = input.files?.[0]
     // Closing the picker without a choice keeps the photo that is there.
     if (!file) return
-    if (!PHOTO_TYPES.includes(file.type) || file.size > 10 * 1024 * 1024) {
+    const turn = ++photoTurn.current
+    setPreparing(true)
+    try {
+      if (file.size > 10 * 1024 * 1024) throw new Error('Too large')
+      const small = await shrinkPhoto(file)
+      // Another one was chosen meanwhile, or it was removed.
+      if (turn !== photoTurn.current) return
+      showPhoto(small)
+      const isKept = !!draftKey && await writeDraftPhoto(draftKey, small)
+      if (turn === photoTurn.current) keep({ photo: isKept })
+    } catch {
+      if (turn !== photoTurn.current) return
       toast({ title: 'This photo cannot be used', description: 'Choose a JPEG, PNG or WebP image up to 10 MB.', variant: 'destructive' })
-      event.target.value = ''
-      return
-    }
-    setReceiptFile(file)
-    setPreviewUrl(URL.createObjectURL(file))
+      input.value = ''
+    } finally { if (turn === photoTurn.current) setPreparing(false) }
   }
   const removePhoto = () => {
-    setReceiptFile(null)
-    setPreviewUrl(null)
+    photoTurn.current += 1
+    showPhoto()
+    setPreparing(false)
+    if (draftKey) { void writeDraftPhoto(draftKey, undefined); keep({ photo: false }) }
     if (receiptInputRef.current) receiptInputRef.current.value = ''
   }
+  // The photo of an unfinished expense.
+  useEffect(() => {
+    if (!kept?.photo || !draftKey) return
+    const turn = ++photoTurn.current
+    void readDraftPhoto(draftKey).then(file => {
+      if (turn !== photoTurn.current) return
+      showPhoto(file)
+      setPreparing(false)
+      if (!file) keep({ photo: false })
+    })
+  }, [kept, draftKey, keep])
   const showSplit = useCallback((summary: SplitSummary) => { setSplit(summary); setProblem('') }, [])
   const clearProblem = useCallback(() => setProblem(''), [])
 
@@ -202,9 +252,11 @@ export function ExpenseForm({ trip, initialData, copyFrom, prefillMemberId, cash
     return split.each === null ? `${people} · custom amounts` : `${people} · ${split.exact ? '' : 'about '}${money(split.each)} each`
   }
   const savedReceipt = initialData?.receipt_url && !receiptFile ? initialData.receipt_url : null
+  const canClear = draft && (filled || receiptFile)
 
   const header = (
-    <PageHeader title={pageTitle} onBack={{ label: 'Cancel expense editing', go: onCancel }}>
+    <PageHeader title={pageTitle} description={canClear && kept && 'Kept from before, not saved yet'} onBack={{ label: 'Cancel expense editing', go: onCancel }}>
+      {canClear && <Button type="button" variant="outline" size="sm" disabled={saving || preparing} onClick={() => clear(receiptFile, draft.open)}><Eraser /> Clear</Button>}
       {initialData && <Button variant="outline" size="sm" asChild>
         <Link to="/trips/$tripId/activity" params={{ tripId: trip.id }} search={{ expense: initialData.id }}><History /> History</Link>
       </Button>}
@@ -236,7 +288,7 @@ export function ExpenseForm({ trip, initialData, copyFrom, prefillMemberId, cash
                   </div>
                   <div className="flex h-14 items-center gap-2 rounded-xl border border-input bg-background px-4 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/40">
                     <span aria-hidden="true" className="text-3xl font-bold text-muted-foreground">₹</span>
-                    <FormControl><input {...field} aria-label="Total Amount" type="number" inputMode="decimal" step="0.01" min="0" placeholder="0" autoFocus={!initialData} autoComplete="off" onWheel={event => event.currentTarget.blur()}
+                    <FormControl><input {...field} aria-label="Total Amount" type="number" inputMode="decimal" step="0.01" min="0" placeholder="0" autoFocus={!initialData && !kept} autoComplete="off" onWheel={event => event.currentTarget.blur()}
                       className="h-full w-full min-w-0 bg-transparent text-3xl font-black tabular-nums outline-none [appearance:textfield] placeholder:text-muted-foreground/60 focus-visible:outline-none [&::-webkit-inner-spin-button]:appearance-none" /></FormControl>
                   </div>
                   <FormMessage />
@@ -318,15 +370,13 @@ export function ExpenseForm({ trip, initialData, copyFrom, prefillMemberId, cash
                       </FormItem>
                     )} />
                   ) : (
-                    <SplitSelector ref={payersRef} title="Who Paid" amountPaise={amountPaise} currency={trip.currency} members={payerOptions} onSummary={clearProblem}
-                      initialSplits={initialPayers} initialSplitMethod={isEqualSplit(initialPayers) ? 'EQUAL' : 'CUSTOM'} />
+                    <SplitSelector ref={payersRef} title="Who Paid" amountPaise={amountPaise} currency={trip.currency} members={payerOptions} start={opened.payers} onChange={keepPayers} onSummary={clearProblem} />
                   )}
                 </>}
               </Card>
 
               <Card className="p-4 md:p-5">
-                <SplitSelector ref={splitsRef} title="Split Between" heading="Split between" amountPaise={amountPaise} currency={trip.currency} members={splitMembers} groups={trip.trip_member_groups} showGroups onSummary={showSplit}
-                  initialSplits={initialSplits} initialSplitMethod={start?.split_method === 'CUSTOM' ? 'CUSTOM' : 'EQUAL'} />
+                <SplitSelector ref={splitsRef} title="Split Between" heading="Split between" amountPaise={amountPaise} currency={trip.currency} members={splitMembers} groups={trip.trip_member_groups} showGroups withNewPeople={!start} start={opened.split} onChange={keepSplit} onSummary={showSplit} />
               </Card>
             </div>
 
@@ -345,9 +395,10 @@ export function ExpenseForm({ trip, initialData, copyFrom, prefillMemberId, cash
                     <span aria-hidden="true" className="block text-sm font-medium">Photo of the bill</span>
                     {savedReceipt && removeExistingReceipt
                       ? <p role="status" className="text-xs text-warning">It will be removed when you save.</p>
+                      : preparing ? <p id="receipt-help" role="status" className="text-xs text-muted-foreground">Getting the photo ready...</p>
                       : <p id="receipt-help" className="text-xs text-muted-foreground">JPEG, PNG or WebP, up to 10 MB</p>}
                   </div>
-                  <input type="file" id="receipt-image" ref={receiptInputRef} aria-label="Receipt image" aria-describedby="receipt-help" accept={PHOTO_TYPES.join(',')} onChange={choosePhoto} className="peer sr-only" />
+                  <input type="file" id="receipt-image" ref={receiptInputRef} aria-label="Receipt image" aria-describedby="receipt-help" accept="image/jpeg,image/png,image/webp" onChange={event => { void choosePhoto(event) }} className="peer sr-only" />
                   <Label htmlFor="receipt-image" className={cn(buttonVariants({ variant: 'outline' }), 'shrink-0 cursor-pointer peer-focus-visible:ring-2 peer-focus-visible:ring-ring')}><ImagePlus /> {receiptFile || savedReceipt ? 'Change' : 'Add photo'}</Label>
                 </div>
                 {previewUrl && <img src={previewUrl} alt="Receipt preview" className="max-h-56 w-full rounded-xl border border-border bg-muted object-contain" />}
@@ -371,7 +422,7 @@ export function ExpenseForm({ trip, initialData, copyFrom, prefillMemberId, cash
                 <span className={cn(split && (split.left || !split.people) && 'text-warning')}>{splitText()}</span>
               </p>
               <Button type="button" variant="outline" size="lg" className="max-md:hidden" onClick={onCancel}>Cancel</Button>
-              <Button type="submit" size="lg" disabled={saving} className="shrink-0">{saving ? 'Saving...' : submitLabel}</Button>
+              <Button type="submit" size="lg" disabled={saving || preparing} className="shrink-0">{saving ? 'Saving...' : submitLabel}</Button>
             </div>
           </div>
         </form>

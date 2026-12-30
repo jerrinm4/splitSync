@@ -1,3 +1,4 @@
+import { useMemo, useState } from 'react'
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { ExpenseForm, type ExpenseFormData } from '@/components/expenses/ExpenseForm'
 import { LoadError } from '@/components/layout/LoadError'
@@ -8,10 +9,15 @@ import { useTrip } from '@/features/trips/hooks/useTrip'
 import { useTripAccess } from '@/features/trips/hooks/useTripAccess'
 import { useGoBack } from '@/hooks/use-go-back'
 import { useToast } from '@/hooks/use-toast'
+import { draftKey } from '@/lib/draft-storage'
 
 export default function AddExpensePage() {
   const { tripId } = useParams({ strict: false }) as { tripId: string }
   const search = useSearch({ strict: false }) as { prefillMemberId?: string; cashMemberId?: string; copy?: string }
+  const [round, setRound] = useState(0)
+  // An expense for one person, or a copy of another one, does not take the place of the expense someone began by themselves.
+  const from = [search.copy, search.prefillMemberId, search.cashMemberId].join()
+  const key = useMemo(() => draftKey(tripId, from), [tripId, from])
   const { data: trip, isLoading, refetch } = useTrip(tripId)
   const access = useTripAccess(trip)
   const addExpense = useAddExpense()
@@ -28,5 +34,5 @@ export default function AddExpensePage() {
     toast({ title: 'Expense added successfully' })
     goBack()
   }
-  return <ExpenseForm key={search.copy} trip={trip} copyFrom={trip.expenses.find(expense => expense.id === search.copy)} prefillMemberId={search.prefillMemberId} cashMemberId={search.cashMemberId} onSubmit={save} onCancel={goBack} submitLabel="Save Expense" pageTitle="Add Expense" />
+  return <ExpenseForm key={`${key}#${round}`} draft={{ key, open: () => setRound(count => count + 1) }} trip={trip} copyFrom={trip.expenses.find(expense => expense.id === search.copy)} prefillMemberId={search.prefillMemberId} cashMemberId={search.cashMemberId} onSubmit={save} onCancel={goBack} submitLabel="Save Expense" pageTitle="Add Expense" />
 }

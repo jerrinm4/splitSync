@@ -2,6 +2,7 @@ import { createAsyncStoragePersister } from '@tanstack/query-async-storage-persi
 import { onlineManager, QueryClient } from '@tanstack/react-query'
 import type { PersistQueryClientOptions } from '@tanstack/react-query-persist-client'
 import { createStore, del, get, set } from 'idb-keyval'
+import { forgetDrafts } from '@/lib/draft-storage'
 import { supabase } from '@/lib/supabase'
 import { startOutbox } from './outbox'
 import { lastUserId, saveUser } from './session'
@@ -36,9 +37,10 @@ export const persistOptions: Omit<PersistQueryClientOptions, 'queryClient'> = {
   },
 }
 
-/** Removes every saved trip from this device. */
+/** Removes every saved trip and unfinished expense from this device. */
 export async function clearSavedTrips() {
   queryClient.clear()
+  await forgetDrafts()
   await persister.removeClient()
 }
 

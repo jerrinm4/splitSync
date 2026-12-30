@@ -9,7 +9,7 @@ type Event = Pick<TripDetails, 'trip_members' | 'trip_member_groups'> & { per_he
 export const hasAmount = (group: Pick<MemberGroup, 'amount_paise'>) => (group.amount_paise || 0) > 0
 
 /** Oldest first. Two co-admins can put one person in two groups at the same time, and then the older group counts. */
-const groupsWithAmount = (groups: MemberGroup[] | undefined) =>
+export const groupsWithAmount = (groups: MemberGroup[] | undefined) =>
   (groups || []).filter(hasAmount).sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id))
 
 /** The one group whose amount this person pays. */

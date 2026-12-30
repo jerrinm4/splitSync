@@ -1,4 +1,4 @@
-import { Link, useParams } from '@tanstack/react-router'
+import { Link, useParams, useSearch } from '@tanstack/react-router'
 import { ReceiptText } from 'lucide-react'
 import { SharedLinkStatus } from '@/components/shared/SharedLinkStatus'
 import { Button } from '@/components/ui/button'
@@ -9,10 +9,16 @@ import { useOnline } from '@/hooks/use-online'
 import { isConnectionError } from '@/lib/offline/send'
 import { linkName } from '@/lib/share'
 import { useTheme } from '@/lib/theme'
+import { parseUpiAmount, upiAmountError } from '@/lib/upi'
+import type { UpiSettings } from '@/types/trip'
 
 /** The page behind a payment link: only what someone needs to pay. */
 export default function SharedPayPage() {
   const { shareToken: longToken, payCode = '' } = useParams({ strict: false }) as { shareToken?: string; payCode?: string }
+  // The link for a group has its own amount. Anyone can change an address, so anything that is not an amount is ignored.
+  const { amount } = useSearch({ strict: false }) as { amount?: unknown }
+  const amountPaise = parseUpiAmount(String(amount ?? ''))
+  const asked = <Settings extends Pick<UpiSettings, 'amount_paise'>>(upi: Settings): Settings => upiAmountError(amountPaise) ? upi : { ...upi, amount_paise: amountPaise }
   const direct = useOpenPayLink(longToken ? '' : payCode)
   const legacyCode = !longToken && direct.isSuccess && direct.data === null ? payCode : ''
   const lookup = usePayToken(legacyCode)
@@ -25,7 +31,7 @@ export default function SharedPayPage() {
   if (!longToken) {
     if (direct.data) {
       const { name, upi } = direct.data
-      if (upi) return <PayScreen eventName={name} settings={upi} />
+      if (upi) return <PayScreen eventName={name} settings={asked(upi)} />
       return (
         <div className="mx-auto flex max-w-md flex-col items-center gap-4 text-center">
           <h1 className="text-xl font-bold text-foreground">{name}</h1>
@@ -51,7 +57,7 @@ export default function SharedPayPage() {
   const expensesLink = (
     <Button asChild variant="outline" className="w-full max-w-sm"><Link to="/shared/$tripName/$shareToken" params={{ tripName: linkName(name), shareToken }}><ReceiptText /> See all expenses</Link></Button>
   )
-  if (upi) return <PayScreen eventName={name} settings={upi}>{expensesLink}</PayScreen>
+  if (upi) return <PayScreen eventName={name} settings={asked(upi)}>{expensesLink}</PayScreen>
   return (
     <div className="mx-auto flex max-w-md flex-col items-center gap-4 text-center">
       <h1 className="text-xl font-bold text-foreground">{name}</h1>

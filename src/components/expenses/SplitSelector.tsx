@@ -6,7 +6,8 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Segmented } from '@/components/ui/segmented'
 import { cn } from '@/lib/utils'
-import type { ExpenseShare, MemberGroup, TripMember } from '@/types/trip'
+import { splitForNow, startingSplit, type SplitState } from '@/lib/expense-draft'
+import type { MemberGroup, TripMember } from '@/types/trip'
 
 export interface SplitSelectorRef {
   getSplits: () => { memberId: string; amountPaise: number }[];
@@ -33,12 +34,17 @@ interface SplitSelectorProps {
   currency: string;
   members: (Pick<TripMember, 'id' | 'name'> & { status?: string })[];
   groups?: Pick<MemberGroup, 'id' | 'name' | 'member_ids'>[];
-  initialSplits?: ExpenseShare[];
-  initialSplitMethod?: 'EQUAL' | 'CUSTOM';
+  /** Who is ticked and what is typed at first. */
+  start?: SplitState;
+  /** Someone who joins while everyone is ticked is ticked too. Not for an expense that was shared before they came. */
+  withNewPeople?: boolean;
   showGroups?: boolean;
+  onChange?: (state: SplitState) => void;
   /** Told about every change, for showing the result somewhere else. */
   onSummary?: (summary: SplitSummary) => void;
 }
+
+const NOBODY = startingSplit([], 'EQUAL')
 
 /** Who shares an amount. Equally: tick people. Custom: type what some pay, and the others share the rest. */
 export const SplitSelector = forwardRef<SplitSelectorRef, SplitSelectorProps>(({
@@ -48,18 +54,29 @@ export const SplitSelector = forwardRef<SplitSelectorRef, SplitSelectorProps>(({
   currency,
   members,
   groups = [],
-  initialSplits = [],
-  initialSplitMethod = 'EQUAL',
+  start = NOBODY,
+  withNewPeople = false,
   showGroups = false,
+  onChange,
   onSummary,
 }, ref) => {
-  const [mode, setMode] = useState(initialSplitMethod)
-  const [selectedMembers, setSelectedMembers] = useState<Set<string>>(() => new Set(initialSplits.map(split => split.member_id)))
-  const [autoSplitMembers, setAutoSplitMembers] = useState<Set<string>>(() => new Set(initialSplitMethod === 'EQUAL' ? initialSplits.map(split => split.member_id) : []))
-  const [manualAmounts, setManualAmounts] = useState<Record<string, string>>(() => initialSplitMethod === 'CUSTOM'
-    ? Object.fromEntries(initialSplits.map(split => [split.member_id, (split.amount_paise / 100).toFixed(2)])) : {})
-
+  const [mode, setMode] = useState(start.mode)
+  const [selectedMembers, setSelectedMembers] = useState<Set<string>>(() => new Set(start.selected))
+  const [autoSplitMembers, setAutoSplitMembers] = useState<Set<string>>(() => new Set(start.auto))
+  const [manualAmounts, setManualAmounts] = useState<Record<string, string>>(start.amounts)
   const [tappedGroups, setTappedGroups] = useState<Set<string>>(new Set())
+
+  const state = useMemo((): SplitState => ({ mode, selected: [...selectedMembers], auto: [...autoSplitMembers], amounts: manualAmounts }), [mode, selectedMembers, autoSplitMembers, manualAmounts])
+  const isEveryone = (people: { id: string }[]) => withNewPeople && people.every(({ id }) => selectedMembers.has(id))
+  // The list can change while it is open: the saved copy of an event is shown first, and the newest one a moment later. Nobody may keep a share without being on it.
+  const [listed, setListed] = useState(members)
+  if (listed !== members) {
+    setListed(members)
+    const next = splitForNow({ ...state, everyone: isEveryone(listed) }, members.map(({ id }) => id))
+    setSelectedMembers(new Set(next.selected))
+    setAutoSplitMembers(new Set(next.auto))
+    setManualAmounts(next.amounts)
+  }
 
   // Only members listed here can be selected; a saved group may still name a disabled one.
   const quickGroups = useMemo(() => withAllGroup(groups, members).map(group => ({
@@ -182,6 +199,8 @@ export const SplitSelector = forwardRef<SplitSelectorRef, SplitSelectorProps>(({
   const each = isAllAuto && autoShares.length ? Math.min(...autoShares) : null
   const left = people && amountPaise > 0 ? amountPaise - splitTotalPaise : 0
   useEffect(() => { onSummary?.({ people, each, exact: !hasRemainder, left }) }, [onSummary, people, each, hasRemainder, left])
+  const everyone = isEveryone(members)
+  useEffect(() => { onChange?.({ ...state, everyone }) }, [onChange, state, everyone])
 
   useImperativeHandle(ref, () => ({
     getSplits: () => smartSplits.filter(s => s.amountPaise > 0),
