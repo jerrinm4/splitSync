@@ -8,7 +8,7 @@ import { formatMoney } from '@/lib/money'
 import type { TripAccess } from '@/lib/permissions'
 import type { Expense, TripDetails } from '@/types/trip'
 
-const ACTION = 'h-auto min-h-12 flex-col gap-1 whitespace-normal px-0.5 py-1.5 text-xs leading-tight'
+const ACTION = 'h-auto min-h-14 flex-col gap-1 whitespace-normal px-0.5 py-1.5 text-xs leading-tight md:h-auto'
 
 interface ExpenseSelectBarProps {
   trip: TripDetails
@@ -34,7 +34,7 @@ export function ExpenseSelectBar({ trip, access, ticked, shown, busy, onAll, onD
   const limited = ticked.length > 0 && Math.min(editable.length, deletable.length) < ticked.length
 
   return (
-    <section aria-label="Selected expenses" className="sticky bottom-0 z-20 space-y-2 rounded-2xl border border-border bg-background p-2 shadow-xl sm:p-3">
+    <section aria-label="Selected expenses" data-covers-fab className="sticky bottom-2 z-20 space-y-2 rounded-2xl border border-border bg-raised p-2 shadow-xl sm:p-3">
       <div className="flex flex-wrap items-center justify-between gap-1">
         <p role="status" className="px-1 text-sm"><span className="font-semibold">{ticked.length} selected</span>{ticked.length > 0 && ` · ${formatMoney(totalOf(ticked), trip.currency)}`}</p>
         <div className="flex">
@@ -46,28 +46,28 @@ export function ExpenseSelectBar({ trip, access, ticked, shown, busy, onAll, onD
       <div className="grid grid-cols-4 gap-1.5 sm:gap-2">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="outline" disabled={busy || !editable.length} className={ACTION}><Tag className="h-4 w-4" /> Category</Button>
+            <Button variant="outline" disabled={busy || !editable.length} className={ACTION}><Tag /> Category</Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" collisionPadding={8} className="w-56">
             <DropdownMenuLabel>Move {editable.length} to</DropdownMenuLabel>
             {trip.expense_categories.map(({ id, name, color }) => (
-              <DropdownMenuItem key={id} className="min-h-10 cursor-pointer" onSelect={() => onChange(editable.filter(expense => expense.category_id !== id), { category_id: id })}>
+              <DropdownMenuItem key={id} onSelect={() => onChange(editable.filter(expense => expense.category_id !== id), { category_id: id })}>
                 <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: color }} /> {name}
               </DropdownMenuItem>
             ))}
-            <DropdownMenuItem className="min-h-10 cursor-pointer" onSelect={() => onChange(editable.filter(expense => expense.category_id), { category_id: null })}>
+            <DropdownMenuItem onSelect={() => onChange(editable.filter(expense => expense.category_id), { category_id: null })}>
               <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-full bg-muted-foreground" /> No category
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
         <Button variant="outline" disabled={busy || !editable.length} className={ACTION} onClick={() => onChange(toPaid ? estimates : editable, { is_paid: toPaid })}>
-          {toPaid ? <><CheckCircle2 className="h-4 w-4" /> Mark paid</> : <><Clock className="h-4 w-4" /> Mark estimated</>}
+          {toPaid ? <><CheckCircle2 /> Mark paid</> : <><Clock /> Mark estimated</>}
         </Button>
         <ExportMenu trip={trip} expenses={ticked}>
-          <Button variant="outline" disabled={!ticked.length} className={ACTION}><Download className="h-4 w-4" /> Export</Button>
+          <Button variant="outline" disabled={!ticked.length} className={ACTION}><Download /> Export</Button>
         </ExportMenu>
-        <Button variant="outline" disabled={busy || !deletable.length} className={`${ACTION} text-destructive hover:text-destructive`} onClick={() => onDelete(deletable)}>
-          <Trash2 className="h-4 w-4" /> Delete
+        <Button variant="outline" disabled={busy || !deletable.length} className={`${ACTION} text-negative hover:text-negative`} onClick={() => onDelete(deletable)}>
+          <Trash2 /> Delete
         </Button>
       </div>
     </section>

@@ -3,11 +3,12 @@ import { ReceiptText } from 'lucide-react'
 import { SharedLinkStatus } from '@/components/shared/SharedLinkStatus'
 import { Button } from '@/components/ui/button'
 import { PayScreen } from '@/components/upi/PayScreen'
-import { useSharedLink, useSharedTheme } from '@/features/trips/hooks/useSharedLink'
+import { useSharedLink } from '@/features/trips/hooks/useSharedLink'
 import { useOpenPayLink, usePayToken, useSharedPayment } from '@/features/trips/hooks/useSharedTrip'
 import { useOnline } from '@/hooks/use-online'
 import { isConnectionError } from '@/lib/offline/send'
 import { linkName } from '@/lib/share'
+import { useTheme } from '@/lib/theme'
 
 /** The page behind a payment link: only what someone needs to pay. */
 export default function SharedPayPage() {
@@ -19,7 +20,7 @@ export default function SharedPayPage() {
   const shareToken = longToken || lookup.data || ''
   const link = useSharedLink(shareToken)
   const payment = useSharedPayment(link.token, link.pin)
-  useSharedTheme()
+  useTheme('light')
 
   if (!longToken) {
     if (direct.data) {
@@ -48,7 +49,7 @@ export default function SharedPayPage() {
 
   const { name, upi } = payment.data
   const expensesLink = (
-    <Button asChild variant="outline" className="h-11 w-full max-w-sm rounded-xl"><Link to="/shared/$tripName/$shareToken" params={{ tripName: linkName(name), shareToken }}><ReceiptText /> See all expenses</Link></Button>
+    <Button asChild variant="outline" className="w-full max-w-sm"><Link to="/shared/$tripName/$shareToken" params={{ tripName: linkName(name), shareToken }}><ReceiptText /> See all expenses</Link></Button>
   )
   if (upi) return <PayScreen eventName={name} settings={upi}>{expensesLink}</PayScreen>
   return (

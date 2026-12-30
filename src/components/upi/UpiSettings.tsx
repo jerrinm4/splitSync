@@ -50,7 +50,7 @@ function UpiForm({ saved, busy, onSave, onCancel }: { saved: Saved | null; busy:
     <div className="space-y-2">
       <Label htmlFor={`upi-${key}`}>{label}</Label>
       <Input id={`upi-${key}`} value={form[key]} onChange={event => update({ [key]: event.target.value })} aria-invalid={showErrors && !!errors[key]}
-        aria-describedby={showErrors && errors[key] ? `upi-${key}-error` : undefined} className="bg-background/50" autoComplete="off" {...props} />
+        aria-describedby={showErrors && errors[key] ? `upi-${key}-error` : undefined} autoComplete="off" {...props} />
       {showErrors && errors[key] && <p id={`upi-${key}-error`} role="alert" className="text-sm text-destructive">{errors[key]}</p>}
     </div>
   )
@@ -63,7 +63,7 @@ function UpiForm({ saved, busy, onSave, onCancel }: { saved: Saved | null; busy:
         {field('amount', 'Amount per person (₹)', { inputMode: 'decimal', placeholder: '2000' })}
         <div className="space-y-2">
           <Label htmlFor="upi-note">Note (optional)</Label>
-          <Input id="upi-note" value={form.note} maxLength={UPI_NOTE_LENGTH} placeholder="Advance" onChange={event => update({ note: event.target.value })} className="bg-background/50" />
+          <Input id="upi-note" value={form.note} maxLength={UPI_NOTE_LENGTH} placeholder="Advance" onChange={event => update({ note: event.target.value })} />
         </div>
       </div>
       <fieldset>

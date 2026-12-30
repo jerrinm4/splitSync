@@ -67,8 +67,12 @@ async function deleteRow(table: string, id: string, expectedVersion?: number) {
 }
 
 /** Sends one queued change. Every call is safe to repeat if the reply was lost. */
-export async function sendOperation({ id: requestId, tripId, operation: op }: OutboxEntry): Promise<void> {
+export async function sendOperation({ id: requestId, tripId, userId, operation: op }: OutboxEntry): Promise<void> {
   switch (op.kind) {
+    // The ID is made on the device, so a repeat after a lost reply finds the event that is already there.
+    case 'trip.create': return check(await supabase.from('trips').insert({
+      id: op.id, name: op.name, kind: op.eventKind, note: op.note, currency: op.currency, per_head_paise: op.perHeadPaise, owner_id: userId,
+    }), DUPLICATE)
     case 'expense.create':
     case 'expense.update': {
       await uploadReceipt(op.receipt)

@@ -36,8 +36,8 @@ export function AddPeopleFields({ name, onName, suggestions, chosen, onChosen, e
       <div className="space-y-2">
         <Label htmlFor="name">Name</Label>
         <Input id="name" value={name} onChange={event => onName(event.target.value)} required={!chosen.length} autoComplete="off" autoCapitalize="words"
-          aria-describedby={alreadyHere ? 'name-exists' : undefined} className="bg-background/50" placeholder="Enter name" />
-        {alreadyHere && <p id="name-exists" className="text-sm text-amber-800 dark:text-amber-300">Someone with this name is already here.</p>}
+          aria-describedby={alreadyHere ? 'name-exists' : undefined} placeholder="Enter name" />
+        {alreadyHere && <p id="name-exists" className="text-sm text-warning">Someone with this name is already here.</p>}
       </div>
       {shown.length > 0 && (
         <div role="group" aria-label="People from your other events" className="space-y-2">
@@ -47,13 +47,13 @@ export function AddPeopleFields({ name, onName, suggestions, chosen, onChosen, e
               const isChosen = chosen.includes(person)
               return (
                 <button key={person} type="button" aria-pressed={isChosen} onClick={() => toggle(person)}
-                  className={`inline-flex min-h-9 max-w-full items-center gap-1.5 rounded-full border px-3 text-sm font-medium transition-colors ${isChosen ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-background/50 text-foreground hover:bg-muted'}`}>
+                  className="chip max-w-full">
                   {isChosen ? <Check className="h-4 w-4 shrink-0" /> : <Plus className="h-4 w-4 shrink-0" />}<span className="truncate">{person}</span>
                 </button>
               )
             })}
           </div>
-          {matches.length > shown.length && <Button type="button" variant="link" size="sm" className="h-8 px-0" onClick={() => setShowAll(true)}>Show all {matches.length}</Button>}
+          {matches.length > shown.length && <Button type="button" variant="link" size="sm" className="px-0" onClick={() => setShowAll(true)}>Show all {matches.length}</Button>}
         </div>
       )}
     </div>

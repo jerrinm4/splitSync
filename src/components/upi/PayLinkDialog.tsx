@@ -13,7 +13,7 @@ import type { TripDetails, UpiSettings } from '@/types/trip'
 import { UpiQrImage } from './UpiQrImage'
 
 // Three buttons share one line. The icons go first when a phone is too narrow for both.
-const ACTION = 'h-10 flex-auto gap-1.5 px-2 text-xs max-[359px]:[&>svg]:hidden'
+const ACTION = 'flex-auto gap-1.5 px-2 text-xs max-[359px]:[&>svg]:hidden'
 
 function PayActions({ trip, settings }: { trip: TripDetails; settings: UpiSettings }) {
   const { toast } = useToast()
@@ -59,7 +59,7 @@ export function PayLinkDialog({ trip, children }: { trip: TripDetails; children:
   return (
     <Dialog>
       <DialogTrigger asChild>{children}</DialogTrigger>
-      <DialogContent className="glass border border-border/50 p-5 sm:max-w-xs">
+      <DialogContent className="sm:max-w-xs">
         <DialogHeader>
           <DialogTitle>UPI payment</DialogTitle>
           <DialogDescription className="sr-only">Copy the payment link, or share or download the QR code.</DialogDescription>

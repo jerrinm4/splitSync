@@ -1,6 +1,6 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useParams } from '@tanstack/react-router'
-import { Download, ListChecks, Plus, Receipt } from 'lucide-react'
+import { Download, ListChecks, Plus, Receipt, SearchX } from 'lucide-react'
 import { ExpenseFilters } from '@/components/expenses/ExpenseFilters'
 import { ExpenseRow } from '@/components/expenses/ExpenseRow'
 import { ExpenseSelectBar } from '@/components/expenses/ExpenseSelectBar'
@@ -9,15 +9,19 @@ import { ExportMenu } from '@/components/expenses/ExportMenu'
 import { LoadError } from '@/components/layout/LoadError'
 import { Button } from '@/components/ui/button'
 import { ConfirmModal } from '@/components/ui/confirm-modal'
+import { EmptyState } from '@/components/ui/empty-state'
+import { PageHeader } from '@/components/ui/page-header'
+import { PageSkeleton } from '@/components/ui/skeleton'
 import { useChangeExpenses, type ExpenseChange } from '@/features/expenses/hooks/useExpenses'
 import { useTrip } from '@/features/trips/hooks/useTrip'
 import { useTripAccess } from '@/features/trips/hooks/useTripAccess'
 import { useToast } from '@/hooks/use-toast'
 import {
-  clearPlace, dayLabel, filterExpenses, groupExpenses, isEstimated, NO_FILTERS, savedFilters, savedPlace, savedSort, saveFilters, saveSort,
+  activeExpenses, clearPlace, dayLabel, filterExpenses, groupExpenses, isEstimated, NO_FILTERS, savedFilters, savedPlace, savedSort, saveFilters, saveSort,
   sortExpenses, SORTS, totalOf, validFilters, type ExpenseFilters as Filters, type ExpenseSort,
 } from '@/lib/expense-list'
 import { formatMoney } from '@/lib/money'
+import { cn } from '@/lib/utils'
 import type { Expense, TripDetails } from '@/types/trip'
 
 const count = (expenses: unknown[]) => `${expenses.length} ${expenses.length === 1 ? 'expense' : 'expenses'}`
@@ -26,7 +30,7 @@ const describe = (expenses: Expense[]) => expenses.length === 1 ? expenses[0]!.t
 export default function ExpensesPage() {
   const { tripId } = useParams({ strict: false }) as { tripId: string }
   const { data: trip, isLoading, refetch } = useTrip(tripId)
-  if (isLoading) return <div className="flex justify-center items-center h-40"><div className="animate-pulse text-primary">Loading expenses...</div></div>
+  if (isLoading) return <PageSkeleton />
   if (!trip) return <LoadError retry={refetch} />
   return <ExpenseList key={trip.id} trip={trip} />
 }
@@ -46,7 +50,7 @@ function ExpenseList({ trip }: { trip: TripDetails }) {
 
   const money = (amount: number) => formatMoney(amount, trip.currency)
   const filters = useMemo(() => validFilters(chosenFilters, trip), [chosenFilters, trip])
-  const all = useMemo(() => trip.expenses.filter(expense => expense.status !== 'VOIDED'), [trip])
+  const all = useMemo(() => activeExpenses(trip.expenses), [trip])
   // Typing in the search box stays quick on a long list: the list follows a moment later.
   const listFilters = useDeferredValue(filters)
   const shown = useMemo(() => sortExpenses(filterExpenses(all, listFilters, trip), sort), [all, listFilters, trip, sort])
@@ -99,69 +103,63 @@ function ExpenseList({ trip }: { trip: TripDetails }) {
   const markRow = useCallback((expense: Expense) => { void update([expense], { is_paid: isEstimated(expense) }) }, [update])
   const deleteRow = useCallback((expense: Expense) => askDelete([expense]), [])
 
+  const showSummary = all.length > 0 || trip.expense_categories.length > 0 || access.can('categories.add')
   return (
-    <div className="max-w-3xl mx-auto space-y-4 animate-in-up">
-      <div className="flex flex-wrap gap-3 items-center justify-between">
-        <h1 className="text-2xl min-[360px]:text-3xl font-bold tracking-tight">Expenses</h1>
-        <div className="flex gap-2">
-          {!selecting && <ExportMenu trip={trip} expenses={shown}>
-            <Button variant="outline" aria-label="Export expenses" disabled={!shown.length} className="rounded-full px-3 shadow-sm sm:px-4"><Download className="w-4 h-4" /> Export</Button>
-          </ExportMenu>}
-          {canAdd && <Button asChild aria-label="Add expense" className="rounded-full px-3 shadow-lg shadow-primary/20 sm:px-4">
-            <Link to="/trips/$tripId/expenses/new" params={{ tripId: trip.id }}><Plus className="w-4 h-4" /> Add</Link>
-          </Button>}
-        </div>
-      </div>
+    <div className="space-y-4">
+      <PageHeader title="Expenses">
+        {!selecting && <ExportMenu trip={trip} expenses={shown}>
+          <Button variant="outline" aria-label="Export expenses" disabled={!shown.length}><Download /> Export</Button>
+        </ExportMenu>}
+        {/* Phones have the round button above the tabs. */}
+        {canAdd && <Button asChild className="max-md:hidden"><Link to="/trips/$tripId/expenses/new" params={{ tripId: trip.id }} aria-label="Add expense"><Plus /> Add expense</Link></Button>}
+      </PageHeader>
 
-      {(all.length > 0 || trip.expense_categories.length > 0 || access.can('categories.add')) &&
-        <ExpenseSummary trip={trip} expenses={all} category={filters.category} onCategory={category => changeFilters({ ...filters, category })} />}
-
-      {all.length === 0 ? (
-        <div className="py-16 px-4 text-center text-muted-foreground rounded-2xl border border-dashed border-border flex flex-col items-center">
-          <Receipt className="w-12 h-12 mb-4 opacity-50" />
-          <h2 className="text-lg font-medium text-foreground mb-1">No expenses yet</h2>
-          <p className="text-sm">{canAdd ? 'Add your first expense to start tracking.' : 'Expenses will appear here.'}</p>
-          {canAdd && <Button asChild className="mt-4 rounded-full" variant="outline">
-            <Link to="/trips/$tripId/expenses/new" params={{ tripId: trip.id }}>Add your first expense</Link>
-          </Button>}
-        </div>
-      ) : <>
-        <ExpenseFilters trip={trip} filters={filters} sort={sort} count={shown.length} onFilters={changeFilters} onSort={changeSort} />
-
-        <div className="flex min-h-9 flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm">
-          <p aria-live="polite" className="text-muted-foreground">{shown.length} of {count(all)} · <span className="font-semibold text-foreground">{money(totalOf(shown))}</span></p>
-          <div className="flex gap-1">
-            {hasFilters && <Button variant="ghost" size="sm" onClick={() => changeFilters(NO_FILTERS)}>Clear filters</Button>}
-            {!selecting && shown.length > 0 && <Button variant="ghost" size="sm" onClick={() => setSelecting(true)}><ListChecks className="h-4 w-4" /> Select</Button>}
-          </div>
-        </div>
-
-        {shown.length === 0 && <div className="py-12 px-4 text-center rounded-2xl border border-dashed border-border">
-          <h2 className="font-medium">No expenses match</h2>
-          <p className="mt-1 text-sm text-muted-foreground">Remove a filter or search for something else.</p>
+      <div className={cn('grid items-start gap-4 lg:gap-6', showSummary && 'lg:grid-cols-[minmax(0,1fr)_21rem]')}>
+        {showSummary && <div className="min-w-0 lg:sticky lg:top-0 lg:col-start-2 lg:row-start-1">
+          <ExpenseSummary trip={trip} expenses={all} category={filters.category} onCategory={category => changeFilters({ ...filters, category })} />
         </div>}
 
-        {shown.length > 0 && groups.map(({ day, expenses }) => (
-          <section key={day || 'all'} aria-labelledby={`day-${day || 'all'}`}>
-            <div className="mb-1.5 flex items-baseline justify-between gap-3 px-1 text-xs font-semibold text-muted-foreground">
-              <h2 id={`day-${day || 'all'}`}>{day ? dayLabel(day) : SORTS.find(item => item.id === sort)!.label}</h2>
-              {day && expenses.length > 1 && <span className="tabular-nums">{money(totalOf(expenses))}</span>}
-            </div>
-            <ul className="divide-y divide-border/50 overflow-hidden rounded-2xl border border-border/50 bg-card">
-              {expenses.map(expense => (
-                <ExpenseRow key={expense.id} trip={trip} expense={expense} access={access} showDay={!day}
-                  open={openId === expense.id} onToggle={toggleRow}
-                  selecting={selecting} ticked={tickedIds.has(expense.id)} onTick={tickRow}
-                  busy={busy} onMark={markRow} onDelete={deleteRow} />
-              ))}
-            </ul>
-          </section>
-        ))}
+        <div className="min-w-0 space-y-4 lg:col-start-1 lg:row-start-1">
+          {all.length === 0 ? (
+            <EmptyState icon={Receipt} title="No expenses yet" action={canAdd && <Button asChild><Link to="/trips/$tripId/expenses/new" params={{ tripId: trip.id }}>Add your first expense</Link></Button>}>
+              {canAdd ? 'Add what was paid, and see at once who owes what.' : 'Expenses will appear here.'}
+            </EmptyState>
+          ) : <>
+            <ExpenseFilters trip={trip} filters={filters} sort={sort} count={shown.length} showStatus={filters.status !== 'ALL' || all.some(isEstimated)} onFilters={changeFilters} onSort={changeSort} />
 
-        {selecting && <ExpenseSelectBar trip={trip} access={access} ticked={ticked} shown={shown.length} busy={busy}
-          onAll={() => setTickedIds(new Set(ticked.length === shown.length ? [] : shown.map(expense => expense.id)))} onDone={stopSelecting}
-          onChange={(expenses, values) => { void update(expenses, values) }} onDelete={askDelete} />}
-      </>}
+            <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-3 text-sm md:min-h-8">
+              <p aria-live="polite" className="text-muted-foreground">{shown.length} of {count(all)} · <span className="font-semibold text-foreground">{money(totalOf(shown))}</span></p>
+              <div className="-mr-3 flex">
+                {hasFilters && <Button variant="ghost" size="sm" onClick={() => changeFilters(NO_FILTERS)}>Clear filters</Button>}
+                {!selecting && shown.length > 0 && <Button variant="ghost" size="sm" onClick={() => setSelecting(true)}><ListChecks /> Select</Button>}
+              </div>
+            </div>
+
+            {shown.length === 0 && <EmptyState icon={SearchX} title="No expenses match">Remove a filter or search for something else.</EmptyState>}
+
+            {shown.length > 0 && groups.map(({ day, expenses }) => (
+              <section key={day || 'all'} aria-labelledby={`day-${day || 'all'}`}>
+                <div className="mb-2 flex items-baseline justify-between gap-3 px-1 text-sm font-semibold text-muted-foreground">
+                  <h2 id={`day-${day || 'all'}`}>{day ? dayLabel(day) : SORTS.find(item => item.id === sort)!.label}</h2>
+                  {day && expenses.length > 1 && <span className="tabular-nums">{money(totalOf(expenses))}</span>}
+                </div>
+                <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card">
+                  {expenses.map(expense => (
+                    <ExpenseRow key={expense.id} trip={trip} expense={expense} access={access} showDay={!day}
+                      open={openId === expense.id} onToggle={toggleRow}
+                      selecting={selecting} ticked={tickedIds.has(expense.id)} onTick={tickRow}
+                      busy={busy} onMark={markRow} onDelete={deleteRow} />
+                  ))}
+                </ul>
+              </section>
+            ))}
+
+            {selecting && <ExpenseSelectBar trip={trip} access={access} ticked={ticked} shown={shown.length} busy={busy}
+              onAll={() => setTickedIds(new Set(ticked.length === shown.length ? [] : shown.map(expense => expense.id)))} onDone={stopSelecting}
+              onChange={(expenses, values) => { void update(expenses, values) }} onDelete={askDelete} />}
+          </>}
+        </div>
+      </div>
 
       <ConfirmModal
         isOpen={confirmDelete}

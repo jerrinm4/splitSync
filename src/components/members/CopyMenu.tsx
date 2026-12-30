@@ -30,14 +30,14 @@ export function CopyMenu({ trip, members, balances }: { trip: TripDetails; membe
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="outline" aria-label="Copy message" className="rounded-full shadow-sm"><Copy className="w-4 h-4 sm:mr-2" /> <span className="hidden sm:inline">Copy</span></Button>
+        <Button variant="outline" aria-label="Copy message"><Copy /> Copy</Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" collisionPadding={8} className="w-56">
         <DropdownMenuLabel id="copy-who">Who to include</DropdownMenuLabel>
         <DropdownMenuRadioGroup value={who} onValueChange={choose} aria-labelledby="copy-who">
           {COPY_CHOICES.map(({ id, label }) => (
             // Choosing keeps the menu open, because copying is the next tap.
-            <DropdownMenuRadioItem key={id} value={id} onSelect={event => event.preventDefault()} className="min-h-9 cursor-pointer">
+            <DropdownMenuRadioItem key={id} value={id} onSelect={event => event.preventDefault()}>
               {label}<span className="ml-auto pl-3 text-xs tabular-nums text-muted-foreground">{groups[id].length}</span>
             </DropdownMenuRadioItem>
           ))}
@@ -46,8 +46,8 @@ export function CopyMenu({ trip, members, balances }: { trip: TripDetails; membe
         {groups[who].length === 0
           ? <p className="px-2 py-2 text-sm text-muted-foreground">{NOBODY[who]}. Nothing to copy.</p>
           : <>
-              <DropdownMenuItem className="min-h-9 cursor-pointer font-medium" onSelect={() => { void copy(false) }}>Copy summary</DropdownMenuItem>
-              {who !== 'NOT_PAID' && <DropdownMenuItem className="min-h-9 cursor-pointer font-medium" onSelect={() => { void copy(true) }}>Copy detailed</DropdownMenuItem>}
+              <DropdownMenuItem className="font-medium" onSelect={() => { void copy(false) }}>Copy summary</DropdownMenuItem>
+              {who !== 'NOT_PAID' && <DropdownMenuItem className="font-medium" onSelect={() => { void copy(true) }}>Copy detailed</DropdownMenuItem>}
             </>}
       </DropdownMenuContent>
     </DropdownMenu>

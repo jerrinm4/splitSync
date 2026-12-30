@@ -12,7 +12,7 @@ export function AmountFields({ form }: { form: UseFormReturn<z.infer<typeof crea
 
   return (
     <fieldset className="space-y-4 border-t border-border pt-4">
-      <legend className="float-left mb-1 w-full text-sm font-semibold text-foreground">Amount per person (optional)</legend>
+      <legend className="float-left mb-1 w-full text-base font-bold tracking-tight">Amount per person (optional)</legend>
       <p className="clear-both text-sm text-muted-foreground">What you expect each person to pay. Add groups when some people pay a different amount. You can change this later.</p>
       {fields.map((group, index) => (
         <div key={group.id} role="group" aria-label={`Group ${index + 1}`} className="flex items-start gap-2">
@@ -30,7 +30,7 @@ export function AmountFields({ form }: { form: UseFormReturn<z.infer<typeof crea
               <FormMessage />
             </FormItem>
           )} />
-          <Button type="button" variant="ghost" size="icon" aria-label={`Remove group ${index + 1}`} className="mt-6 shrink-0 text-destructive" onClick={() => remove(index)}><Trash2 /></Button>
+          <Button type="button" variant="ghost" size="icon" aria-label={`Remove group ${index + 1}`} className="mt-[1.375rem] text-negative hover:text-negative" onClick={() => remove(index)}><Trash2 /></Button>
         </div>
       ))}
       <Button type="button" variant="outline" size="sm" onClick={() => append({ name: '', amount: '' })}><Plus /> Add group</Button>

@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Select } from '@/components/ui/select'
 import { useMoveCash } from '@/features/funds/hooks/useCash'
 import { useToast } from '@/hooks/use-toast'
 import { cashByMember, walletSplit } from '@/lib/cash'
@@ -57,14 +58,13 @@ function CashForm({ trip: current, move, onClose }: { trip: TripDetails; move: C
   }
 
   return (
-    <form onSubmit={save} noValidate className="space-y-4 pt-2">
+    <form onSubmit={save} noValidate className="space-y-4">
       {!move.memberId && <div className="space-y-2">
         <Label htmlFor="cash-member">Who is buying?</Label>
-        <select id="cash-member" value={memberId} aria-invalid={memberError} aria-describedby={memberError ? 'cash-member-error' : undefined} onChange={event => setMemberId(event.target.value)}
-          className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        <Select id="cash-member" value={memberId} aria-invalid={memberError} aria-describedby={memberError ? 'cash-member-error' : undefined} onChange={event => setMemberId(event.target.value)}>
           <option value="">Choose a member</option>
           {trip.trip_members.filter(member => member.status !== 'INACTIVE').sort((a, b) => a.name.localeCompare(b.name)).map(member => <option key={member.id} value={member.id}>{member.name}</option>)}
-        </select>
+        </Select>
         {memberError && <p id="cash-member-error" role="alert" className="text-sm text-destructive">Choose who gets the money.</p>}
       </div>}
       <div className="space-y-2">
@@ -82,10 +82,10 @@ function CashForm({ trip: current, move, onClose }: { trip: TripDetails; move: C
         <Label htmlFor="cash-note">Note (optional)</Label>
         <Input id="cash-note" value={note} maxLength={200} placeholder={giving ? 'For groceries' : ''} onChange={event => setNote(event.target.value)} />
       </div>
-      <div className="flex justify-end gap-2 pt-2">
+      <DialogFooter>
         <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
         <Button type="submit" disabled={moveCash.isPending}>{moveCash.isPending ? 'Saving...' : giving ? 'Give money' : 'Take back'}</Button>
-      </div>
+      </DialogFooter>
     </form>
   )
 }

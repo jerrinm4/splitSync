@@ -1,8 +1,16 @@
 # Architecture
 
-SplitSync is a React + TypeScript single-page app built with Vite. TanStack Router handles navigation; TanStack Query loads and invalidates remote data. React Hook Form and Zod validate forms. Tailwind CSS and Radix primitives provide the interface.
+SplitSync is a React + TypeScript single-page app built with Vite. TanStack Router handles navigation; TanStack Query loads and invalidates remote data. React Hook Form and Zod validate forms. Tailwind CSS and Radix primitives provide the interface. See [Interface](#interface).
 
 Supabase provides authentication, PostgreSQL and receipt storage. The browser uses a public key and the signed-in user's session. No service-role key is required by the app.
+
+## Interface
+
+- **Colours** are CSS variables in `src/index.css`: surfaces (`background`, `card`, `popover`), and `positive`, `warning` and `negative` for money. Components never use a fixed palette colour, so every theme works. `src/lib/theme.ts` sets the theme; a small script in `index.html` does the same before the first paint.
+- **Shared pieces** are in `src/components/ui`. `Select` is the phone's own picker with 16px text, because iPhones zoom into smaller fields. On phones `DialogContent` is a sheet at the bottom of the screen that stays above the keyboard (`src/lib/visible-area.ts`); on larger screens it is centred.
+- **Frame:** `AppLayout` holds the top bar, the tabs and the round Add button on phones, and the sidebar on larger screens. `src/lib/event-pages.ts` is the one list of pages for both. A part of a page that needs the bottom of the screen for itself sets `data-covers-fab`, which hides the Add button.
+- **Lists** show an expense or a person the same way everywhere: `ExpenseLine`, `ExpenseDetails` and `MemberLine` are used by the event, expense, member and shared pages.
+- **Icons:** `public/icons/logo.svg` is the only drawing. `pnpm icons` makes every other size, and the start screens, from it. File names stay the same so installed apps pick up a new icon.
 
 ## Data model
 
@@ -59,14 +67,17 @@ Query invalidation refreshes the relevant trip after mutations. Shared-link clie
 
 - **Reading:** `cache.ts` saves the query cache in IndexedDB. While online, `useSaveTripsForOffline` also loads trips that were never opened. Signed receipt links and shared-link data are never saved; the shared query key contains the PIN.
 - **Login:** `session.ts` keeps the last signed-in user, so an expired login that cannot be renewed offline does not close the app. Queries call `requireSession` first, because an anonymous request returns an empty list that would replace the saved trips.
+- **New events:** an event gets its ID on the device and is usable at once. Until it is sent it exists only as a `trip.create` change; `localTrip` builds it from the waiting changes. If the server refuses it, everything in it waits too, and dropping it drops those changes. Its ID never changes, so links and open pages keep working after it is sent.
 - **Writing:** hooks turn a change into an `Operation` (`operations.ts`). `outbox.ts` stores it in IndexedDB, then sends changes one at a time, in order, under a browser-wide lock. `useTrip` shows waiting changes on top of the last server data, so a refresh cannot hide them.
 - **Waiting:** a form closes as soon as its change is stored on the device; a later refusal goes to "Needs attention". `needsAnswer` lists the changes that wait for the server, such as withdrawals, money given to people and deletes, because it may refuse them for a reason the device cannot know. Changing several expenses at once waits too.
 - **Repeats:** new rows get their ID on the device. `create_expense`, `add_funds`, `remove_funds` and `move_cash` use an idempotency key, and `update_expense` uses a mutation ID, so repeating a request whose reply was lost changes nothing.
+- **Status:** `useSyncState` has the one answer to "is everything saved?": saved, sending, waiting, offline or needs attention. The sync button, the strip above the page and the sync sheet all use it.
+- **Keeping it:** `src/lib/storage.ts` asks the browser not to clear saved data when the app is installed, or when changes are waiting without internet.
 - **Messages:** a normal online save shows nothing. One lost request is tried again after 3 seconds without a message. "Waiting to sync" appears offline, after a second failure, or when a save takes over 10 seconds. Saves give up after 30 seconds, because one stuck request would hold up all later changes.
 - **Conflicts:** expense edits and deletes carry the version they were based on. A mismatch goes to "Needs attention" with Keep mine or Discard mine. Members, categories, groups and trip settings have no version, so the last change to arrive wins.
 - **Refusals:** if the server refuses a change while the form is open, the form shows the reason. If it was sent later, it goes to "Needs attention".
 
-Changes are sent only while the app is open. Creating or deleting a trip, the share link and PIN, co-admins and stored receipt images need internet.
+Changes are sent only while the app is open. The first login, deleting an event that was sent, the share link and PIN, co-admins and stored receipt images need internet.
 
 ## Activity history
 
@@ -89,6 +100,6 @@ New uploads save a bucket-relative `trip-id/filename` path in the existing `rece
 - `src/tests`: money, date, form-validation, balance and export regressions.
 - `scripts/test-database.mjs`: all SQL migrations plus authorization and integrity checks in embedded PostgreSQL. Auth and Storage platform schemas are simulated.
 - `e2e`: Chromium, Firefox and WebKit tests against the real frontend with intercepted Supabase responses and fictional data. Axe checks cover routes and dialogs; keyboard, narrow layouts, error recovery, exports and private receipt links have regression coverage.
-- `pnpm screenshots`: repeatable desktop and mobile captures used in the README.
+- `pnpm screenshots`: repeatable desktop and mobile captures used in the README, and in `public/screenshots` for the install screen.
 
 Browser fixtures do not exercise Supabase's live HTTP services. Use staging to verify provider configuration, OAuth, Storage and PostgREST before deployment.

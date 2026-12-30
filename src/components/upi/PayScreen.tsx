@@ -26,10 +26,10 @@ function EditAmount({ amountPaise, requestedPaise, onChange }: { amountPaise: nu
   return (
     <Dialog open={open} onOpenChange={next => { setOpen(next); setError(undefined); setDraft(String(amountPaise / 100)) }}>
       <DialogTrigger asChild>
-        <Button type="button" variant="outline" size="icon" aria-label="Edit amount" title="Edit amount" className="h-12 w-12 shrink-0 rounded-xl"><Pencil /></Button>
+        <Button type="button" variant="outline" size="icon" aria-label="Edit amount" title="Edit amount" className="h-12 w-12 md:h-12 md:w-12"><Pencil /></Button>
       </DialogTrigger>
-      <DialogContent className="rounded-2xl sm:max-w-xs">
-        <DialogHeader className="text-left">
+      <DialogContent className="sm:max-w-xs">
+        <DialogHeader>
           <DialogTitle>Edit amount</DialogTitle>
           <DialogDescription>This changes the amount only for you, on this page.</DialogDescription>
         </DialogHeader>
@@ -37,10 +37,10 @@ function EditAmount({ amountPaise, requestedPaise, onChange }: { amountPaise: nu
           <div className="space-y-2">
             <Label htmlFor="upi-custom-amount">Amount in rupees</Label>
             <Input id="upi-custom-amount" inputMode="decimal" autoComplete="off" value={draft} onFocus={event => event.target.select()} aria-invalid={!!error} aria-describedby={error ? 'upi-custom-error' : undefined}
-              onChange={event => { setDraft(event.target.value); setError(undefined) }} className="h-12 text-xl font-semibold md:text-xl" />
+              onChange={event => { setDraft(event.target.value); setError(undefined) }} className="h-12 text-xl font-semibold md:h-12 md:text-xl" />
             {error && <p id="upi-custom-error" role="alert" className="text-sm text-destructive">{error}</p>}
           </div>
-          <Button type="submit" className="h-11 w-full">Update</Button>
+          <Button type="submit" className="w-full">Update</Button>
           {amountPaise !== requestedPaise && <Button type="button" variant="ghost" className="w-full" onClick={() => save(requestedPaise)}>Back to {formatUpiAmount(requestedPaise)}</Button>}
         </form>
       </DialogContent>
@@ -84,7 +84,7 @@ export function PayScreen({ eventName, settings, children }: { eventName: string
           </div>}
           <div className="flex items-center gap-3 rounded-xl bg-muted/60 py-2 pl-4 pr-2 text-left">
             <p className="min-w-0 flex-1 text-sm font-medium text-foreground"><span className="block text-xs font-normal text-muted-foreground">UPI ID</span>{settings.upi_id}</p>
-            <Button type="button" variant="outline" size="icon" aria-label="Copy UPI ID" title="Copy UPI ID" className="h-10 w-10 shrink-0" onClick={() => { void copyId() }}><Copy /></Button>
+            <Button type="button" variant="outline" size="icon" aria-label="Copy UPI ID" title="Copy UPI ID" onClick={() => { void copyId() }}><Copy /></Button>
           </div>
         </div>
         {children}
@@ -93,8 +93,8 @@ export function PayScreen({ eventName, settings, children }: { eventName: string
       <div className="sticky bottom-0 border-t border-border bg-background px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         <div className="flex gap-2">
           {settings.show_link
-            ? <Button asChild className="h-12 min-w-0 flex-1 rounded-xl text-base font-semibold"><a href={link}><Smartphone /> Pay {amount}</a></Button>
-            : <Button type="button" className="h-12 min-w-0 flex-1 rounded-xl text-base font-semibold" onClick={() => { void copyId() }}><Copy /> Copy UPI ID</Button>}
+            ? <Button asChild size="lg" className="min-w-0 flex-1"><a href={link}><Smartphone /> Pay {amount}</a></Button>
+            : <Button type="button" size="lg" className="min-w-0 flex-1" onClick={() => { void copyId() }}><Copy /> Copy UPI ID</Button>}
           {settings.allow_amount_edit && <EditAmount amountPaise={amountPaise} requestedPaise={requestedPaise} onChange={setCustomPaise} />}
         </div>
         {settings.show_link && <p className="mt-2 text-center text-xs text-muted-foreground">If your app blocks this link (some apps and all credit cards do), copy the UPI ID and pay from a bank account.</p>}

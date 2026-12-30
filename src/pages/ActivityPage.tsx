@@ -8,24 +8,27 @@ import { activityActor, activityMatches, activityTypeLabel, completeLogs, descri
 import type { ActivityKind } from '@/lib/activity'
 import { fromDateOnly } from '@/lib/dates'
 import { format, isToday, isYesterday } from 'date-fns'
-import { History, Search, ChevronDown, Plus, Pencil, Trash2, ArrowRight, X } from 'lucide-react'
+import { History, Search, Plus, Pencil, Trash2, ArrowRight, X } from 'lucide-react'
 import { Input } from '@/components/ui/input'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { EmptyState } from '@/components/ui/empty-state'
+import { PageHeader } from '@/components/ui/page-header'
+import { Select } from '@/components/ui/select'
+import { PageSkeleton } from '@/components/ui/skeleton'
+import { cn } from '@/lib/utils'
 
 const KINDS: Record<ActivityKind, { label: string; icon: typeof Plus; text: string; box: string }> = {
-  ADDED: { label: 'Added', icon: Plus, text: 'text-green-800 dark:text-green-300', box: 'bg-green-500/15' },
-  CHANGED: { label: 'Changed', icon: Pencil, text: 'text-blue-800 dark:text-blue-300', box: 'bg-blue-500/15' },
-  DELETED: { label: 'Deleted', icon: Trash2, text: 'text-red-700 dark:text-red-300', box: 'bg-red-500/15' },
+  ADDED: { label: 'Added', icon: Plus, text: 'text-positive', box: 'bg-positive/15' },
+  CHANGED: { label: 'Changed', icon: Pencil, text: 'text-primary', box: 'bg-primary/15' },
+  DELETED: { label: 'Deleted', icon: Trash2, text: 'text-negative', box: 'bg-negative/15' },
 }
-const selectClass = 'w-full h-10 pl-3 pr-8 rounded-md border border-border/50 bg-background text-sm text-foreground appearance-none focus:outline-none focus:ring-2 focus:ring-primary/50'
 
 export default function ActivityPage() {
   const { tripId } = useParams({ strict: false }) as { tripId: string }
   const { expense: expenseId } = useSearch({ strict: false }) as { expense?: string }
   const { user } = useAuth()
   const { data: trip } = useTrip(tripId)
-  const { data, isPending, error, refetch, hasNextPage, fetchNextPage, isFetchingNextPage, fetchStatus } = useActivity(tripId, expenseId)
+  const { data, isPending, error, refetch, hasNextPage, fetchNextPage, isFetchingNextPage, fetchStatus } = useActivity(trip?.pending ? '' : tripId, expenseId)
 
   const [kindFilter, setKindFilter] = useState<'ALL' | ActivityKind>('ALL')
   const [typeFilter, setTypeFilter] = useState('ALL')
@@ -52,78 +55,65 @@ export default function ActivityPage() {
     return [...groups]
   }, [filtered])
 
+  if (trip?.pending) return (
+    <div className="mx-auto max-w-3xl space-y-4">
+      <PageHeader title="Activity Log" />
+      <EmptyState icon={History} title="Not sent yet">The log starts once this event is sent. Until then, the sync button shows every change you made.</EmptyState>
+    </div>
+  )
   if (error && !data) return <LoadError retry={refetch} />
-  if (isPending) return fetchStatus === 'paused' ? <LoadError retry={refetch} />
-    : <div className="flex justify-center items-center h-40"><div className="animate-pulse text-primary">Loading activity...</div></div>
+  if (isPending) return fetchStatus === 'paused' ? <LoadError retry={refetch} /> : <PageSkeleton />
 
   const expenseTitle = expenseId && (trip?.expenses.find(expense => expense.id === expenseId)?.title || entries[0]?.description.subject)
 
   return (
-    <div className="max-w-3xl mx-auto space-y-6 animate-in-up pb-20 md:pb-0">
-      <div className="flex items-center justify-between gap-3">
-        <h1 className="text-3xl font-bold tracking-tight flex items-center gap-2">
-          <History className="w-8 h-8 text-primary" /> Activity Log
-        </h1>
-        <Badge variant="secondary" className="text-xs shrink-0">{filtered.length} {filtered.length === 1 ? 'entry' : 'entries'}</Badge>
-      </div>
+    <div className="mx-auto max-w-3xl space-y-4">
+      <PageHeader title="Activity Log" description={`${filtered.length} ${filtered.length === 1 ? 'entry' : 'entries'}`} />
 
       {expenseId && (
-        <div className="flex items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/5 px-4 py-2 text-sm">
-          <span className="min-w-0 break-words">Showing only <strong>{expenseTitle || 'one expense'}</strong></span>
-          <Button asChild variant="ghost" size="sm" className="shrink-0"><Link to="/trips/$tripId/activity" params={{ tripId }}><X className="w-4 h-4 mr-1" /> Show all</Link></Button>
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-primary/40 bg-primary/10 py-1 pl-4 pr-2 text-sm">
+          <span className="min-w-0">Showing only <strong>{expenseTitle || 'one expense'}</strong></span>
+          <Button asChild variant="ghost" size="sm" className="shrink-0"><Link to="/trips/$tripId/activity" params={{ tripId }}><X /> Show all</Link></Button>
         </div>
       )}
 
       <div className="space-y-3">
         <div className="relative">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-          <Input aria-label="Search activity" placeholder="Search by expense, person or amount" value={searchQuery}
-            onChange={event => setSearchQuery(event.target.value)} className="pl-9 bg-background/50 border-border/50 h-10" />
+          <Search aria-hidden="true" className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input type="search" enterKeyHint="search" aria-label="Search activity" placeholder="Search by expense, person or amount" value={searchQuery} onChange={event => setSearchQuery(event.target.value)} className="bg-card pl-10" />
         </div>
         <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by change">
           {(['ALL', 'ADDED', 'CHANGED', 'DELETED'] as const).map(kind => (
-            <Button key={kind} size="sm" variant={kindFilter === kind ? 'default' : 'outline'} aria-pressed={kindFilter === kind} className="rounded-full" onClick={() => setKindFilter(kind)}>
-              {kind === 'ALL' ? 'All' : KINDS[kind].label}
-            </Button>
+            <button key={kind} type="button" aria-pressed={kindFilter === kind} className="chip" onClick={() => setKindFilter(kind)}>{kind === 'ALL' ? 'All' : KINDS[kind].label}</button>
           ))}
         </div>
         <div className="flex gap-2">
-          {!expenseId && <div className="relative flex-1 min-w-0">
-            <select aria-label="Filter activity type" className={selectClass} value={typeFilter} onChange={event => setTypeFilter(event.target.value)}>
-              <option value="ALL">All types</option>
-              {types.map(type => <option key={type} value={type}>{activityTypeLabel(type)}</option>)}
-            </select>
-            <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
-          </div>}
-          <div className="relative flex-1 min-w-0">
-            <select aria-label="Filter activity user" className={selectClass} value={actorFilter} onChange={event => setActorFilter(event.target.value)}>
-              <option value="ALL">Everyone</option>
-              {actors.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-            </select>
-            <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
-          </div>
+          {!expenseId && <Select aria-label="Filter activity type" className="bg-card" value={typeFilter} onChange={event => setTypeFilter(event.target.value)}>
+            <option value="ALL">All types</option>
+            {types.map(type => <option key={type} value={type}>{activityTypeLabel(type)}</option>)}
+          </Select>}
+          <Select aria-label="Filter activity user" className="bg-card" value={actorFilter} onChange={event => setActorFilter(event.target.value)}>
+            <option value="ALL">Everyone</option>
+            {actors.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+          </Select>
         </div>
       </div>
 
       {!days.length ? (
-        <div className="flex flex-col items-center justify-center py-16 text-center text-muted-foreground">
-          <History className="w-12 h-12 mb-4 opacity-30" />
-          <p className="text-lg font-medium">{hasFilters ? 'No matching activity' : 'No activity yet'}</p>
-          {hasFilters ? <Button variant="link" onClick={clearFilters}>Clear filters</Button> : <p className="text-sm">Changes will appear here.</p>}
-        </div>
+        <EmptyState icon={History} title={hasFilters ? 'No matching activity' : 'No activity yet'} action={hasFilters && <Button variant="outline" onClick={clearFilters}>Clear filters</Button>}>{!hasFilters && 'Changes will appear here.'}</EmptyState>
       ) : (
-        <div className="space-y-6">
+        <div className="space-y-4">
           {days.map(([day, dayEntries]) => {
             const date = fromDateOnly(day)
             return (
               <section key={day} aria-label={format(date, 'MMMM d, yyyy')}>
-                <h2 className="text-sm font-bold text-muted-foreground mb-3">{isToday(date) ? 'Today' : isYesterday(date) ? 'Yesterday' : format(date, 'EEE, MMM d, yyyy')}</h2>
-                <ul className="divide-y divide-border/50 rounded-2xl border border-border/50 bg-card overflow-hidden">
+                <h2 className="mb-2 px-1 text-sm font-semibold text-muted-foreground">{isToday(date) ? 'Today' : isYesterday(date) ? 'Yesterday' : format(date, 'EEE, d MMM yyyy')}</h2>
+                <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card">
                   {dayEntries.map(({ log, actor, description }) => {
                     const kind = KINDS[description.kind]
                     return (
                       <li key={log.id} className="flex gap-3 p-4">
-                        <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${kind.box}`}><kind.icon className={`w-4 h-4 ${kind.text}`} aria-hidden /></div>
+                        <div className={cn('flex h-8 w-8 shrink-0 items-center justify-center rounded-full', kind.box)}><kind.icon className={cn('h-4 w-4', kind.text)} aria-hidden /></div>
                         <div className="flex-1 min-w-0 space-y-2">
                           <div className="flex items-start justify-between gap-3">
                             <p className="text-sm leading-snug break-words min-w-0">
@@ -162,7 +152,7 @@ export default function ActivityPage() {
                           {description.note && <p className="text-xs text-muted-foreground">{description.note}</p>}
                           {log.entity_type === 'EXPENSE' && !expenseId && (
                             <Link to="/trips/$tripId/activity" params={{ tripId }} search={{ expense: log.entity_id }} aria-label={`History of ${description.subject || 'this expense'}`}
-                              className="inline-block text-xs font-semibold text-primary hover:underline">Only this expense</Link>
+                              className="-my-2 inline-flex min-h-9 items-center text-xs font-semibold text-primary hover:underline">Only this expense</Link>
                           )}
                         </div>
                       </li>

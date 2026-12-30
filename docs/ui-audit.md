@@ -2,12 +2,15 @@
 
 This audit combines automated browser checks, keyboard interaction checks, and review of screenshots captured from the running app. Test data is fictional.
 
-## Verification status — September 29, 2026
+## Verification status — December 30, 2026
 
-- Unit regressions: 33 passed. Database suite: all 25 migrations and authorization/integrity checks passed.
-- Chromium and WebKit: **96 checks passed** (48 in each engine). The two screenshot-capture entries are intentionally skipped in the normal suite and run separately with `pnpm screenshots`. All configured axe scans passed without reported violations.
-- Firefox: local execution is blocked before page loading by Windows `browserType.launch: spawn UNKNOWN`. A forced reinstall and direct launch retry produced the same result. Firefox remains enabled in CI; its run must pass before a release is approved.
-- Live Supabase integration, actual mobile hardware and screen-reader checks remain in the release checklist.
+After the redesign of every page:
+
+- Unit tests: 164 passed. Database suite: all 35 migrations and access checks passed. Lint and the production build passed.
+- Chromium, Firefox and WebKit: 133 tests passed in each, on the built app; the 4 tests that need source files ran on the development server. The 2 screenshot tests are skipped by design.
+- **Offline, with the built app:** opened once online, then every page opened again from nothing without a connection at 390 and 1440 pixels. An event and a member made offline survived a reload and were each sent once after reconnecting.
+- Firefox is slow with the development server, which sends many separate files: in long runs on this computer some pages took over a minute and a few tests ran out of time. The same tests pass on the built app. CI uses the development server and tries a failed test twice more; its run must pass before a release is approved.
+- Live Supabase, real phones and screen readers remain in the release checklist.
 
 ## Coverage
 
@@ -29,10 +32,14 @@ Axe checks use WCAG 2 A/AA, 2.1 A/AA, 2.2 AA and best-practice tags, with no rul
 
 `e2e/ui-states.spec.ts` covers category/group/member/wallet/sharing/export dialogs, edit/delete confirmations, empty views, request failure and retry, login errors and email confirmation, PIN failure/retry, private receipt failure/retry, offline notices, and mobile navigation focus trapping and restoration. Additional checks cover member management, expanded shared summaries and activity entries, long names, mobile submit placement, and receipt preview removal/reselection.
 
+`e2e/offline-event.spec.ts` makes an event without internet, uses it, and checks that everything is sent once and in order; that a refused event holds back only what is inside it; and that it can be tried again, discarded or deleted. `e2e/redesign.spec.ts` covers the sync button and strip, the default split, saving with one tap, the round Add button (never over the last row, and hidden where it does not belong), the home screen shortcut, switching events and following the device theme.
+
 `e2e/app.spec.ts` covers route protection, editing, search/CSV, JSON backup, all three PDF exports, PDF retry/pagination, shared read-only views and keyboard expansion of expense details.
 
 ## Fixes included
 
+- Redesigned every page for phones first: at least 44-pixel controls and 12-pixel text, pop-ups that rise from the bottom and stay above the keyboard, and an Add button within reach of a thumb.
+- Replaced the yellow offline bar with a calm line, and added a sync button that always answers in words, never with colour alone.
 - Improved text and status contrast in light/dark themes and opaque enough dialog surfaces.
 - Added names for icon buttons, filters, checkboxes and form fields; corrected heading order and page landmarks.
 - Added visible keyboard focus and a skip link. Mobile navigation now uses a focus-trapped dialog and restores focus when closed.

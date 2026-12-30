@@ -7,14 +7,28 @@ import { useTrip } from '@/features/trips/hooks/useTrip'
 import { useTripAccess } from '@/features/trips/hooks/useTripAccess'
 import { ConfirmModal } from '@/components/ui/confirm-modal'
 import { useToast } from '@/hooks/use-toast'
-import { Plus, X, Edit, Save, Tag } from 'lucide-react'
+import { Pencil, Plus, Tag, Trash2 } from 'lucide-react'
 import { formatMoney } from '@/lib/money'
 import { Label } from '@/components/ui/label'
+import { cn } from '@/lib/utils'
+import type { Category } from '@/types/trip'
 
 const CATEGORY_COLORS = [
   '#6366f1', '#8b5cf6', '#ec4899', '#ef4444', '#f97316',
   '#eab308', '#22c55e', '#14b8a6', '#06b6d4', '#3b82f6'
 ] as const
+
+function Colors({ value, onChange }: { value: string; onChange: (color: string) => void }) {
+  return (
+    <div role="group" aria-label="Color" className="flex flex-wrap">
+      {CATEGORY_COLORS.map(color => (
+        <button key={color} type="button" aria-label={`Choose color ${color}`} aria-pressed={value === color} onClick={() => onChange(color)} className="grid h-11 w-11 place-items-center rounded-full md:h-9 md:w-9">
+          <span className={cn('h-7 w-7 rounded-full md:h-6 md:w-6', value === color && 'ring-2 ring-foreground ring-offset-2 ring-offset-popover')} style={{ backgroundColor: color }} />
+        </button>
+      ))}
+    </div>
+  )
+}
 
 interface ManageCategoriesModalProps {
   tripId: string;
@@ -56,8 +70,8 @@ export function ManageCategoriesModal({ tripId, trigger }: ManageCategoriesModal
       setNewEstimatedBudget('')
       setNewCategoryColor(CATEGORY_COLORS[Math.floor(Math.random() * CATEGORY_COLORS.length)] || CATEGORY_COLORS[0])
       toast({ title: 'Category added' })
-    } catch (err: any) {
-      toast({ title: 'Error adding category', description: err.message, variant: 'destructive' })
+    } catch (error) {
+      toast({ title: 'Error adding category', description: error instanceof Error ? error.message : undefined, variant: 'destructive' })
     }
   }
 
@@ -74,8 +88,8 @@ export function ManageCategoriesModal({ tripId, trigger }: ManageCategoriesModal
       })
       setEditingId(null)
       toast({ title: 'Category updated' })
-    } catch (err: any) {
-      toast({ title: 'Error updating category', description: err.message, variant: 'destructive' })
+    } catch (error) {
+      toast({ title: 'Error updating category', description: error instanceof Error ? error.message : undefined, variant: 'destructive' })
     }
   }
 
@@ -84,177 +98,71 @@ export function ManageCategoriesModal({ tripId, trigger }: ManageCategoriesModal
     try {
       await deleteCategory.mutateAsync({ categoryId: deletingId, tripId })
       toast({ title: 'Category deleted' })
-    } catch (err: any) {
-      toast({ title: 'Error deleting category', description: err.message, variant: 'destructive' })
+    } catch (error) {
+      toast({ title: 'Error deleting category', description: error instanceof Error ? error.message : undefined, variant: 'destructive' })
     }
     setDeletingId(null)
   }
 
   if (!can('categories.add') && !can('categories.edit') && !can('categories.delete')) return null
 
+  const startEdit = (category: Category) => {
+    setEditingId(category.id)
+    setEditName(category.name)
+    setEditColor(category.color)
+    setEditEstimatedBudget(category.estimated_amount_paise ? (category.estimated_amount_paise / 100).toString() : '')
+  }
+
   return (
     <>
       <Dialog open={isOpen} onOpenChange={setIsOpen}>
-        <DialogTrigger asChild>
-          {trigger || (
-            <Button variant="outline" size="sm" className="h-9">
-              <Tag className="w-4 h-4 mr-2" /> Manage Categories
-            </Button>
-          )}
-        </DialogTrigger>
-        <DialogContent className="sm:max-w-md flex flex-col glass border border-border/50">
+        <DialogTrigger asChild>{trigger || <Button variant="outline" size="sm"><Tag /> Manage Categories</Button>}</DialogTrigger>
+        <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Manage Categories</DialogTitle>
             <DialogDescription>Add, rename or remove categories and set their estimated budgets.</DialogDescription>
           </DialogHeader>
 
-          <div className="flex-1 overflow-y-auto pr-1 -mr-1 space-y-6 pt-2 pb-6">
-            {can('categories.add') && <form onSubmit={handleAdd} className="space-y-4 bg-muted/30 p-4 rounded-xl border border-border/50">
-              <h3 className="text-sm font-semibold text-foreground">Add New Category</h3>
-
-              <div className="grid gap-3">
-                <div className="space-y-1.5">
-                  <Label htmlFor="category-name" className="text-xs">Category Name</Label>
-                  <Input
-                    id="category-name" placeholder="Enter category name"
-                    value={newCategoryName}
-                    onChange={e => setNewCategoryName(e.target.value)}
-                    className="bg-background/50 h-9 text-sm"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label htmlFor="category-budget" className="text-xs">Estimated Budget</Label>
-                  <Input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    placeholder="0.00"
-                    id="category-budget" value={newEstimatedBudget}
-                    onChange={e => setNewEstimatedBudget(e.target.value)}
-                    className="bg-background/50 h-9 text-sm"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label className="text-xs">Color</Label>
-                  <div className="flex flex-wrap gap-1.5">
-                    {CATEGORY_COLORS.map(c => (
-                      <button
-                        key={c} aria-label={`Choose color ${c}`} aria-pressed={newCategoryColor === c}
-                        type="button"
-                        className={`w-6 h-6 rounded-full transition-all ${newCategoryColor === c ? 'ring-2 ring-offset-2 ring-offset-background ring-primary scale-110' : 'opacity-60 hover:opacity-100'}`}
-                        style={{ backgroundColor: c }}
-                        onClick={() => setNewCategoryColor(c)}
-                      />
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              <Button
-                type="submit"
-                size="sm"
-                className="w-full h-9"
-                disabled={!newCategoryName.trim() || addCategory.isPending}
-              >
-                <Plus className="w-4 h-4 mr-2" /> Add Category
-              </Button>
-            </form>}
-
-            <div className="space-y-3">
-              <h3 className="text-sm font-semibold text-foreground">Existing Categories</h3>
-
-              {isLoading ? (
-                <div className="text-center py-4 text-sm text-muted-foreground animate-pulse">Loading categories...</div>
-              ) : categories.length === 0 ? (
-                <div className="text-center py-4 text-sm text-muted-foreground bg-muted/20 rounded-lg border border-dashed border-border/50">
-                  No categories added yet.
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  {categories.map((cat: any) => (
-                    <div key={cat.id} className="bg-card rounded-lg border border-border/50 p-3 shadow-sm transition-all">
-                      {editingId === cat.id ? (
-                        <div className="space-y-3">
-                          <div className="grid gap-2">
-                            <Input
-                              aria-label="Edit category name" placeholder="Name"
-                              value={editName}
-                              onChange={e => setEditName(e.target.value)}
-                              className="h-8 text-sm"
-                            />
-                            <Input
-                              type="number"
-                              step="0.01"
-                              min="0"
-                              aria-label="Edit category budget" placeholder="Estimated Budget"
-                              value={editEstimatedBudget}
-                              onChange={e => setEditEstimatedBudget(e.target.value)}
-                              className="h-8 text-sm"
-                            />
-                          </div>
-                          <div className="flex flex-wrap gap-1">
-                            {CATEGORY_COLORS.map(c => (
-                              <button
-                                key={c} aria-label={`Choose color ${c}`} aria-pressed={editColor === c}
-                                type="button"
-                                className={`w-6 h-6 rounded-full transition-all ${editColor === c ? 'ring-2 ring-offset-1 ring-offset-background ring-primary scale-110' : 'opacity-60 hover:opacity-100'}`}
-                                style={{ backgroundColor: c }}
-                                onClick={() => setEditColor(c)}
-                              />
-                            ))}
-                          </div>
-                          <div className="flex items-center gap-2 pt-1">
-                            <Button size="sm" onClick={handleSaveEdit} className="flex-1 h-8 text-xs" disabled={!editName.trim() || updateCategory.isPending}>
-                              <Save className="w-3.5 h-3.5 mr-1.5" /> Save
-                            </Button>
-                            <Button size="sm" variant="outline" onClick={() => setEditingId(null)} className="flex-1 h-8 text-xs">
-                              Cancel
-                            </Button>
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="flex items-center justify-between group">
-                          <div className="flex items-center gap-3">
-                            <div className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: cat.color }} />
-                            <div>
-                              <p className="text-sm font-semibold text-foreground">{cat.name}</p>
-                              <p className="text-[10px] text-muted-foreground font-medium">
-                                Budget: {cat.estimated_amount_paise ? formatMoney(cat.estimated_amount_paise) : 'Not set'}
-                              </p>
-                            </div>
-                          </div>
-                          <div className="flex items-center gap-1">
-                            {can('categories.edit') && <Button
-                              size="icon"
-                              variant="ghost"
-                              className="w-7 h-7 text-muted-foreground hover:text-primary hover:bg-primary/10"
-                              aria-label={`Edit category ${cat.name}`} onClick={() => {
-                                setEditingId(cat.id)
-                                setEditName(cat.name)
-                                setEditColor(cat.color)
-                                setEditEstimatedBudget(cat.estimated_amount_paise ? (cat.estimated_amount_paise / 100).toString() : '')
-                              }}
-                            >
-                              <Edit className="w-3.5 h-3.5" />
-                            </Button>}
-                            {can('categories.delete') && <Button
-                              size="icon"
-                              variant="ghost"
-                              className="w-7 h-7 text-muted-foreground hover:text-destructive hover:bg-destructive/10"
-                              aria-label={`Delete category ${cat.name}`} onClick={() => setDeletingId(cat.id)}
-                            >
-                              <X className="w-3.5 h-3.5" />
-                            </Button>}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
+          {can('categories.add') && <form onSubmit={handleAdd} className="space-y-3">
+            <div className="grid gap-3 min-[400px]:grid-cols-[1fr_9rem]">
+              <div className="space-y-2"><Label htmlFor="category-name">Category Name</Label><Input id="category-name" value={newCategoryName} onChange={event => setNewCategoryName(event.target.value)} placeholder="For example, Food" autoComplete="off" /></div>
+              <div className="space-y-2"><Label htmlFor="category-budget">Estimated Budget</Label><Input id="category-budget" type="number" inputMode="decimal" step="0.01" min="0" placeholder="0" value={newEstimatedBudget} onChange={event => setNewEstimatedBudget(event.target.value)} /></div>
             </div>
+            <Colors value={newCategoryColor} onChange={setNewCategoryColor} />
+            <Button type="submit" className="w-full" disabled={!newCategoryName.trim() || addCategory.isPending}><Plus /> Add Category</Button>
+          </form>}
+
+          <div className="space-y-2">
+            <h3 className="text-sm font-semibold">Existing Categories</h3>
+            {isLoading ? <p className="py-4 text-center text-sm text-muted-foreground">Loading...</p>
+              : categories.length === 0 ? <p className="rounded-xl border border-dashed border-border py-4 text-center text-sm text-muted-foreground">No categories added yet.</p>
+                : <ul className="divide-y divide-border rounded-xl border border-border">
+                    {categories.map(category => (
+                      <li key={category.id}>
+                        {editingId === category.id ? (
+                          <form onSubmit={event => { event.preventDefault(); void handleSaveEdit() }} className="space-y-3 p-3">
+                            <div className="grid gap-3 min-[400px]:grid-cols-[1fr_9rem]">
+                              <Input aria-label="Edit category name" value={editName} onChange={event => setEditName(event.target.value)} autoComplete="off" autoFocus />
+                              <Input aria-label="Edit category budget" type="number" inputMode="decimal" step="0.01" min="0" placeholder="Estimated Budget" value={editEstimatedBudget} onChange={event => setEditEstimatedBudget(event.target.value)} />
+                            </div>
+                            <Colors value={editColor} onChange={setEditColor} />
+                            <div className="grid grid-cols-2 gap-2">
+                              <Button type="button" variant="outline" onClick={() => setEditingId(null)}>Cancel</Button>
+                              <Button type="submit" disabled={!editName.trim() || updateCategory.isPending}>Save</Button>
+                            </div>
+                          </form>
+                        ) : (
+                          <div className="flex min-h-14 items-center gap-3 py-1 pl-3 pr-1">
+                            <span aria-hidden="true" className="h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: category.color }} />
+                            <span className="min-w-0 flex-1"><span className="block text-sm font-semibold">{category.name}</span>
+                              <span className="block text-xs text-muted-foreground">Budget: {category.estimated_amount_paise ? formatMoney(category.estimated_amount_paise) : 'Not set'}</span></span>
+                            {can('categories.edit') && <Button size="icon" variant="ghost" aria-label={`Edit category ${category.name}`} onClick={() => startEdit(category)}><Pencil /></Button>}
+                            {can('categories.delete') && <Button size="icon" variant="ghost" className="text-negative hover:text-negative" aria-label={`Delete category ${category.name}`} onClick={() => setDeletingId(category.id)}><Trash2 /></Button>}
+                          </div>
+                        )}
+                      </li>
+                    ))}
+                  </ul>}
           </div>
         </DialogContent>
       </Dialog>
@@ -265,8 +173,6 @@ export function ManageCategoriesModal({ tripId, trigger }: ManageCategoriesModal
         onConfirm={handleDelete}
         title="Delete Category"
         description="This will remove the category from all associated expenses. The expenses themselves will not be deleted."
-        requiredText=""
-        isDestructive={true}
       />
     </>
   )

@@ -35,6 +35,9 @@ type Event = Pick<TripDetails, 'trip_members' | 'expense_categories'>
 export const isEstimated = (expense: Pick<Expense, 'is_paid'>) => expense.is_paid === false
 export const totalOf = (expenses: Pick<Expense, 'amount_paise'>[]) => expenses.reduce((sum, expense) => sum + expense.amount_paise, 0)
 
+/** Every expense that counts. Older versions could void one instead of deleting it. */
+export const activeExpenses = (expenses: Expense[]) => expenses.filter(expense => expense.status !== 'VOIDED')
+
 /** The people who paid, or nobody when the shared wallet did. Older expenses name one payer on the expense itself. */
 export function payersOf(expense: Pick<Expense, 'payment_source' | 'expense_payers' | 'paid_by_member_id' | 'amount_paise'>): ExpenseShare[] {
   if (expense.payment_source === 'TRIP_WALLET') return []

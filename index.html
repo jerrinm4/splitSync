@@ -4,9 +4,23 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="description" content="Split expenses for trips, parties, weddings, gifts and shared homes, and keep everyone's balance clear with SplitSync.">
-    <meta name="theme-color" content="#8b5cf6">
+    <meta name="theme-color" content="#100f15">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <title>SplitSync | Expense Tracker</title>
+    <title>SplitSync</title>
+    <script>
+      // Picks the colours before anything is drawn, so the page never flashes in the other theme. Same rules as src/lib/theme.ts.
+      (function () {
+        var mode, color
+        try { mode = localStorage.getItem('app-theme'); color = localStorage.getItem('app-theme-color') } catch (e) { /* Storage is blocked. */ }
+        if (!mode) mode = /^\/(shared|p)\//.test(location.pathname) ? 'light' : 'dark'
+        var dark = mode === 'system' ? matchMedia('(prefers-color-scheme: dark)').matches : mode === 'dark'
+        var root = document.documentElement
+        root.classList.add(dark ? 'dark' : 'light')
+        if (color === 'yellow') root.classList.add('theme-yellow')
+        root.style.backgroundColor = dark ? '#100f15' : '#f6f5fa'
+        document.querySelector('meta[name="theme-color"]').content = dark ? '#100f15' : '#f6f5fa'
+      })()
+    </script>
     <link rel="icon" type="image/png" sizes="196x196" href="/icons/favicon-196.png">
     <meta name="msapplication-square70x70logo" content="/icons/mstile-icon-128.png">
     <meta name="msapplication-square150x150logo" content="/icons/mstile-icon-270.png">
@@ -64,7 +78,7 @@
         var KEY = 'splitsync-recovered-at', handled = false
         var root = document.getElementById('root')
         function show(text, button) {
-          root.innerHTML = '<div role="alert" style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;text-align:center;font-family:system-ui,sans-serif;background:#09090b;color:#fafafa"><p style="margin:0;max-width:22rem"></p></div>'
+          root.innerHTML = '<div role="alert" style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;text-align:center;font-family:system-ui,sans-serif;background:#100f15;color:#fafafa"><p style="margin:0;max-width:22rem"></p></div>'
           root.querySelector('p').textContent = text
           if (!button) return
           var retry = document.createElement('button')

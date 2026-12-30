@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from 'react'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import type { Trip } from '@/types/trip'
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import type { Trip, TripDetails } from '@/types/trip'
 import { activityQuery } from '@/features/activity/hooks/useActivity'
 import { tripAdminsQuery, tripOwnerQuery } from '@/features/trips/hooks/useTripAdmins'
 import { tripQuery } from '@/features/trips/hooks/useTrip'
@@ -9,7 +9,7 @@ import { useOnline } from '@/hooks/use-online'
 import { supabase } from '@/lib/supabase'
 import { SAVED_QUERIES } from '@/lib/offline/cache'
 import type { EventKind } from '@/lib/event-kinds'
-import { activeEntries } from '@/lib/offline/operations'
+import { activeEntries, localTrip } from '@/lib/offline/operations'
 import { submitOperation, useOutbox } from '@/lib/offline/outbox'
 import { requireSession } from '@/lib/offline/session'
 
@@ -28,9 +28,15 @@ export function useTrips() {
     }
   })
   const entries = useOutbox()
-  const data = useMemo(() => query.data?.map(trip => activeEntries(entries).reduce((result, { tripId, operation }) =>
-    operation.kind === 'trip.update' && tripId === trip.id ? { ...result, ...operation.changes } : result, trip)), [query.data, entries])
-  return { data, isLoading: query.isLoading, error: data ? null : query.error, refetch: query.refetch }
+  const data = useMemo(() => {
+    const saved = query.data?.map(trip => activeEntries(entries).reduce((result, { tripId, operation }) =>
+      operation.kind === 'trip.update' && tripId === trip.id ? { ...result, ...operation.changes } : result, trip))
+    // Newest first, like the server's list.
+    const unsent = entries.filter(({ operation, tripId }) => operation.kind === 'trip.create' && !saved?.some(trip => trip.id === tripId))
+      .map(({ tripId }): Trip => localTrip(undefined, entries, tripId)!).reverse()
+    return unsent.length ? [...unsent, ...(saved || [])] : saved
+  }, [query.data, entries])
+  return { data, isLoading: !data && query.isLoading, error: data ? null : query.error, refetch: query.refetch }
 }
 
 const DETAILS_FRESH_MS = 5 * 60_000
@@ -40,11 +46,13 @@ const EXTRAS_FRESH_MS = 60 * 60_000
 export function useSaveTripsForOffline(trips: Trip[] | undefined) {
   const queryClient = useQueryClient()
   const online = useOnline()
-  const ids = trips?.map(trip => trip.id).join(',')
+  // Events the server does not have yet are kept, but there is nothing to get for them.
+  const ids = trips?.map(trip => trip.pending ? `~${trip.id}` : trip.id).join(',')
 
   useEffect(() => {
     if (!online || ids === undefined) return
-    const current = ids ? ids.split(',') : []
+    const listed = ids ? ids.split(',') : []
+    const current = listed.map(id => id.replace('~', ''))
     let active = true
     // Start after the open page has loaded, and fetch one at a time to stay out of its way.
     const timer = setTimeout(async () => {
@@ -53,7 +61,7 @@ export function useSaveTripsForOffline(trips: Trip[] | undefined) {
         type: 'inactive',
         predicate: ({ queryKey: [name, tripId] }) => SAVED_QUERIES.has(String(name)) && typeof tripId === 'string' && !current.includes(tripId),
       })
-      for (const id of current) {
+      for (const id of listed.filter(id => !id.startsWith('~'))) {
         if (!active) return
         await queryClient.prefetchQuery({ ...tripQuery(id), staleTime: DETAILS_FRESH_MS })
         if (!active) return
@@ -69,41 +77,29 @@ export function useSaveTripsForOffline(trips: Trip[] | undefined) {
   }, [online, ids, queryClient])
 }
 
-export function useCreateTrip() {
-  const queryClient = useQueryClient()
+/** Saved copies of every event on this device, for lists that show more than the server's short list has. */
+export function useSavedTrips(trips: Trip[] | undefined) {
+  const entries = useOutbox()
+  const saved = useQueries({
+    queries: (trips || []).map(trip => ({ ...tripQuery(trip.id), enabled: false })),
+  })
+  return new Map<string, TripDetails>((trips || []).flatMap((trip, index) => {
+    const details = localTrip(saved[index]?.data, entries, trip.id)
+    return details ? [[trip.id, details]] : []
+  }))
+}
 
+interface NewEvent { name: string; kind: EventKind; note?: string; currency: string; perHeadPaise: number | null; groups: { name: string; amountPaise: number | null }[] }
+
+/** Makes the event on this device, with or without internet, and sends it in the background. */
+export function useCreateTrip() {
   return useMutation({
     networkMode: 'always',
-    mutationFn: async (tripData: { name: string, kind: EventKind, note?: string, currency: string, perHeadPaise: number | null, groups: { name: string, amountPaise: number | null }[] }) => {
-      if (!navigator.onLine) throw new Error('Connect to the internet to create an event.')
-      const { data: user } = await supabase.auth.getUser()
-      if (!user.user) throw new Error('Not authenticated')
-
-      const { data, error } = await supabase
-        .from('trips')
-        .insert({
-          name: tripData.name,
-          kind: tripData.kind,
-          note: tripData.note,
-          currency: tripData.currency,
-          per_head_paise: tripData.perHeadPaise,
-          owner_id: user.user.id
-        })
-        .select()
-        .single()
-
-      if (error) throw error
-      // The event exists now. Its groups wait on the device if the connection drops, so they are not lost.
-      let groupsSaved = true
-      try {
-        for (const { name, amountPaise } of tripData.groups) {
-          await submitOperation(data.id, { kind: 'group.create', id: crypto.randomUUID(), name, memberIds: [], amountPaise })
-        }
-      } catch { groupsSaved = false }
-      return { id: data.id as string, groupsSaved }
+    mutationFn: async ({ name, kind, note, currency, perHeadPaise, groups }: NewEvent) => {
+      const id = crypto.randomUUID()
+      await submitOperation(id, { kind: 'trip.create', id, name, eventKind: kind, note, currency, perHeadPaise })
+      for (const group of groups) await submitOperation(id, { kind: 'group.create', id: crypto.randomUUID(), name: group.name, memberIds: [], amountPaise: group.amountPaise })
+      return { id }
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['trips'] })
-    }
   })
 }

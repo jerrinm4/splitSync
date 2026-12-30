@@ -19,14 +19,22 @@ SplitSync is a shared expense tracker for trips, parties, weddings, gifts and ho
 - **Exports:** filtered CSV, printable PDF expense reports, all-member balances, individual member statements, a JSON backup, and a ready-made group message about who has paid: everyone, only those who paid, or only those who still have to pay and how much, with each payment and its date if you want.
 - **Sharing:** a read-only link with an optional PIN.
 - **UPI collection:** send a separate payment link that opens a page made for paying one amount by UPI app, QR code or copied UPI ID, turned on or off independently of the shared expenses link and PIN. People can change the amount for themselves if you allow it. **UPI** also makes a ready-to-send image with the QR code, amount and payee, which you can download. The app does not see or confirm payments.
-- **Works offline:** saved events open without internet, and changes wait on the device until it reconnects. Creating or deleting an event, sharing, co-admins and stored receipt images need internet.
+- **Works offline:** saved events open without internet. You can create an event, add people and expenses, and move wallet money; everything waits on the device and is sent when it reconnects. One button always says whether everything is saved, how old the numbers are, and what is still waiting. The first login, sharing, co-admins, deleting a sent event and stored receipt images need internet.
 - **Clear history:** who added, changed or deleted what, with old and new values.
-- **Everyday usability:** mobile layouts, dark/light themes, installable PWA, connection status, and new versions that install by themselves or ask first when something may be typed.
+- **Everyday usability:** made for phones first, with four tabs and an Add button in reach of your thumb, and a sidebar with two columns on large screens; dark and light themes, or the same as your device; an installable app with a shortcut to add an expense; and new versions that install by themselves or ask first when something may be typed.
 - **Safer changes:** validated split/payer totals, database access rules, conflicting-edit detection and protected member history.
 
 ## Screenshots
 
 Captured from the running app with fictional data. Refresh them with `pnpm screenshots`.
+
+### On your phone
+
+<p>
+  <img src="docs/screenshots/mobile-home.png" alt="The event page on a phone: wallet balance and who owes what" width="260">
+  <img src="docs/screenshots/mobile-add.png" alt="Adding an expense on a phone" width="260">
+  <img src="docs/screenshots/mobile-offline.png" alt="The wallet without internet, with one change waiting" width="260">
+</p>
 
 ### Expenses
 
@@ -35,10 +43,6 @@ Captured from the running app with fictional data. Refresh them with `pnpm scree
 ### Light theme
 
 ![Expense list in the light theme](docs/screenshots/expenses-light.png)
-
-### On your phone
-
-<img src="docs/screenshots/mobile.png" alt="SplitSync expenses on a 390-pixel mobile viewport" width="320">
 
 ## Run locally
 
@@ -88,7 +92,8 @@ Open [localhost:5173](http://localhost:5173). Follow the [database setup and dep
 | `pnpm build` | Type-check and build production assets in `dist/` |
 | `pnpm preview` | Preview the production build |
 | `pnpm check` | Run lint, unit/database tests and the production build |
-| `pnpm screenshots` | Regenerate the README screenshots |
+| `pnpm screenshots` | Regenerate the README screenshots and the pictures phones show when installing the app |
+| `pnpm icons` | Redraw every icon and start screen from `public/icons/logo.svg` |
 
 Install the test browsers once before running browser tests or screenshots:
 
@@ -126,14 +131,14 @@ src/
   tests/               Regression tests
 supabase/migrations/   Versioned database schema and policies
 e2e/                   Browser tests and fictional fixtures
-scripts/               Database verification and screenshot capture
+scripts/               Database verification, screenshots and icons
 docs/                  Architecture, deployment and screenshots
 ```
 
 ## Scope and data handling
 
 - Currency is currently **INR**. Values are stored as integer paise.
-- The PWA caches the app shell. Loading and saving data requires internet access.
+- The app keeps itself, your events and unsent changes on the device, so it opens and works without internet. Changes are sent only while the app is open. Signing out removes them from the device.
 - JSON backup is an export format; automatic import/restore is not implemented. Receipt image files are not embedded.
 - Receipts use a **private bucket** after the September 28 migration. Only the owner and admins can open them through links that expire after five minutes. Shared-trip visitors cannot view receipt images.
 - Members with financial history can be disabled; individual deletion is blocked to preserve existing records.

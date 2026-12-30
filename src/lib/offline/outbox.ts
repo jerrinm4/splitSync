@@ -3,7 +3,7 @@ import { createStore, del, set, values } from 'idb-keyval'
 import type { QueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import type { Trip, TripDetails, UpiSettings } from '@/types/trip'
-import { activeEntries, applyOperation, needsAnswer, type Operation, type OutboxEntry } from './operations'
+import { activeEntries, applyOperation, creationOf, needsAnswer, newTrip, relatedEntries, type Operation, type OutboxEntry } from './operations'
 import { SendError, sendOperation } from './send'
 import { lastUserId } from './session'
 
@@ -79,7 +79,12 @@ async function settle(entry: OutboxEntry) {
   for (const queryKey of [['trips'], ['trips', tripId], ['trip-upi', tripId]]) {
     if (queryClient?.getQueryData(queryKey)) await queryClient.cancelQueries({ queryKey, exact: true })
   }
-  queryClient?.setQueryData<TripDetails>(['trips', tripId], trip => trip && applyOperation(trip, entry, false))
+  if (operation.kind === 'trip.create') {
+    const trip = newTrip(entry)!
+    queryClient?.setQueryData<TripDetails | null>(['trips', tripId], saved => saved ?? trip)
+    queryClient?.setQueryData<Trip[]>(['trips'], trips => trips?.some(item => item.id === tripId) ? trips : [trip, ...(trips || [])])
+  }
+  queryClient?.setQueryData<TripDetails | null>(['trips', tripId], trip => trip && applyOperation(trip, entry, false))
   if (operation.kind === 'trip.update') {
     queryClient?.setQueryData<Trip[]>(['trips'], trips => trips?.map(trip => trip.id === tripId ? { ...trip, ...operation.changes } : trip))
   }
@@ -181,22 +186,29 @@ export async function submitOperation(tripId: string, operation: Operation, wait
   return current ? 'waiting' : 'sent'
 }
 
-const sameItem = (entry: OutboxEntry) => entries.filter(item => item.operation.id === entry.operation.id && item.order >= entry.order)
-
 /** Tries again. For a conflict, this version and later edits to the same item replace the other person's. */
 export async function retryEntry(entry: OutboxEntry) {
-  for (const item of entry.conflict ? sameItem(entry) : [entry]) {
+  for (const item of entry.conflict ? relatedEntries(entries, entry) : [entry]) {
     const operation = entry.conflict && 'expectedVersion' in item.operation ? { ...item.operation, expectedVersion: undefined } : item.operation
     await save({ ...item, operation, status: 'pending', attempts: 0, error: undefined, conflict: undefined })
   }
   await flushOutbox()
 }
 
-/** Drops this change and any later ones that were built on it. */
+/** Drops this change and any later ones that were built on it. For an event that is not made yet, that is everything in it. */
 export async function discardEntry(entry: OutboxEntry) {
-  await remove(sameItem(entry).map(item => item.id))
+  await remove(relatedEntries(entries, entry).map(item => item.id))
   refresh(entry.tripId)
   await flushOutbox()
+}
+
+/** Removes an event that exists only on this device. Returns false when the server has it, and then it must be deleted there. */
+export async function discardUnsentTrip(tripId: string): Promise<boolean> {
+  // It may be on its way right now, so wait for that answer first.
+  while (running && creationOf(entries, tripId)) await running.catch(() => undefined)
+  if (!creationOf(entries, tripId)) return false
+  await discardForTrip(tripId)
+  return true
 }
 
 export const discardAll = (userId: string) => remove(entries.filter(entry => entry.userId === userId).map(entry => entry.id))

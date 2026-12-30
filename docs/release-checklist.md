@@ -27,7 +27,7 @@ Use this before publishing the repository or deploying the app. Local verificati
 - [ ] Verify email and optional Google authentication with production redirect URLs.
 - [ ] Check CSV, JSON and all three PDF reports with representative data. Downloaded reports contain trip information.
 - [ ] Deploy the migrated frontend over HTTPS; confirm deep-link refresh works.
-- [ ] Verify install/update behavior of the PWA across two deployments and offline use on real phones: open a trip in airplane mode, add an expense with a photo, close the app, reconnect, and check that it arrives once.
+- [ ] Verify install/update behavior of the PWA across two deployments and offline use on real phones: open a trip in airplane mode, add an expense with a photo, create a new event with two people, close the app, reconnect, and check that everything arrives once. Check that an app installed before gets the new icon and name, that the top bar clears the notch, and that pop-ups stay above the keyboard.
 - [ ] Edit the same expense on two devices, one of them offline. Check that "Needs attention" appears and that both Keep mine and Discard mine work.
 - [ ] Make a small real UPI payment from the payment page by QR code and by the pay button, using the UPI apps your group uses. Check the payee, amount and note. Also download the QR image from **UPI** on a phone and scan it from another phone, and open the short payment link from a chat.
 - [ ] Add money to the wallet, give part of it to a member, add a purchase with "Whose money" set to that member, and take the rest back. Check the amounts on the Wallet, event and Members pages, that balances changed only for the purchase, and that the shared link shows none of it.

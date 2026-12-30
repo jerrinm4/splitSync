@@ -1,3 +1,4 @@
+import type { EventKind } from '@/lib/event-kinds'
 import { formatMoney } from '@/lib/money'
 import type { CashHandover, Category, Expense, ExpenseShare, FundTransaction, TripDetails, TripMember, Trip, UpiSettings } from '@/types/trip'
 
@@ -6,8 +7,9 @@ export type ExpenseFields = Pick<Expense, 'title' | 'amount_paise' | 'expense_da
   | 'split_method' | 'note' | 'receipt_url' | 'is_paid' | 'category_id' | 'cash_member_id'> & { expense_splits: ExpenseShare[]; expense_payers: ExpenseShare[] }
 export interface PendingReceipt { path: string; file: Blob }
 
-/** Every change that can be made without internet. Creating a trip, sharing and co-admins are not here on purpose. */
+/** Every change that can be made without internet. Sharing and co-admins are not here on purpose: other people see those at once. */
 export type Operation =
+  | { kind: 'trip.create'; id: string; name: string; eventKind: EventKind; note?: string; currency: string; perHeadPaise: number | null }
   | { kind: 'expense.create'; id: string; fields: ExpenseFields; receipt?: PendingReceipt }
   | { kind: 'expense.update'; id: string; fields: ExpenseFields; expectedVersion?: number; receipt?: PendingReceipt }
   | { kind: 'expense.delete'; id: string; title: string; expectedVersion?: number }
@@ -47,6 +49,19 @@ const upsert = <T extends { id: string }>(list: T[], item: T) =>
 const change = <T extends { id: string }>(list: T[], id: string, values: Partial<NoInfer<T>>): T[] =>
   list.map(item => item.id === id ? { ...item, ...values } : item)
 const defined = <T extends object>(values: T) => Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined)) as Partial<T>
+
+/** An event as it looks right after it is made, before the server has seen it. */
+export function newTrip({ operation: op, userId, createdAt }: OutboxEntry): TripDetails | undefined {
+  if (op.kind !== 'trip.create') return undefined
+  return {
+    id: op.id, name: op.name, kind: op.eventKind, note: op.note ?? null, currency: op.currency, per_head_paise: op.perHeadPaise, owner_id: userId, status: 'ACTIVE',
+    start_date: null, end_date: null, created_at: createdAt, updated_at: createdAt, share_enabled: false, share_pin: null, share_token: null,
+    trip_admins: [], trip_members: [], trip_member_groups: [], expense_categories: [], expenses: [], fund_transactions: [], cash_handovers: [],
+  }
+}
+
+/** The change that makes this event, while it is still waiting on this device. */
+export const creationOf = (entries: OutboxEntry[], tripId: string) => entries.find(entry => entry.operation.kind === 'trip.create' && entry.tripId === tripId)
 
 /** Shows one change on top of the trip. Applying it to a trip that already contains it gives the same result. */
 export function applyOperation(trip: TripDetails, entry: OutboxEntry, pending = true): TripDetails {
@@ -105,28 +120,44 @@ export function applyOperation(trip: TripDetails, entry: OutboxEntry, pending = 
     }
     case 'group.update': return { ...trip, trip_member_groups: change(trip.trip_member_groups, op.id, defined(op.changes)) }
     case 'group.delete': return { ...trip, trip_member_groups: trip.trip_member_groups.filter(group => group.id !== op.id) }
+    case 'trip.create': return pending ? { ...trip, pending: true } : trip
     case 'trip.update': return { ...trip, ...op.changes }
     case 'upi.save': return trip
   }
 }
 
-/** Changes still on their way: a change waits when an earlier one to the same item needs attention. */
+/** Changes still on their way: a change waits when an earlier one to the same item needs attention. Nothing can be sent for an event that could not be made. */
 export function activeEntries(entries: OutboxEntry[]): OutboxEntry[] {
   const blocked = new Set<string>()
   return entries.filter(entry => {
-    if (entry.status === 'failed') blocked.add(entry.operation.id)
-    return entry.status === 'pending' && !blocked.has(entry.operation.id)
+    if (entry.status === 'failed') blocked.add(entry.operation.kind === 'trip.create' ? entry.tripId : entry.operation.id)
+    return entry.status === 'pending' && !blocked.has(entry.operation.id) && !blocked.has(entry.tripId)
   })
 }
 
 export function applyEntries(trip: TripDetails, entries: OutboxEntry[]): TripDetails {
-  return activeEntries(entries).filter(entry => entry.tripId === trip.id).reduce((result, entry) => applyOperation(result, entry), trip)
+  // An event that was refused exists only here, so everything in it stays visible until the person decides.
+  const own = entries.filter(entry => entry.tripId === trip.id).map(entry => entry.operation.kind === 'trip.create' ? { ...entry, status: 'pending' as const } : entry)
+  return activeEntries(own).reduce((result, entry) => applyOperation(result, entry), trip)
 }
+
+/** The event with everything this person changed on this device, whether or not the server knows the event yet. */
+export function localTrip(saved: TripDetails | null | undefined, entries: OutboxEntry[], tripId: string): TripDetails | undefined {
+  const creation = creationOf(entries, tripId)
+  const trip = saved ?? (creation && newTrip(creation))
+  return trip && applyEntries(trip, entries)
+}
+
+/** Changes to try again or drop together: everything inside an event that is not made yet, or later changes to the same item. */
+export const relatedEntries = (entries: OutboxEntry[], entry: OutboxEntry) => entry.operation.kind === 'trip.create'
+  ? entries.filter(item => item.tripId === entry.tripId)
+  : entries.filter(item => item.operation.id === entry.operation.id && item.order >= entry.order)
 
 export function describeOperation(entry: OutboxEntry, trip?: TripDetails): string {
   const op = entry.operation
   const name = (list: { id: string; name: string }[] | undefined, id: string, fallback: string) => list?.find(item => item.id === id)?.name || fallback
   switch (op.kind) {
+    case 'trip.create': return `Create event ${op.name}`
     case 'expense.create': return `Add expense ${op.fields.title}, ${formatMoney(op.fields.amount_paise)}`
     case 'expense.update': return `Change expense ${op.fields.title}, ${formatMoney(op.fields.amount_paise)}`
     case 'expense.delete': return `Delete expense ${op.title}`
@@ -144,7 +175,7 @@ export function describeOperation(entry: OutboxEntry, trip?: TripDetails): strin
     case 'group.create': return `Add group ${op.name}`
     case 'group.update': return `Change group ${op.changes.name || name(trip?.trip_member_groups, op.id, '')}`
     case 'group.delete': return `Delete group ${name(trip?.trip_member_groups, op.id, '')}`
-    case 'trip.update': return 'Change trip settings'
+    case 'trip.update': return 'Change event settings'
     case 'upi.save': return 'Change UPI collection'
   }
 }

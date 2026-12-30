@@ -15,10 +15,10 @@ export function ExportMenu({ trip, expenses, children }: { trip: TripDetails; ex
         <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
         <DropdownMenuContent align="end" collisionPadding={8} className="w-52">
           <DropdownMenuLabel>Export {amount}</DropdownMenuLabel>
-          <DropdownMenuItem className="min-h-10 cursor-pointer" onSelect={() => downloadFile(expensesToCsv(trip, expenses), exportFilename(trip.name, 'csv'), 'text/csv;charset=utf-8')}>
+          <DropdownMenuItem onSelect={() => downloadFile(expensesToCsv(trip, expenses), exportFilename(trip.name, 'csv'), 'text/csv;charset=utf-8')}>
             <FileSpreadsheet /> CSV for Excel
           </DropdownMenuItem>
-          <DropdownMenuItem className="min-h-10 cursor-pointer" onSelect={() => setConfirmPdf(true)}>
+          <DropdownMenuItem onSelect={() => setConfirmPdf(true)}>
             <FileText /> PDF report
           </DropdownMenuItem>
         </DropdownMenuContent>

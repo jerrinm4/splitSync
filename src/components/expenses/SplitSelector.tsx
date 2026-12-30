@@ -1,10 +1,12 @@
-import React, { useState, useMemo, useCallback, forwardRef, useImperativeHandle } from 'react'
-import { SplitSquareHorizontal, Pencil, CheckCircle2, Link2, Info, Users } from 'lucide-react'
+import { useState, useMemo, useCallback, useEffect, forwardRef, useImperativeHandle } from 'react'
 import { withAllGroup } from '@/lib/groups'
 import { parseMoneyToPaise, formatMoney, calculateSmartSplits } from '@/lib/money'
 import { Checkbox } from '@/components/ui/checkbox'
-import { Switch } from '@/components/ui/switch'
 import { Input } from '@/components/ui/input'
+import { Segmented } from '@/components/ui/segmented'
+import { Switch } from '@/components/ui/switch'
+import { cn } from '@/lib/utils'
+import type { ExpenseShare, MemberGroup, TripMember } from '@/types/trip'
 
 export interface SplitSelectorRef {
   getSplits: () => { memberId: string; amountPaise: number }[];
@@ -12,29 +14,42 @@ export interface SplitSelectorRef {
   validate: (totalPaise: number) => void;
 }
 
-interface SplitSelectorProps {
-  title: React.ReactNode;
-  icon?: React.ReactNode;
-  amountPaise: number;
-  currency: string;
-  members: any[];
-  groups?: any[];
-  initialSplits?: { member_id: string; amount_paise: number }[];
-  initialSplitMethod?: 'EQUAL' | 'CUSTOM';
-  showGroups?: boolean;
+export interface SplitSummary {
+  people: number
+  /** The smallest share, when everyone pays the same. */
+  each: number | null
+  /** False when some people pay one paisa more than others. */
+  exact: boolean
+  /** What is not given to anyone yet. Below zero when the amounts are more than the total. */
+  left: number
 }
 
+interface SplitSelectorProps {
+  title: string;
+  amountPaise: number;
+  currency: string;
+  members: (Pick<TripMember, 'id' | 'name'> & { status?: string })[];
+  groups?: Pick<MemberGroup, 'id' | 'name' | 'member_ids'>[];
+  initialSplits?: ExpenseShare[];
+  initialSplitMethod?: 'EQUAL' | 'CUSTOM';
+  showGroups?: boolean;
+  /** Told about every change, for showing the result somewhere else. */
+  onSummary?: (summary: SplitSummary) => void;
+}
+
+/** Who shares an amount. Equally: tick people. Custom: type what some pay, and the others share the rest. */
 export const SplitSelector = forwardRef<SplitSelectorRef, SplitSelectorProps>(({
   title,
-  icon,
   amountPaise,
   currency,
   members,
   groups = [],
   initialSplits = [],
   initialSplitMethod = 'EQUAL',
-  showGroups = false
+  showGroups = false,
+  onSummary,
 }, ref) => {
+  const [mode, setMode] = useState(initialSplitMethod)
   const [selectedMembers, setSelectedMembers] = useState<Set<string>>(() => new Set(initialSplits.map(split => split.member_id)))
   const [autoSplitMembers, setAutoSplitMembers] = useState<Set<string>>(() => new Set(initialSplitMethod === 'EQUAL' ? initialSplits.map(split => split.member_id) : []))
   const [manualAmounts, setManualAmounts] = useState<Record<string, string>>(() => initialSplitMethod === 'CUSTOM'
@@ -168,16 +183,16 @@ export const SplitSelector = forwardRef<SplitSelectorRef, SplitSelectorProps>(({
     setManualAmounts({})
   }, [selectedMembers])
 
-  const handleSetAllCustom = useCallback(() => {
-    const amounts: Record<string, string> = {}
-    smartSplits.forEach(s => {
-      if (selectedMembers.has(s.memberId)) {
-        amounts[s.memberId] = (s.amountPaise / 100).toFixed(2)
-      }
-    })
-    setAutoSplitMembers(new Set())
-    setManualAmounts(amounts)
-  }, [smartSplits, selectedMembers])
+  const changeMode = (next: 'EQUAL' | 'CUSTOM') => {
+    setMode(next)
+    if (next === 'EQUAL') handleResetEqual()
+  }
+
+  const autoShares = smartSplits.filter(split => autoSplitMembers.has(split.memberId)).map(split => split.amountPaise)
+  const people = selectedMembers.size
+  const each = isAllAuto && autoShares.length ? Math.min(...autoShares) : null
+  const left = people && amountPaise > 0 ? amountPaise - splitTotalPaise : 0
+  useEffect(() => { onSummary?.({ people, each, exact: !hasRemainder, left }) }, [onSummary, people, each, hasRemainder, left])
 
   useImperativeHandle(ref, () => ({
     getSplits: () => smartSplits.filter(s => s.amountPaise > 0),
@@ -202,164 +217,58 @@ export const SplitSelector = forwardRef<SplitSelectorRef, SplitSelectorProps>(({
   }), [smartSplits, isAllAuto, selectedMembers, autoSplitMembers, manualAmounts, members, title, currency])
 
   return (
-    <div className="space-y-5">
-      <div className="flex items-center justify-between">
-        <span className="text-xs uppercase tracking-wider text-muted-foreground font-bold flex items-center gap-2">
-          {icon || <SplitSquareHorizontal className="w-4 h-4" />} {title}
-        </span>
-        <div className={`text-[10px] font-bold px-2.5 py-1 rounded-full transition-colors ${
-          splitTotalPaise === amountPaise
-            ? 'bg-green-500/20 text-green-800 dark:text-green-300'
-            : 'bg-destructive/20 text-destructive'
-        }`}>
-          {formatMoney(splitTotalPaise, currency)} / {formatMoney(amountPaise, currency)}
+    <div className="space-y-3">
+      <Segmented label={`How to share: ${title}`} value={mode} onChange={changeMode} options={[{ value: 'EQUAL', label: 'Equally' }, { value: 'CUSTOM', label: 'Custom amounts' }]} />
+
+      {showGroups && quickGroups.length > 0 && (
+        <div role="group" aria-label="Choose a group" className="flex flex-wrap gap-2">
+          {quickGroups.map(group => (
+            <button type="button" key={group.id} aria-pressed={isGroupOn(group)} onClick={() => handleGroupToggle(group)} className="chip">
+              <span>{group.name}</span><span className="text-xs">({group.member_ids.length})</span>
+            </button>
+          ))}
         </div>
-      </div>
+      )}
 
-      <div className="relative flex w-full h-11 bg-muted/30 rounded-xl p-1 overflow-hidden backdrop-blur-sm border border-border/30">
-        <div
-          className="absolute top-1 bottom-1 w-[calc(50%-4px)] bg-background shadow-md rounded-lg transition-transform duration-300 ease-in-out border border-border/50"
-          style={{ transform: `translateX(${isAllAuto ? '0' : '100%'})`, marginLeft: isAllAuto ? '0' : '8px' }}
-        />
-        <button
-          type="button"
-          className={`relative flex-1 flex items-center justify-center text-sm font-bold z-10 transition-colors ${isAllAuto ? 'text-foreground' : 'text-muted-foreground hover:text-foreground/80'}`}
-          onClick={handleResetEqual}
-        >
-          <SplitSquareHorizontal className="w-4 h-4 mr-2" /> Equally
-        </button>
-        <button
-          type="button"
-          className={`relative flex-1 flex items-center justify-center text-sm font-bold z-10 transition-colors ${!isAllAuto ? 'text-foreground' : 'text-muted-foreground hover:text-foreground/80'}`}
-          onClick={handleSetAllCustom}
-        >
-          <Pencil className="w-4 h-4 mr-2" /> Custom
-        </button>
-      </div>
+      {mode === 'CUSTOM' && <p className="text-xs text-muted-foreground">Type what some people pay. Everyone on Auto shares the rest.</p>}
 
-      <div className="bg-background/30 rounded-xl p-2 border border-border/30 space-y-1">
-        {showGroups && quickGroups.length > 0 && (
-          <div className="pb-3 mb-2 border-b border-border/50">
-            <div className="text-xs font-semibold text-muted-foreground mb-2 px-1 flex items-center">
-              <Users className="w-3.5 h-3.5 mr-1.5" /> Quick Select Groups
-            </div>
-            <div className="flex flex-wrap gap-2 px-1">
-              {quickGroups.map(group => {
-                const isOn = isGroupOn(group);
-                return (
-                  <button
-                    type="button"
-                    key={group.id}
-                    aria-pressed={isOn}
-                    onClick={() => handleGroupToggle(group)}
-                    className={`flex items-center text-xs px-3 py-1.5 rounded-full cursor-pointer transition-all border ${
-                      isOn
-                        ? 'bg-primary text-primary-foreground border-primary shadow-sm scale-95'
-                        : 'bg-background hover:bg-secondary/80 text-foreground border-border/60 shadow-sm hover:scale-95'
-                    }`}
-                    title={isOn ? "Deselect group" : "Select group"}
-                  >
-                    <span className="font-semibold">{group.name}</span>
-                    <span className=" ml-1 text-[10px]">({group.member_ids?.length || 0})</span>
-                    {isOn && <CheckCircle2 className="w-3.5 h-3.5 ml-1.5 opacity-90" />}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        {members.map((member: any) => {
+      <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border">
+        {members.map(member => {
           const isSelected = selectedMembers.has(member.id)
           const isAuto = autoSplitMembers.has(member.id)
-          const splitData = smartSplits.find(s => s.memberId === member.id)
-          const displayAmount = splitData?.amountPaise || 0
-
+          const amount = smartSplits.find(s => s.memberId === member.id)?.amountPaise || 0
           return (
-            <div
-              key={member.id}
-              className={`rounded-lg transition-all duration-200 ${
-                isSelected
-                  ? 'bg-background shadow-sm border border-border/50'
-                  : 'border border-transparent '
-              }`}
-            >
-              <div className="flex items-center gap-3 p-3">
-                <Checkbox
-                  aria-label={`Include ${member.name} in ${title}`}
-                  checked={isSelected}
-                  onCheckedChange={(checked) => handleMemberToggle(member.id, !!checked)}
-                  className="w-5 h-5 rounded-md shrink-0"
-                />
-
-                <div className="flex-1 min-w-0">
-                  <span className="font-semibold text-sm truncate block">
-                    {member.name}
-                    {member.status === 'INACTIVE' && (
-                      <span className="text-[10px] text-muted-foreground ml-1">(Inactive)</span>
-                    )}
-                  </span>
-                  {isSelected && (
-                    <span className={`text-[10px] font-medium flex items-center gap-1 mt-0.5 transition-colors ${
-                      isAuto ? 'text-green-800 dark:text-green-300' : 'text-amber-800 dark:text-amber-300'
-                    }`}>
-                      {isAuto ? (
-                        <><Link2 className="w-3 h-3" /> Auto-split</>
-                      ) : (
-                        <><Pencil className="w-3 h-3" /> Manual</>
-                      )}
-                    </span>
-                  )}
-                </div>
-
-                {isSelected && (
-                  <Switch
-                    aria-label={`Auto-split for ${member.name} in ${title}`}
-                    checked={isAuto}
-                    onCheckedChange={(checked) => handleAutoToggle(member.id, checked)}
-                    className="shrink-0 data-[state=checked]:bg-green-500"
-                  />
-                )}
-
-                {isSelected && isAuto && (
-                  <span className="font-bold text-sm text-primary tabular-nums w-24 text-right shrink-0">
-                    {formatMoney(displayAmount, currency)}
-                  </span>
-                )}
-                {isSelected && !isAuto && (
-                  <div className="relative w-24 shrink-0 group">
-                    <span className="absolute left-2 top-2 text-muted-foreground text-xs font-medium group-focus-within:text-primary transition-colors">₹</span>
+            <li key={member.id} className="flex flex-wrap items-center justify-end gap-x-3 px-3">
+              <label className="flex min-h-12 min-w-0 flex-[1_1_8rem] cursor-pointer items-center gap-3 py-2">
+                <Checkbox aria-label={`Include ${member.name} in ${title}`} checked={isSelected} onCheckedChange={checked => handleMemberToggle(member.id, !!checked)} />
+                <span className={cn('min-w-0 flex-1 text-sm font-medium', !isSelected && 'text-muted-foreground')}>
+                  {member.name}{member.status === 'INACTIVE' && <span className="text-xs text-muted-foreground"> (Inactive)</span>}
+                </span>
+                {isSelected && mode === 'EQUAL' && <span className="shrink-0 text-sm font-semibold tabular-nums">{formatMoney(amount, currency)}</span>}
+              </label>
+              {isSelected && mode === 'CUSTOM' && (
+                <div className="flex shrink-0 items-center gap-2 py-1.5">
+                  <span aria-hidden="true" className="text-xs text-muted-foreground">Auto</span>
+                  <Switch aria-label={`Auto-split for ${member.name} in ${title}`} checked={isAuto} onCheckedChange={checked => handleAutoToggle(member.id, checked)} />
+                  <div className="relative w-28">
+                    <span aria-hidden="true" className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">₹</span>
                     <Input
-                      aria-label={`Amount for ${member.name} in ${title}`}
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      placeholder="0.00"
-                      className="pl-6 h-8 text-sm font-bold bg-background text-right focus-visible:ring-primary/50 transition-shadow"
-                      value={manualAmounts[member.id] || ''}
-                      onChange={(e) => handleManualAmountChange(member.id, e.target.value)}
+                      aria-label={`Amount for ${member.name} in ${title}`} type="number" inputMode="decimal" step="0.01" min="0" placeholder="0.00"
+                      className={cn('pl-7 text-right tabular-nums', isAuto ? 'text-muted-foreground' : 'font-semibold')}
+                      value={isAuto ? (amount ? (amount / 100).toFixed(2) : '') : manualAmounts[member.id] || ''}
+                      onFocus={event => event.target.select()}
+                      onWheel={event => event.currentTarget.blur()}
+                      onChange={event => handleManualAmountChange(member.id, event.target.value)}
                     />
                   </div>
-                )}
-                {!isSelected && (
-                  <span className="font-bold text-sm text-muted-foreground line-through tabular-nums w-24 text-right shrink-0">
-                    {formatMoney(0, currency)}
-                  </span>
-                )}
-              </div>
-            </div>
+                </div>
+              )}
+            </li>
           )
         })}
+      </ul>
 
-        {hasRemainder && (
-          <div className="flex items-start gap-2 p-3 mt-2 rounded-lg bg-blue-500/10 border border-blue-500/20 text-blue-500 text-xs font-medium">
-            <Info className="w-4 h-4 shrink-0 mt-0.5" />
-            <p>
-              <strong>Mathematically impossible to divide exactly.</strong> A fractional difference of {formatMoney(1, currency)} was automatically distributed to ensure the total matches the expense exactly.
-            </p>
-          </div>
-        )}
-      </div>
+      {hasRemainder && <p className="text-xs text-muted-foreground">This does not divide exactly, so some people pay {formatMoney(1, currency)} more.</p>}
     </div>
   )
 })

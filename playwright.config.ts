@@ -7,6 +7,8 @@ export default defineConfig({
   testDir: './e2e',
   fullyParallel: true,
   timeout: 60000,
+  // The development server builds each page when it is first opened, which can take a while.
+  expect: { timeout: 20000 },
   workers: 3,
   projects: [
     { name: 'chromium', use: { browserName: 'chromium' } },

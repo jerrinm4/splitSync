@@ -17,10 +17,10 @@ async function audit(page: Page) {
 
 const dialogs = [
   { name: 'categories', route: 'expenses', button: 'Manage Categories', title: 'Manage Categories' },
-  { name: 'groups', route: 'members', button: 'Manage member groups', title: 'Manage Groups' },
-  { name: 'new member', route: 'members', button: 'Add member', title: 'Add a new member' },
-  { name: 'wallet deposit', route: 'funds', button: 'Add', title: 'Add Funds to Wallet' },
-  { name: 'wallet refund', route: 'funds', button: 'Withdraw', title: 'Withdraw Funds' },
+  { name: 'groups', route: 'members', button: 'Manage member groups', title: 'Manage Member Groups' },
+  { name: 'new member', route: 'members', button: 'Add member', title: 'Add members' },
+  { name: 'wallet deposit', route: 'funds', button: 'Add money', title: 'Add money to the wallet' },
+  { name: 'wallet refund', route: 'funds', button: 'Withdraw', title: 'Withdraw money' },
   { name: 'share', route: '', button: 'Share', title: 'Share event' },
   { name: 'export', route: 'expenses', button: 'Export expenses', item: 'PDF report', title: 'Export as PDF' },
 ]
@@ -31,7 +31,7 @@ for (const dialog of dialogs) {
     await page.goto(`/trips/${tripId}/${dialog.route}`)
     await page.getByRole('button', { name: dialog.button, exact: true }).click()
     if (dialog.item) await page.getByRole('menuitem', { name: dialog.item }).click()
-    await expect(page.getByRole('dialog')).toBeVisible()
+    await expect(page.getByRole('dialog', { name: dialog.title })).toBeVisible()
     await audit(page)
     if (dialog.name === 'categories') {
       await page.getByRole('button', { name: 'Edit category Stay' }).click()
@@ -181,11 +181,12 @@ test('shared member and category summaries and activity details are accessible',
   await page.goto('/shared/goa/sample-share-token')
   await page.getByRole('button', { name: /Beachside villa/ }).click()
   await audit(page)
-  await page.getByRole('button', { name: /^Members/ }).click()
+  await page.getByText(/^Members \(/).click()
   await audit(page)
-  await page.getByRole('button', { name: /Contributions/ }).first().click()
+  await page.getByRole('button', { name: /Aarav/ }).click()
+  await expect(page.getByRole('heading', { name: 'Their share' })).toBeVisible()
   await audit(page)
-  await page.getByRole('button', { name: /^Categories/ }).click()
+  await page.getByText('Categories', { exact: true }).click()
   await audit(page)
   await page.goto(`/trips/${tripId}/activity`)
   await expect(page.getByText('added expense').first()).toBeVisible()
@@ -215,9 +216,9 @@ test('mobile expense submit stays above bottom navigation', async ({ page }) => 
   const button = await submit.boundingBox()
   const navigation = await page.getByRole('navigation', { name: 'Event pages' }).boundingBox()
   expect(button && navigation && button.y + button.height <= navigation.y).toBeTruthy()
-  await submit.click()
-  await expect(page.getByRole('dialog', { name: 'Confirm Expense' })).toBeVisible()
   await audit(page)
+  await submit.click()
+  await expect(page.getByText('Expense updated successfully').first()).toBeVisible()
 })
 
 test('receipt preview removal is visible and permits choosing the same image again', async ({ page }) => {

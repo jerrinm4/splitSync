@@ -19,12 +19,11 @@ async function holdSaves(page: Page) {
 
 async function fillWallet(page: Page, amount: string, withdraw = false) {
   await page.goto(url('/funds'))
-  await page.getByRole('button', { name: withdraw ? 'Withdraw' : 'Add', exact: true }).first().click()
+  await page.getByRole('button', { name: withdraw ? 'Withdraw' : 'Add money', exact: true }).first().click()
   const dialog = page.getByRole('dialog')
   await dialog.getByRole('combobox').selectOption({ index: 1 })
   await dialog.getByLabel(/amount/i).fill(amount)
   await dialog.locator('button[type="submit"]').click()
-  await page.getByRole('button', { name: 'Confirm', exact: true }).click()
 }
 
 test('saving an expense, a member or wallet money does not wait for a slow server', async ({ page }) => {
@@ -36,7 +35,6 @@ test('saving an expense, a member or wallet money does not wait for a slow serve
   await page.getByRole('link', { name: /Edit/ }).first().click()
   await page.getByLabel(/description|title/i).first().fill('Sunset dinner by the sea')
   await page.getByRole('button', { name: /Save|Update/ }).first().click()
-  await page.getByRole('dialog').getByRole('button', { name: /Confirm|Save/ }).last().click()
   await expect(page.getByText('Expense updated successfully').first()).toBeVisible()
   await expect(page.getByRole('button', { name: 'Details for Sunset dinner by the sea' })).toBeVisible()
 
@@ -59,14 +57,14 @@ test('a wallet top-up closes at once, but a withdrawal waits for the answer', as
   await setup(page)
   const { answer } = await holdSaves(page)
   await fillWallet(page, '500')
-  await expect(page.getByText('Funds added successfully').first()).toBeVisible()
+  await expect(page.getByText('₹500 added to the wallet').first()).toBeVisible()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   answer()
 
   await page.route('**/rpc/remove_funds', route => route.fulfill({ status: 400, json: { code: 'P0001', message: 'Insufficient funds in trip wallet' } }))
   await fillWallet(page, '100', true)
   await expect(page.getByText('Insufficient funds in trip wallet').first()).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Confirm', exact: true })).toBeVisible()
+  await expect(page.getByRole('dialog').getByRole('button', { name: 'Withdraw' })).toBeEnabled()
   await expect(page.getByText('1 change needs attention')).toHaveCount(0)
 })
 

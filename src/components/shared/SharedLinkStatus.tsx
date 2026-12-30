@@ -1,58 +1,45 @@
 import { useState } from 'react'
-import { Lock } from 'lucide-react'
+import { Link2Off, Lock, WifiOff, type LucideIcon } from 'lucide-react'
+import { BrandMark } from '@/components/layout/BrandMark'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import type { SharedStatus } from '@/features/trips/hooks/useSharedLink'
 
+const Circle = ({ icon: Icon }: { icon: LucideIcon }) => <span className="grid h-14 w-14 place-items-center rounded-full bg-primary/10 text-primary"><Icon aria-hidden="true" className="h-6 w-6" /></span>
+
 /** What a shared link shows until its page can open. */
 export function SharedLinkStatus({ status, onPin, onRetry }: { status: Exclude<SharedStatus, 'ready'>; onPin: (pin: string) => void; onRetry: () => void }) {
   const [draft, setDraft] = useState('')
+  const box = 'mx-auto flex max-w-sm flex-col items-center gap-4 text-center'
 
-  if (status === 'loading') return (
-    <div className="flex justify-center items-center min-h-[100dvh] bg-muted/20">
-      <div className="flex flex-col items-center gap-3">
-        <div className="w-8 h-8 border-3 border-primary border-t-transparent rounded-full animate-spin" />
-        <p className="text-sm text-muted-foreground font-medium">Loading…</p>
-      </div>
-    </div>
-  )
-
+  if (status === 'loading') return <div className={box}><BrandMark className="h-16 w-16 animate-pulse" /><p className="text-sm text-muted-foreground">Loading…</p></div>
   if (status === 'offline') return (
-    <div className="flex flex-col justify-center items-center min-h-[100dvh] bg-muted/20 p-5">
-      <div role="alert" className="text-center space-y-3">
-        <h1 className="text-lg font-bold text-foreground">Connect to the internet to open this link</h1>
-        <p className="text-sm text-muted-foreground">Shared pages are not saved on this device. The link itself may still be fine.</p>
-        <Button onClick={onRetry}>Try again</Button>
-      </div>
+    <div role="alert" className={box}>
+      <Circle icon={WifiOff} />
+      <h1 className="text-xl font-bold">Connect to the internet to open this link</h1>
+      <p className="text-sm text-muted-foreground">Shared pages are not saved on this device. The link itself may still be fine.</p>
+      <Button onClick={onRetry}>Try again</Button>
     </div>
   )
-
   if (status === 'missing') return (
-    <div className="flex flex-col justify-center items-center min-h-[100dvh] bg-muted/20 p-5">
-      <div className="text-center">
-        <h1 className="text-lg font-bold text-foreground">Link unavailable</h1>
-        <p className="text-sm text-muted-foreground mt-1">This link may have been disabled or doesn't exist.</p>
-      </div>
+    <div className={box}>
+      <Circle icon={Link2Off} />
+      <h1 className="text-xl font-bold">Link unavailable</h1>
+      <p className="text-sm text-muted-foreground">This link may have been disabled or doesn't exist.</p>
     </div>
   )
-
   return (
-    <div className="min-h-[100dvh] bg-muted/20 flex items-center justify-center p-5">
-      <div className="w-full max-w-sm">
-        <div className="text-center mb-8">
-          <div className="mx-auto w-14 h-14 rounded-2xl bg-primary/10 flex items-center justify-center mb-4">
-            <Lock className="w-7 h-7 text-primary" />
-          </div>
-          <h1 className="text-xl font-bold text-foreground">Protected link</h1>
-          <p className="text-sm text-muted-foreground mt-1">Enter PIN to continue</p>
-        </div>
-        <form onSubmit={event => { event.preventDefault(); if (draft) onPin(draft) }} className="space-y-3">
-          <Input aria-label="PIN" type="password" placeholder="••••" value={draft} onChange={event => setDraft(event.target.value)}
-            className="text-center text-xl tracking-[0.5em] h-12 bg-card border-border" autoFocus />
-          {status === 'wrong-pin' && <p role="alert" className="text-sm text-destructive text-center">Wrong PIN. Try again.</p>}
-          <Button type="submit" className="w-full h-11 font-semibold text-sm">Unlock</Button>
-        </form>
+    <div className={box}>
+      <Circle icon={Lock} />
+      <div className="space-y-1">
+        <h1 className="text-xl font-bold">Protected link</h1>
+        <p className="text-sm text-muted-foreground">Enter PIN to continue</p>
       </div>
+      <form onSubmit={event => { event.preventDefault(); if (draft) onPin(draft) }} className="w-full space-y-3">
+        <Input aria-label="PIN" type="password" placeholder="••••" value={draft} onChange={event => setDraft(event.target.value)} aria-invalid={status === 'wrong-pin'} className="h-14 bg-card text-center text-xl tracking-[0.5em] md:h-14 md:text-xl" autoFocus />
+        {status === 'wrong-pin' && <p role="alert" className="text-sm text-destructive">Wrong PIN. Try again.</p>}
+        <Button type="submit" size="lg" className="w-full">Unlock</Button>
+      </form>
     </div>
   )
 }

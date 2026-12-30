@@ -16,7 +16,7 @@ test('choosing a group after All splits the expense between that group only', as
   await page.getByLabel('Total Amount').fill('1200')
   const all = page.getByRole('button', { name: 'All (15)' })
   const group = page.getByRole('button', { name: 'With alcohol (12)' })
-  await all.click()
+  // A new expense starts with everyone.
   await expect(all).toHaveAttribute('aria-pressed', 'true')
   await expect(group).toHaveAttribute('aria-pressed', 'false')
   await group.click()
@@ -25,7 +25,6 @@ test('choosing a group after All splits the expense between that group only', as
   await expect(page.getByLabel('Include Friend 01 in Split Between')).not.toBeChecked()
   await expect(page.getByLabel('Include Friend 04 in Split Between')).toBeChecked()
   await page.getByRole('button', { name: 'Save Expense' }).click()
-  await page.getByRole('dialog').getByRole('button', { name: /Confirm|Save/ }).last().click()
   await expect.poll(() => writes.length).toBe(1)
   expect((writes[0]!.p_splits as { member_id: string; amount_paise: number }[]).map(split => [split.member_id, split.amount_paise])).toEqual(inGroup.map(id => [id, 10000]))
 })

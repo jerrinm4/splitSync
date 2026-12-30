@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useCheckTripPin } from '@/features/trips/hooks/useSharedTrip'
 import { useOnline } from '@/hooks/use-online'
 import { isConnectionError } from '@/lib/offline/send'
@@ -21,15 +21,4 @@ export function useSharedLink(shareToken: string) {
     return query.error || !query.data ? 'missing' : 'ready'
   }
   return { token: open ? shareToken : '', pin, setPin, getStatus, retry: (query: SharedQuery) => { void (open ? query.refetch() : check.refetch()) } }
-}
-
-/** Shared pages start in light mode; the app itself starts in dark mode. */
-export function useSharedTheme() {
-  const [isDark, setIsDark] = useState(() => localStorage.getItem('app-theme') === 'dark')
-  useEffect(() => {
-    localStorage.setItem('app-theme', isDark ? 'dark' : 'light')
-    document.documentElement.classList.toggle('dark', isDark)
-    document.documentElement.classList.toggle('light', !isDark)
-  }, [isDark])
-  return { isDark, setIsDark }
 }

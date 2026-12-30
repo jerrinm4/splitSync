@@ -2,8 +2,8 @@ import { useMemo } from 'react'
 import { queryOptions, useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import type { Expense, Trip, TripDetails } from '@/types/trip'
 import { supabase } from '@/lib/supabase'
-import { applyEntries } from '@/lib/offline/operations'
-import { discardForTrip, submitOperation, useOutbox } from '@/lib/offline/outbox'
+import { creationOf, localTrip } from '@/lib/offline/operations'
+import { discardForTrip, discardUnsentTrip, submitOperation, useOutbox } from '@/lib/offline/outbox'
 import { requireSession } from '@/lib/offline/session'
 
 type Holder = { member_id: string }
@@ -47,10 +47,12 @@ export const tripQuery = (tripId: string) => queryOptions({
 
 /** The trip as this person last saw or changed it, including changes still waiting to sync. */
 export function useTrip(tripId: string) {
-  const query = useQuery(tripQuery(tripId))
   const entries = useOutbox()
-  const data = useMemo(() => query.data ? applyEntries(query.data, entries) : undefined, [query.data, entries])
-  return { data, isLoading: query.isLoading, error: data ? null : query.error, refetch: query.refetch }
+  // The server does not know an event that is still waiting here, so there is nothing to ask for.
+  const unsent = !!creationOf(entries, tripId)
+  const query = useQuery({ ...tripQuery(tripId), enabled: !!tripId && !unsent })
+  const data = useMemo(() => localTrip(query.data, entries, tripId), [query.data, entries, tripId])
+  return { data, isLoading: !data && query.isLoading, error: data ? null : query.error, refetch: query.refetch }
 }
 
 const SHARING_FIELDS = ['share_enabled', 'share_token', 'share_pin']
@@ -83,6 +85,7 @@ export function useDeleteTrip() {
   return useMutation({
     networkMode: 'always',
     mutationFn: async (tripId: string) => {
+      if (await discardUnsentTrip(tripId)) return true
       if (!navigator.onLine) throw new Error('Connect to the internet to delete an event.')
       const { error } = await supabase
         .from('trips')
@@ -94,6 +97,7 @@ export function useDeleteTrip() {
     },
     onSuccess: (_, tripId) => {
       void discardForTrip(tripId)
+      if (localStorage.getItem('lastSelectedTrip') === tripId) localStorage.removeItem('lastSelectedTrip')
       queryClient.setQueryData<Trip[]>(['trips'], trips => trips?.filter(trip => trip.id !== tripId))
       queryClient.setQueryData(['trips', tripId], null)
       queryClient.invalidateQueries({ queryKey: ['trips'], exact: true })

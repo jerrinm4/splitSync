@@ -1,5 +1,5 @@
 import type { Balance } from './balances'
-import type { MemberGroup, TripDetails } from '@/types/trip'
+import type { Category, Expense, MemberGroup, TripDetails } from '@/types/trip'
 
 /** What one person should pay, and how far they are. A target only: it never changes a balance. */
 export interface Expected { group?: MemberGroup; expected: number; paid: number; left: number }
@@ -47,6 +47,13 @@ export function collectionTotals(event: Event, balances: Record<string, Balance>
   if (event.per_head_paise) lines.push(line('others', groups.length ? 'Everyone else' : 'Everyone', event.per_head_paise, all.filter(item => !item.group)))
   const { expected, left } = line('', '', 0, all)
   return { expected, left, collected: expected - left, lines }
+}
+
+/** What the event will probably cost: for each category its budget, or what is spent and planned when that is more, plus everything without a category. */
+export function expectedCost(expenses: Pick<Expense, 'category_id' | 'amount_paise'>[], categories: Pick<Category, 'id' | 'estimated_amount_paise'>[]): number {
+  const known = new Set(categories.map(category => category.id))
+  const sum = (matches: (categoryId: string | null) => boolean) => expenses.reduce((total, expense) => total + (matches(expense.category_id) ? expense.amount_paise : 0), 0)
+  return categories.reduce((total, { id, estimated_amount_paise: budget }) => total + Math.max(sum(categoryId => categoryId === id), budget || 0), sum(categoryId => !categoryId || !known.has(categoryId)))
 }
 
 /** The changes that take these people out of every other group with an amount, so each person has one amount. */

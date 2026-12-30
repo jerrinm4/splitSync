@@ -1,198 +1,85 @@
-import { Sheet, SheetContent, SheetTitle, SheetDescription } from '@/components/ui/sheet'
-import { useEffect, useState, useRef } from "react"
-import { Outlet, Link, useLocation, useParams, useNavigate } from "@tanstack/react-router"
-import { useAuth } from "@/features/auth/hooks/useAuth"
-import { useSaveTripsForOffline, useTrips } from "@/features/trips/hooks/useTrips"
-import { EventKindIcon } from '@/components/events/EventKindPicker'
+import { useEffect, useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { Outlet, useLocation, useNavigate, useParams } from '@tanstack/react-router'
+import { SideMenu } from '@/components/layout/SideMenu'
+import { SyncSheet } from '@/components/layout/SyncSheet'
 import { SyncStatus } from '@/components/layout/SyncStatus'
-import { AppVersion } from '@/components/layout/UpdatePrompt'
+import { AddExpenseButton, TabBar } from '@/components/layout/TabBar'
+import { TopBar } from '@/components/layout/TopBar'
 import { ConfirmModal } from '@/components/ui/confirm-modal'
+import { PullToRefresh } from '@/components/ui/pull-to-refresh'
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
+import { PageSkeleton } from '@/components/ui/skeleton'
+import { useAuth } from '@/features/auth/hooks/useAuth'
+import { useTrip } from '@/features/trips/hooks/useTrip'
+import { useTripAccess } from '@/features/trips/hooks/useTripAccess'
+import { useSaveTripsForOffline, useTrips } from '@/features/trips/hooks/useTrips'
+import { useOnline } from '@/hooks/use-online'
+import { eventPageOf } from '@/lib/event-pages'
+import { isInstalled } from '@/lib/install'
 import { flushOutbox, useOutbox } from '@/lib/offline/outbox'
-import { Button } from "@/components/ui/button"
-import { LogOut, LayoutGrid, Plus, ChevronRight, Menu, Home, Users, CreditCard, Receipt, Sun, Moon, Settings, History, Palette } from "lucide-react"
-import { useQueryClient } from "@tanstack/react-query"
-import { PullToRefresh } from "@/components/ui/pull-to-refresh"
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { protectSavedData } from '@/lib/storage'
+import { useTheme } from '@/lib/theme'
+import { cn } from '@/lib/utils'
+
+/** Pages with their own button at the bottom, or where adding an expense is not what someone came for. */
+const hasAddButton = (pathname: string) => !pathname.endsWith('/expenses/new') && !/\/expenses\/[^/]+\/edit$/.test(pathname) && eventPageOf(pathname) !== 'settings'
 
 export default function AppLayout() {
   const { user, loading, signOut } = useAuth()
   const { data: trips } = useTrips()
   useSaveTripsForOffline(trips)
+  useTheme()
+  const { pathname } = useLocation()
+  const { tripId } = useParams({ strict: false }) as { tripId?: string }
+  const { data: trip } = useTrip(tripId ?? '')
+  const access = useTripAccess(trip)
   const unsynced = useOutbox().length
-  const [confirmSignOut, setConfirmSignOut] = useState(false)
-  const location = useLocation()
-  const params = useParams({ strict: false }) as { tripId?: string }
-  const [mobileMenu, setMobileMenu] = useState({ path: location.pathname, open: false })
-  const mobileMenuOpen = mobileMenu.open && mobileMenu.path === location.pathname
-  const setMobileMenuOpen = (open: boolean) => setMobileMenu({ path: location.pathname, open })
-  const mainRef = useRef<HTMLDivElement>(null)
-  const menuTriggerRef = useRef<HTMLButtonElement>(null)
+  const online = useOnline()
+  const mustKeep = isInstalled() || (!online && unsynced > 0)
+  const navigate = useNavigate()
   const queryClient = useQueryClient()
 
-  const handleRefresh = async () => {
+  const [menu, setMenu] = useState({ pathname, open: false })
+  // A link in the menu closes it for good, so it does not open again on the way back to this page.
+  if (menu.open && menu.pathname !== pathname) setMenu({ pathname, open: false })
+  const [syncOpen, setSyncOpen] = useState(false)
+  const [confirmSignOut, setConfirmSignOut] = useState(false)
+  const mainRef = useRef<HTMLDivElement>(null)
+  const menuRef = useRef<HTMLButtonElement>(null)
+
+  useEffect(() => { if (tripId) localStorage.setItem('lastSelectedTrip', tripId) }, [tripId])
+  useEffect(() => { mainRef.current?.scrollTo(0, 0) }, [pathname])
+  useEffect(() => { if (mustKeep) void protectSavedData() }, [mustKeep])
+  useEffect(() => { if (!loading && !user) void navigate({ to: '/login' }) }, [loading, user, navigate])
+
+  if (loading || !user) return <div className="p-4"><PageSkeleton /></div>
+
+  const refresh = async () => {
     await flushOutbox()
     await queryClient.invalidateQueries()
-    await new Promise(resolve => setTimeout(resolve, 500)) // smooth UX
   }
-
-  const [isDark, setIsDark] = useState(() => {
-    const saved = localStorage.getItem('app-theme')
-    if (saved) return saved === 'dark'
-    return true // default dark mode for admin view
-  })
-
-  const [themeColor, setThemeColor] = useState(() => {
-    return localStorage.getItem('app-theme-color') || 'default'
-  })
-
-  useEffect(() => {
-    localStorage.setItem('app-theme', isDark ? 'dark' : 'light')
-    if (isDark) {
-      document.documentElement.classList.remove('light')
-      document.documentElement.classList.add('dark')
-    } else {
-      document.documentElement.classList.add('light')
-      document.documentElement.classList.remove('dark')
-    }
-  }, [isDark])
-
-  useEffect(() => {
-    localStorage.setItem('app-theme-color', themeColor)
-    if (themeColor === 'yellow') {
-      document.documentElement.classList.add('theme-yellow')
-    } else {
-      document.documentElement.classList.remove('theme-yellow')
-    }
-  }, [themeColor])
-
-  useEffect(() => {
-    if (params.tripId) {
-      localStorage.setItem('lastSelectedTrip', params.tripId)
-    }
-  }, [params.tripId])
-
-  useEffect(() => {
-    if (mainRef.current) {
-      mainRef.current.scrollTo(0, 0)
-    }
-  }, [location.pathname])
-
-  const navigate = useNavigate()
-
-  useEffect(() => {
-    if (!loading && !user) {
-      navigate({ to: '/login' })
-    }
-  }, [loading, user, navigate])
-
-  if (loading || !user) return <div className="flex h-screen items-center justify-center bg-background"><div className="animate-pulse text-primary">Loading...</div></div>
-
-  const activeTripId = params.tripId
-
-  const renderTripNavigation = (tripId: string) => (
-    <div className="flex flex-col space-y-1 mt-2 pl-4 border-l-2 border-primary/20 ml-2">
-      <Link to="/trips/$tripId" params={{ tripId: tripId }} className={`flex items-center text-sm px-3 py-2 rounded-md transition-colors ${location.pathname === `/trips/${tripId}` ? 'bg-primary/20 text-primary font-medium' : 'hover:bg-muted text-muted-foreground'}`}>
-        <Home className="w-4 h-4 mr-2" /> Dashboard
-      </Link>
-      <Link to="/trips/$tripId/expenses" params={{ tripId: tripId }} className={`flex items-center text-sm px-3 py-2 rounded-md transition-colors ${location.pathname.includes('/expenses') ? 'bg-primary/20 text-primary font-medium' : 'hover:bg-muted text-muted-foreground'}`}>
-        <Receipt className="w-4 h-4 mr-2" /> Expenses
-      </Link>
-      <Link to="/trips/$tripId/members" params={{ tripId: tripId }} className={`flex items-center text-sm px-3 py-2 rounded-md transition-colors ${location.pathname.includes('/members') ? 'bg-primary/20 text-primary font-medium' : 'hover:bg-muted text-muted-foreground'}`}>
-        <Users className="w-4 h-4 mr-2" /> Members
-      </Link>
-      <Link to="/trips/$tripId/funds" params={{ tripId: tripId }} className={`flex items-center text-sm px-3 py-2 rounded-md transition-colors ${location.pathname.includes('/funds') ? 'bg-primary/20 text-primary font-medium' : 'hover:bg-muted text-muted-foreground'}`}>
-        <CreditCard className="w-4 h-4 mr-2" /> Funds
-      </Link>
-      <Link to="/trips/$tripId/settings" params={{ tripId: tripId }} className={`flex items-center text-sm px-3 py-2 rounded-md transition-colors ${location.pathname.includes('/settings') ? 'bg-primary/20 text-primary font-medium' : 'hover:bg-muted text-muted-foreground'}`}>
-        <Settings className="w-4 h-4 mr-2" /> Settings
-      </Link>
-      <Link to="/trips/$tripId/activity" params={{ tripId: tripId }} className={`flex items-center text-sm px-3 py-2 rounded-md transition-colors ${location.pathname.includes('/activity') ? 'bg-primary/20 text-primary font-medium' : 'hover:bg-muted text-muted-foreground'}`}>
-        <History className="w-4 h-4 mr-2" /> Activity Log
-      </Link>
-    </div>
+  const openSync = () => { setMenu({ pathname, open: false }); setSyncOpen(true) }
+  const sideMenu = (
+    <SideMenu trips={trips} tripId={tripId} email={user.email} onSync={openSync} onSignOut={() => { if (unsynced) setConfirmSignOut(true); else void signOut() }} />
   )
-
-  const renderSidebarContent = () => (
-    <>
-      <div className="p-6 font-black text-2xl tracking-tighter text-primary flex items-center justify-between border-b border-border/50">
-        SplitSync
-
-      </div>
-      <div className="flex-1 overflow-y-auto py-4 px-3 space-y-4 no-scrollbar">
-        <div className="space-y-1">
-          <Link to="/trips" search={{ all: true }} className={`flex items-center px-3 py-2 rounded-lg font-medium transition-all ${location.pathname === '/trips' ? 'bg-primary text-primary-foreground shadow-md shadow-primary/20' : 'hover:bg-muted'}`}>
-            <LayoutGrid className="w-5 h-5 mr-3" /> All events
-          </Link>
-        </div>
-
-        <div className="pt-4">
-          <div className="px-3 mb-2 text-xs font-bold uppercase tracking-wider text-muted-foreground flex justify-between items-center">
-            Your events
-              <Link to="/trips/new" aria-label="Create an event" className="hover:text-primary transition-colors">
-              <Plus className="w-4 h-4" />
-            </Link>
-          </div>
-          <div className="space-y-1">
-            {trips?.map(trip => (
-              <div key={trip.id} className="mb-1">
-                <Link to="/trips/$tripId" params={{ tripId: trip.id }} className={`flex items-center justify-between px-3 py-2 rounded-lg transition-all ${activeTripId === trip.id ? 'bg-muted/50 font-semibold text-foreground' : 'hover:bg-muted text-muted-foreground font-medium'}`}>
-                  <span className="flex min-w-0 items-center gap-2"><EventKindIcon kind={trip.kind} className="h-4 w-4 shrink-0" /><span className="truncate">{trip.name}</span></span>
-                  {activeTripId !== trip.id && <ChevronRight className="w-4 h-4 opacity-50" />}
-                </Link>
-                {activeTripId === trip.id && renderTripNavigation(trip.id)}
-              </div>
-            ))}
-            {trips?.length === 0 && (
-              <div className="px-3 py-4 text-sm text-muted-foreground text-center bg-muted/30 rounded-lg border border-dashed border-border">
-                No events yet
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
-      <div className="border-t border-border/50 bg-muted/10 px-4 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
-        <div className="flex items-center">
-          <span className="min-w-0 flex-1 truncate text-sm font-medium" title={user.email}>{user.email}</span>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon" title="Select Color Theme"><Palette className="text-primary" /></Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onClick={() => setThemeColor('default')} className={themeColor === 'default' ? 'bg-primary/10 text-primary font-bold' : ''}>
-                Purple Theme
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setThemeColor('yellow')} className={themeColor === 'yellow' ? 'bg-primary/10 text-primary font-bold' : ''}>
-                Yellow Theme
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <Button variant="ghost" size="icon" onClick={() => setIsDark(!isDark)} title="Toggle Dark/Light Mode">
-            {isDark ? <Sun className="text-amber-500" /> : <Moon className="text-indigo-500" />}
-          </Button>
-          <Button variant="ghost" size="icon" className="text-destructive hover:bg-destructive hover:text-destructive-foreground" title="Sign Out" onClick={() => { if (unsynced) setConfirmSignOut(true); else void signOut() }}>
-            <LogOut />
-          </Button>
-        </div>
-        <AppVersion />
-      </div>
-    </>
-  )
+  const current = trip ?? trips?.find(item => item.id === tripId)
+  // Without people there is nobody to split an expense between. The pages say to add them first.
+  const addButton = !!trip?.trip_members.length && access.can('expenses.add') && hasAddButton(pathname)
 
   return (
-    <div className="flex h-dvh w-full flex-col md:flex-row bg-background">
-      <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[100] focus:bg-background focus:p-3">Skip to main content</a>
-      <aside aria-label="Event sidebar" className="hidden w-72 flex-col border-r border-border/50 bg-card/40 backdrop-blur-xl md:flex shadow-xl shadow-black/5 z-10">
-        {renderSidebarContent()}
-      </aside>
+    <div className="flex h-dvh w-full bg-background">
+      <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-[100] focus:rounded-xl focus:bg-card focus:p-3">Skip to main content</a>
+      <aside aria-label="Event sidebar" className="hidden w-64 shrink-0 flex-col border-r border-border bg-card md:flex">{sideMenu}</aside>
 
-      <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
-        <SheetContent side="left" className="p-0 flex flex-col w-[min(85vw,320px)] gap-0" onCloseAutoFocus={event => { event.preventDefault(); menuTriggerRef.current?.focus() }}>
+      <Sheet open={menu.open} onOpenChange={open => setMenu({ pathname, open })}>
+        <SheetContent side="left" className="flex w-[min(85vw,320px)] flex-col gap-0 p-0 pt-[env(safe-area-inset-top)]" onCloseAutoFocus={event => { event.preventDefault(); menuRef.current?.focus() }}>
           <SheetTitle className="sr-only">Event navigation</SheetTitle>
           <SheetDescription className="sr-only">Choose an event, open a page or manage your account.</SheetDescription>
-          {renderSidebarContent()}
+          {sideMenu}
         </SheetContent>
       </Sheet>
-
+      <SyncSheet open={syncOpen} onOpenChange={setSyncOpen} tripId={tripId} onRefresh={refresh} />
       <ConfirmModal
         isOpen={confirmSignOut}
         onClose={() => setConfirmSignOut(false)}
@@ -202,52 +89,19 @@ export default function AppLayout() {
         confirmLabel="Sign out anyway"
       />
 
-      <div className="flex flex-1 flex-col overflow-hidden relative">
-        <SyncStatus />
-        <header className="flex h-16 items-center justify-between border-b border-border/50 bg-card/60 backdrop-blur-md px-4 lg:px-6 md:hidden z-30 sticky top-0">
-          <div className="flex items-center">
-            <Button ref={menuTriggerRef} variant="ghost" size="icon" aria-label="Open navigation" onClick={() => setMobileMenuOpen(true)} className="mr-2 -ml-2">
-              <Menu className="h-6 w-6" />
-            </Button>
-            <div className="font-black text-xl tracking-tighter text-primary">SplitSync</div>
-          </div>
-          <div className="flex items-center space-x-2 ml-auto">
-            <Button variant="outline" size="icon" onClick={() => setIsDark(!isDark)} className="rounded-full bg-background/50 border-border hover:bg-accent group" title="Toggle Dark/Light Mode">
-              {isDark ? <Sun className="h-5 w-5 text-amber-500 group-hover:text-black transition-colors" /> : <Moon className="h-5 w-5 text-indigo-500 group-hover:text-white transition-colors" />}
-            </Button>
-          </div>
-        </header>
-
-        <main id="main-content" tabIndex={-1} className="flex-1 flex flex-col overflow-hidden bg-background relative z-0">
-          <PullToRefresh onRefresh={handleRefresh} ref={mainRef}>
-            <div className="p-4 md:p-8 min-h-full">
-              <Outlet />
-            </div>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <TopBar trips={trips} trip={current} menuRef={menuRef} onMenu={() => setMenu({ pathname, open: true })} onSync={openSync} />
+        <SyncStatus onReview={openSync} />
+        <main id="main-content" tabIndex={-1} className="relative z-0 flex min-h-0 flex-1 flex-col focus-visible:outline-none">
+          <PullToRefresh onRefresh={refresh} ref={mainRef}>
+            {/* The space at the end keeps the last row of a page clear of the round Add button. */}
+            <div className={cn('mx-auto w-full max-w-6xl px-4 pb-6 pt-4 md:px-8 md:py-8', addButton && 'pb-24')}><Outlet /></div>
             {/* Lets the end of a page scroll above an open phone keyboard. */}
             <div aria-hidden="true" style={{ height: 'var(--keyboard-height, 0px)' }} />
           </PullToRefresh>
+          {addButton && <AddExpenseButton tripId={trip.id} />}
         </main>
-
-        {activeTripId && (
-          <nav aria-label="Event pages" className="flex items-center justify-around border-t border-border/50 bg-card/80 backdrop-blur-lg md:hidden z-30 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
-            <Link to="/trips/$tripId" params={{ tripId: activeTripId }} className={`flex flex-col items-center justify-center w-full h-full text-[10px] font-medium transition-colors ${location.pathname === `/trips/${activeTripId}` ? 'text-primary' : 'text-muted-foreground'}`}>
-              <Home className={`w-5 h-5 mb-1 ${location.pathname === `/trips/${activeTripId}` ? 'fill-primary/20' : ''}`} />
-              Home
-            </Link>
-            <Link to="/trips/$tripId/expenses" params={{ tripId: activeTripId }} className={`flex flex-col items-center justify-center w-full h-full text-[10px] font-medium transition-colors ${location.pathname.includes('/expenses') ? 'text-primary' : 'text-muted-foreground'}`}>
-              <Receipt className={`w-5 h-5 mb-1 ${location.pathname.includes('/expenses') ? 'fill-primary/20' : ''}`} />
-              Expenses
-            </Link>
-            <Link to="/trips/$tripId/members" params={{ tripId: activeTripId }} className={`flex flex-col items-center justify-center w-full h-full text-[10px] font-medium transition-colors ${location.pathname.includes('/members') ? 'text-primary' : 'text-muted-foreground'}`}>
-              <Users className={`w-5 h-5 mb-1 ${location.pathname.includes('/members') ? 'fill-primary/20' : ''}`} />
-              Members
-            </Link>
-            <Link to="/trips/$tripId/funds" params={{ tripId: activeTripId }} className={`flex flex-col items-center justify-center w-full h-full text-[10px] font-medium transition-colors ${location.pathname.includes('/funds') ? 'text-primary' : 'text-muted-foreground'}`}>
-              <CreditCard className={`w-5 h-5 mb-1 ${location.pathname.includes('/funds') ? 'fill-primary/20' : ''}`} />
-              Funds
-            </Link>
-          </nav>
-        )}
+        {tripId && <TabBar tripId={tripId} />}
       </div>
     </div>
   )

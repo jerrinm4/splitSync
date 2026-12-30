@@ -8,6 +8,8 @@ import { AdminsSection } from '@/components/settings/AdminsSection'
 import { SettingsRow, SettingsSection } from '@/components/settings/SettingsSection'
 import { Button } from '@/components/ui/button'
 import { ConfirmModal } from '@/components/ui/confirm-modal'
+import { PageHeader } from '@/components/ui/page-header'
+import { PageSkeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { UpiSettings } from '@/components/upi/UpiSettings'
 import { useResyncExpenses } from '@/features/expenses/hooks/useExpenses'
@@ -35,7 +37,7 @@ export default function TripSettingsPage() {
   const [editing, setEditing] = useState(false)
   const [resyncing, setResyncing] = useState(false)
 
-  if (isLoading) return <div className="flex justify-center items-center h-40"><div className="animate-pulse text-primary font-bold">Loading settings...</div></div>
+  if (isLoading) return <PageSkeleton />
   if (!trip) return <LoadError retry={refetch} />
 
   const canChange = can('settings')
@@ -63,8 +65,8 @@ export default function TripSettingsPage() {
   }
 
   return (
-    <div className="mx-auto max-w-3xl space-y-8 animate-in-up pb-24 md:pb-8">
-      <h1 className="text-3xl font-bold tracking-tight text-foreground">Event settings</h1>
+    <div className="mx-auto max-w-3xl space-y-6">
+      <PageHeader title="Event settings" />
       {!(canChange && can('sharing') && can('expenses.edit')) && <p className="text-sm text-muted-foreground">Some settings are locked for you. Ask the event owner if you need to change them.</p>}
 
       <SettingsSection icon={CalendarDays} title="Event">
@@ -78,7 +80,7 @@ export default function TripSettingsPage() {
         <UpiSettings trip={trip} isOwner={isOwner} />
       </SettingsSection>
 
-      <AdminsSection tripId={tripId} isOwner={isOwner} />
+      <AdminsSection tripId={tripId} isOwner={isOwner} unsent={trip.pending} />
 
       <SettingsSection icon={Calculator} title="Amounts">
         <SettingsRow title="Include estimates per person" help="Counts planned expenses and category budgets, not only what is already paid."
@@ -91,7 +93,7 @@ export default function TripSettingsPage() {
               {ROUNDING.map(({ value, label, help }) => {
                 const isSelected = (trip.rounding_mode || 'PAISE') === value
                 return (
-                  <label key={value} className={`rounded-lg border p-3 transition-colors focus-within:ring-2 focus-within:ring-ring ${canChange ? 'cursor-pointer' : 'cursor-not-allowed'} ${isSelected ? 'border-primary bg-primary/10' : `border-border bg-background/50 ${canChange ? 'hover:bg-muted' : ''}`}`}>
+                  <label key={value} className={`relative rounded-xl border p-3 transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring ${canChange ? 'cursor-pointer' : 'cursor-not-allowed'} ${isSelected ? 'border-primary bg-primary/10' : `border-border ${canChange ? 'hover:bg-accent' : ''}`}`}>
                     <input type="radio" name="rounding" value={value} checked={isSelected} onChange={() => { void update({ rounding_mode: value }, 'Rounding saved') }} className="sr-only" />
                     <span className="block text-sm font-semibold text-foreground">{label}</span>
                     <span className="mt-0.5 block text-xs text-muted-foreground">{help}</span>

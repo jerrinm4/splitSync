@@ -21,7 +21,7 @@ vi.mock('@/lib/supabase', () => ({
 }))
 vi.mock('@/lib/offline/send', async importOriginal => ({ ...await importOriginal<typeof import('@/lib/offline/send')>(), sendOperation: send }))
 
-const { applyEntries, applyOperation, describeOperation } = await import('@/lib/offline/operations')
+const { activeEntries, applyEntries, applyOperation, describeOperation, localTrip } = await import('@/lib/offline/operations')
 const { SendError, toSendError } = await import('@/lib/offline/send')
 const outbox = await import('@/lib/offline/outbox')
 const { saveUser } = await import('@/lib/offline/session')
@@ -77,6 +77,37 @@ describe('changes shown on top of the saved trip', () => {
     const first = entry(edit('First')); const second = entry(edit('Second', 4), { id: 'request-2', order: 2 })
     expect(applyEntries(trip, [first, second]).expenses[0]).toMatchObject({ title: 'Second', version: 5, pending: true })
     expect(applyEntries(trip, [{ ...first, status: 'failed' }, second]).expenses[0]).toMatchObject({ title: 'Dinner', version: 3 })
+  })
+})
+
+describe('an event made on this device', () => {
+  const make: Operation = { kind: 'trip.create', id: 'trip-9', name: 'Picnic', eventKind: 'TRIP', currency: 'INR', perHeadPaise: null }
+  const member: Operation = { kind: 'member.create', id: 'm9', name: 'Asha' }
+  const inEvent = (operation: Operation, order: number, values: Partial<OutboxEntry> = {}) => entry(operation, { id: `r${order}`, order, tripId: 'trip-9', ...values })
+
+  it('is shown with everything in it before the server knows it', () => {
+    expect(localTrip(undefined, [inEvent(make, 1), inEvent(member, 2)], 'trip-9')).toMatchObject({ name: 'Picnic', pending: true, trip_members: [{ name: 'Asha' }], expenses: [] })
+    expect(localTrip(undefined, [inEvent(member, 2)], 'trip-9')).toBeUndefined()
+  })
+
+  it('holds back only its own changes when the server refuses it, and still shows them', () => {
+    const entries = [inEvent(make, 1, { status: 'failed' }), inEvent(member, 2), entry(edit('Late dinner'), { id: 'r3', order: 3 })]
+    expect(activeEntries(entries).map(({ id }) => id)).toEqual(['r3'])
+    expect(localTrip(undefined, entries, 'trip-9')!.trip_members).toHaveLength(1)
+  })
+
+  it('is sent before what is in it, and is dropped together with it', async () => {
+    online(false)
+    await outbox.submitOperation('trip-9', make)
+    await outbox.submitOperation('trip-9', member)
+    expect(send).not.toHaveBeenCalled()
+    send.mockRejectedValueOnce(new SendError('Event limit reached', 'rejected'))
+    online(true)
+    await outbox.flushOutbox()
+    expect(send.mock.calls.map(([sent]) => (sent as OutboxEntry).operation.kind)).toEqual(['trip.create'])
+    await outbox.discardEntry(queue().find(({ status }) => status === 'failed')!)
+    expect(queue()).toEqual([])
+    expect(client.getQueryData(['trips', 'trip-9'])).toBeFalsy()
   })
 })
 

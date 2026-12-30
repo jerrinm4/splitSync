@@ -31,37 +31,38 @@ export function ShareDialog({ trip, children }: { trip: TripDetails; children: R
   return (
     <Dialog>
       <DialogTrigger asChild>{children}</DialogTrigger>
-      <DialogContent className="glass border border-border/50 sm:max-w-md">
+      <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Share event</DialogTitle>
           <DialogDescription>
             Anyone with this link can view the expenses and member balances for <strong>{trip.name}</strong>. Receipt images are available only to the owner and admins. Your UPI payment link is managed separately.
           </DialogDescription>
         </DialogHeader>
-        <div className="space-y-5 pt-2">
+        <div className="space-y-5">
           {!canChange && <p className="text-sm text-foreground">Your access does not include changing the shared link or its PIN. Ask the event owner.</p>}
-          {canChange && !online && <p className="text-sm text-foreground"><strong>Needs internet.</strong> The link and PIN can be changed when you are back online.</p>}
-          <div className="flex items-center justify-between gap-4 rounded-xl border border-border bg-muted/30 p-4">
+          {trip.pending && <p className="text-sm"><strong>Not sent yet.</strong> This event is only on this device. You can share it once it is sent.</p>}
+          {canChange && !online && !trip.pending && <p className="text-sm text-foreground"><strong>Needs internet.</strong> The link and PIN can be changed when you are back online.</p>}
+          <div className="flex items-center justify-between gap-4 rounded-xl border border-border p-4">
             <div>
               <Label htmlFor="is_shared" className="font-semibold">Shared link</Label>
               <p className="mt-0.5 text-sm text-muted-foreground">Let others see this event with the link below.</p>
             </div>
-            <Switch id="is_shared" checked={trip.share_enabled} disabled={!canChange || updateTrip.isPending || !online}
+            <Switch id="is_shared" checked={trip.share_enabled} disabled={!canChange || updateTrip.isPending || !online || trip.pending}
               onCheckedChange={share_enabled => { void change({ share_token: trip.share_token || crypto.randomUUID(), share_enabled }, 'Sharing was not updated') }} />
           </div>
 
           {trip.share_enabled && trip.share_token && <>
             <div className="flex items-center gap-2">
-              <Input aria-label="Share link" readOnly value={link} onFocus={event => event.target.select()} className="bg-background/50 font-mono text-xs text-muted-foreground" />
+              <Input aria-label="Share link" readOnly value={link} onFocus={event => event.target.select()} className="font-mono text-muted-foreground" />
               <Button className="shrink-0" onClick={async () => { if (await copyText(link, 'Copy this link to share:')) toast({ title: 'Link copied to clipboard' }) }}>Copy</Button>
               {typeof navigator.share === 'function' && (
-                <Button variant="outline" size="icon" className="shrink-0" aria-label="Send link" title="Send link" onClick={() => { void shareText({ title: trip.name, text: `See the shared expenses for ${trip.name}`, url: link }) }}><Share2 /></Button>
+                <Button variant="outline" size="icon" aria-label="Send link" title="Send link" onClick={() => { void shareText({ title: trip.name, text: `See the shared expenses for ${trip.name}`, url: link }) }}><Share2 /></Button>
               )}
             </div>
             {!canChange && trip.share_pin && <p className="text-sm text-muted-foreground">People also need the sharing PIN to open it.</p>}
-            {canChange && <div className="space-y-2 border-t border-border/50 pt-4">
+            {canChange && <div className="space-y-2 border-t border-border pt-4">
               <Label htmlFor="share-pin">Sharing PIN (optional)</Label>
-              <Input id="share-pin" type="password" autoComplete="off" disabled={!online} defaultValue={trip.share_pin || ''} aria-describedby="share-pin-help" className="bg-background/50 font-mono text-sm"
+              <Input id="share-pin" type="password" autoComplete="off" disabled={!online} defaultValue={trip.share_pin || ''} aria-describedby="share-pin-help" className="font-mono"
                 onBlur={event => {
                   const pin = event.target.value.trim()
                   if (pin !== (trip.share_pin || '')) void change({ share_pin: pin || null }, 'PIN was not saved', 'Sharing PIN saved')

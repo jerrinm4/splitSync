@@ -5,8 +5,8 @@ import type { LucideIcon } from 'lucide-react'
 export function SettingsSection({ icon: Icon, title, children }: { icon: LucideIcon; title: string; children: ReactNode }) {
   return (
     <section aria-label={title} className="space-y-2">
-      <h2 className="flex items-center gap-2 px-1 text-base font-semibold text-foreground"><Icon aria-hidden="true" className="h-4 w-4 text-primary" /> {title}</h2>
-      <div className="divide-y divide-border rounded-xl border border-border bg-card">{children}</div>
+      <h2 className="flex items-center gap-2 px-1 text-base font-bold tracking-tight"><Icon aria-hidden="true" className="h-4 w-4 text-primary" /> {title}</h2>
+      <div className="divide-y divide-border rounded-2xl border border-border bg-card">{children}</div>
     </section>
   )
 }

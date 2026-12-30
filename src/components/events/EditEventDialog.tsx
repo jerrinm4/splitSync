@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { EventKindPicker } from '@/components/events/EventKindPicker'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useUpdateTrip } from '@/features/trips/hooks/useTrip'
@@ -37,7 +37,7 @@ function EditEventForm({ trip, onClose }: { trip: TripDetails; onClose: () => vo
   }
 
   return (
-    <form onSubmit={save} className="space-y-4 pt-2">
+    <form onSubmit={save} className="space-y-4">
       <EventKindPicker value={kind} onChange={setKind} />
       <div className="space-y-2">
         <Label htmlFor="event-name">Name</Label>
@@ -53,10 +53,10 @@ function EditEventForm({ trip, onClose }: { trip: TripDetails; onClose: () => vo
         {amountError && <p id="event-amount-error" role="alert" className="text-sm text-destructive">Enter an amount above 0, or leave it empty.</p>}
         <p id="event-amount-help" className="text-xs text-muted-foreground">Group amounts are in Members, under Groups.</p>
       </div>
-      <div className="flex justify-end gap-2 pt-2">
+      <DialogFooter>
         <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
         <Button type="submit" disabled={!name.trim() || updateTrip.isPending}>Save changes</Button>
-      </div>
+      </DialogFooter>
     </form>
   )
 }

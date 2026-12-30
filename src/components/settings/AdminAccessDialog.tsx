@@ -5,6 +5,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Select } from '@/components/ui/select'
 import { useAddTripAdmin, useUpdateTripAdmin, type TripAdmin } from '@/features/trips/hooks/useTripAdmins'
 import { useToast } from '@/hooks/use-toast'
 import { ACCESS_AREAS, DEFAULT_ACCESS, PRESETS, describeAccess, matchPreset, tidyAccess, type AccessAction, type Permission } from '@/lib/permissions'
@@ -42,7 +43,7 @@ function AccessForm({ tripId, admin, onClose }: { tripId: string; admin?: TripAd
   }
 
   return (
-    <form onSubmit={save} className="space-y-5 pt-2">
+    <form onSubmit={save} className="space-y-5">
       {!admin && (
         <div className="space-y-2">
           <Label htmlFor="email">Email address</Label>
@@ -54,7 +55,7 @@ function AccessForm({ tripId, admin, onClose }: { tripId: string; admin?: TripAd
         <legend className="mb-2 text-sm font-medium text-foreground">What can they do?</legend>
         <div className="grid gap-2 sm:grid-cols-2">
           {PRESETS.map(({ id, label, help, permissions }) => (
-            <label key={id} className={`cursor-pointer rounded-lg border p-3 transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring ${preset?.id === id ? 'border-primary bg-primary/10' : 'border-border bg-background/50 hover:bg-muted'}`}>
+            <label key={id} className={`cursor-pointer relative rounded-xl border p-3 transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring ${preset?.id === id ? 'border-primary bg-primary/10' : 'border-border hover:bg-accent'}`}>
               <input type="radio" name="access-preset" value={id} checked={preset?.id === id} onChange={() => setAccess(permissions)} autoFocus={!!admin && preset?.id === id} className="sr-only" />
               <span className="block text-sm font-semibold text-foreground">{label}</span>
               <span className="mt-0.5 block text-xs text-muted-foreground">{help}</span>
@@ -63,9 +64,9 @@ function AccessForm({ tripId, admin, onClose }: { tripId: string; admin?: TripAd
         </div>
       </fieldset>
 
-      <div className="rounded-lg border border-border">
+      <div className="rounded-xl border border-border">
         <button type="button" autoFocus={!!admin && !preset} aria-expanded={showExact} aria-controls="exact-access" onClick={() => setShowExact(!showExact)}
-          className="flex min-h-11 w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          className="flex min-h-11 w-full items-center justify-between gap-3 rounded-xl px-3 py-2 text-left text-sm font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
           <span>Choose exactly{!preset && <span className="font-normal text-muted-foreground"> · Custom</span>}</span>
           <ChevronDown aria-hidden="true" className={`h-4 w-4 shrink-0 transition-transform ${showExact ? 'rotate-180' : ''}`} />
         </button>
@@ -77,18 +78,17 @@ function AccessForm({ tripId, admin, onClose }: { tripId: string; admin?: TripAd
                 {help && <p className="clear-both text-xs text-muted-foreground">{help}</p>}
                 <div className="clear-both flex flex-wrap items-center gap-x-5">
                   {actions.map(action => action.own ? (
-                    <label key={action.key} className="flex min-h-10 w-full items-center gap-2 text-sm text-foreground">
-                      <span className="w-14">{action.label}</span>
-                      <select value={levelOf(action)} onChange={event => setLevel(action, event.target.value as Level)}
-                        className="h-9 rounded-md border border-input bg-background px-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring">
+                    <label key={action.key} className="flex min-h-11 w-full items-center gap-2 py-1 text-sm">
+                      <span className="w-14 shrink-0">{action.label}</span>
+                      <Select value={levelOf(action)} onChange={event => setLevel(action, event.target.value as Level)}>
                         <option value="no">No</option>
                         <option value="own">Only their own</option>
                         <option value="all">All</option>
-                      </select>
+                      </Select>
                     </label>
                   ) : (
-                    <label key={action.key} className="flex min-h-10 cursor-pointer items-center gap-2 text-sm text-foreground">
-                      <Checkbox className="rounded-[4px]" checked={access.includes(action.key)} onCheckedChange={checked => setLevel(action, checked === true ? 'all' : 'no')} />
+                    <label key={action.key} className="flex min-h-11 cursor-pointer items-center gap-2 text-sm">
+                      <Checkbox checked={access.includes(action.key)} onCheckedChange={checked => setLevel(action, checked === true ? 'all' : 'no')} />
                       {action.label}
                     </label>
                   ))}
@@ -100,7 +100,7 @@ function AccessForm({ tripId, admin, onClose }: { tripId: string; admin?: TripAd
       </div>
 
       <p className="text-xs text-muted-foreground">Every admin can see the whole event. Only you can manage admins, change the UPI ID or delete the event.</p>
-      <DialogFooter className="gap-2 sm:gap-0">
+      <DialogFooter>
         <Button type="button" variant="outline" onClick={onClose} disabled={busy}>Cancel</Button>
         <Button type="submit" disabled={busy}>{admin ? busy ? 'Saving...' : 'Save access' : busy ? 'Adding...' : 'Add admin'}</Button>
       </DialogFooter>

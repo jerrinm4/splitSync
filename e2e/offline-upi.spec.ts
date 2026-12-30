@@ -24,11 +24,10 @@ test('money added offline is marked, then sent once after reconnecting', async (
   await page.goto(`/trips/${tripId}/funds`)
   await expect(page.getByRole('heading', { name: 'Shared wallet' })).toBeVisible()
   await context.setOffline(true)
-  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  await page.getByRole('button', { name: 'Add money' }).click()
   await page.getByLabel('Member').selectOption({ label: 'Maya' })
   await page.getByLabel('Amount (₹)').fill('750')
-  await page.getByRole('button', { name: 'Continue' }).click()
-  await page.getByRole('button', { name: 'Confirm', exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Add money' }).click()
   await expect(page.getByText('+₹750')).toBeVisible()
   await expect(page.getByText('Waiting to sync', { exact: true })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Sync status' })).toContainText('1 change is waiting to sync')
@@ -57,11 +56,10 @@ test('a normal save online never says it is waiting, but one that cannot get thr
     await route.fallback()
   })
   const add = async (amount: string) => {
-    await page.getByRole('button', { name: 'Add', exact: true }).click()
+    await page.getByRole('button', { name: 'Add money' }).click()
     await page.getByLabel('Member').selectOption({ label: 'Maya' })
     await page.getByLabel('Amount (₹)').fill(amount)
-    await page.getByRole('button', { name: 'Continue' }).click()
-    await page.getByRole('button', { name: 'Confirm', exact: true }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Add money' }).click()
     await expect(page.getByRole('dialog')).toHaveCount(0)
   }
   await page.goto(`/trips/${tripId}/funds`)
@@ -100,17 +98,16 @@ test('deleting an expense that someone else changed asks which version to keep',
   await expect(dinner).toHaveCount(0)
 })
 
-test('creating an event and changing sharing explain that they need internet', async ({ page, context }) => {
+test('changing sharing explains that it needs internet', async ({ page, context }) => {
   await setup(page)
-  await page.goto('/trips/new')
-  await page.getByLabel('Name').fill('Coorg')
+  await page.goto(`/trips/${tripId}`)
+  await page.getByRole('button', { name: 'Share', exact: true }).click()
   await context.setOffline(true)
   await expect(page.getByText('Needs internet.')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Create event' })).toBeDisabled()
-  await expect(page.getByLabel('Name')).toHaveValue('Coorg')
+  await expect(page.getByRole('switch', { name: 'Shared link' })).toBeDisabled()
   await audit(page)
   await context.setOffline(false)
-  await expect(page.getByRole('button', { name: 'Create event' })).toBeEnabled()
+  await expect(page.getByRole('switch', { name: 'Shared link' })).toBeEnabled()
 })
 
 test('the owner sets up UPI collection and sees the QR code', async ({ page }) => {

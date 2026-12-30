@@ -2,69 +2,90 @@
 @tailwind components;
 @tailwind utilities;
 
+/*
+ * Colours. Pages use the names, never a fixed colour, so all four looks stay readable:
+ *   background < card < raised   levels of the page, from back to front
+ *   positive / warning / negative   money that is fine, needs a look, or is missing
+ *   hero   the one strong card on a page
+ */
 @layer base {
   :root {
     color-scheme: dark;
-    --background: 240 10% 3.9%;
-    --foreground: 0 0% 98%;
-    --card: 240 10% 3.9%;
-    --card-foreground: 0 0% 98%;
-    --popover: 240 10% 3.9%;
-    --popover-foreground: 0 0% 98%;
-    --primary: 252 90% 78%;
-    --primary-foreground: 240 10% 3.9%;
-    --secondary: 240 3.7% 15.9%;
-    --secondary-foreground: 0 0% 98%;
-    --muted: 240 3.7% 15.9%;
-    --muted-foreground: 240 5% 64.9%;
-    --accent: 240 3.7% 15.9%;
-    --accent-foreground: 0 0% 98%;
-    --destructive: 0 85% 75%;
-    --destructive-foreground: 240 10% 3.9%;
-    --border: 240 3.7% 15.9%;
-    --input: 240 3.7% 15.9%;
-    --ring: 252 87% 67%;
-    --radius: 0.75rem;
+    --background: 250 18% 7%;
+    --foreground: 250 20% 97%;
+    --card: 250 15% 11%;
+    --card-foreground: 250 20% 97%;
+    --raised: 250 13% 15%;
+    --popover: 250 15% 13%;
+    --popover-foreground: 250 20% 97%;
+    --primary: 254 92% 79%;
+    --primary-foreground: 252 45% 10%;
+    --secondary: 250 13% 18%;
+    --secondary-foreground: 250 20% 97%;
+    --muted: 250 13% 17%;
+    --muted-foreground: 250 11% 71%;
+    --accent: 250 13% 20%;
+    --accent-foreground: 250 20% 97%;
+    --destructive: 0 85% 76%;
+    --destructive-foreground: 0 45% 9%;
+    --positive: 152 58% 64%;
+    --warning: 40 92% 68%;
+    --negative: 0 90% 78%;
+    --border: 250 12% 19%;
+    --input: 250 10% 30%;
+    --ring: 254 90% 76%;
+    --hero-from: 252 62% 47%;
+    --hero-to: 276 58% 36%;
+    --hero-foreground: 0 0% 100%;
+    --status-bar: 250 18% 7%;
+    --radius: 0.875rem;
   }
 
   .light {
     color-scheme: light;
-    --background: 0 0% 100%;
-    --foreground: 240 10% 3.9%;
+    --background: 250 38% 97%;
+    --foreground: 250 32% 11%;
     --card: 0 0% 100%;
-    --card-foreground: 240 10% 3.9%;
+    --card-foreground: 250 32% 11%;
+    --raised: 0 0% 100%;
     --popover: 0 0% 100%;
-    --popover-foreground: 240 10% 3.9%;
-    --primary: 252 65% 42%;
-    --primary-foreground: 0 0% 98%;
-    --secondary: 240 4.8% 95.9%;
-    --secondary-foreground: 240 5.9% 10%;
-    --muted: 240 4.8% 95.9%;
-    --muted-foreground: 240 6% 37%;
-    --accent: 240 4.8% 95.9%;
-    --accent-foreground: 240 5.9% 10%;
-    --destructive: 0 72% 38%;
-    --destructive-foreground: 0 0% 98%;
-    --border: 240 5.9% 90%;
-    --input: 240 5.9% 90%;
-    --ring: 252 87% 67%;
+    --popover-foreground: 250 32% 11%;
+    --primary: 254 62% 47%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 250 28% 93%;
+    --secondary-foreground: 250 32% 13%;
+    --muted: 250 28% 94%;
+    --muted-foreground: 250 11% 37%;
+    --accent: 250 32% 92%;
+    --accent-foreground: 250 32% 11%;
+    --destructive: 0 72% 40%;
+    --destructive-foreground: 0 0% 100%;
+    --positive: 156 84% 21%;
+    --warning: 28 92% 27%;
+    --negative: 0 74% 38%;
+    --border: 250 22% 88%;
+    --input: 250 14% 70%;
+    --ring: 254 62% 52%;
+    --hero-from: 252 62% 50%;
+    --hero-to: 276 58% 40%;
+    --hero-foreground: 0 0% 100%;
+    --status-bar: 252 62% 42%;
   }
 
-  /* Yellow Theme Overrides */
   .theme-yellow {
-    --primary: 45 93% 47%;
-    --primary-foreground: 0 0% 0%;
-    --accent: 45 93% 47%;
-    --accent-foreground: 0 0% 0%;
-    --ring: 45 93% 47%;
+    --primary: 45 93% 53%;
+    --primary-foreground: 40 60% 7%;
+    --ring: 45 93% 53%;
+    --hero-from: 45 95% 56%;
+    --hero-to: 32 92% 52%;
+    --hero-foreground: 32 70% 8%;
   }
 
   .theme-yellow.light {
-    --primary: 35 85% 27%;
-    --primary-foreground: 0 0% 98%;
-    --accent: 40 30% 94%;
-    --accent-foreground: 240 10% 3.9%;
-    --ring: 35 85% 27%;
+    --primary: 35 88% 26%;
+    --primary-foreground: 0 0% 100%;
+    --ring: 35 88% 30%;
+    --status-bar: 35 88% 26%;
   }
 }
 
@@ -72,54 +93,101 @@
   * {
     @apply border-border;
   }
+  html {
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+  }
   body {
     @apply bg-background text-foreground antialiased selection:bg-primary/30;
     overflow-wrap: anywhere;
-    /* Soft gradient background */
-    background-image: radial-gradient(circle at top right, hsl(var(--primary) / 0.05), transparent 400px), 
-                      radial-gradient(circle at bottom left, hsl(var(--accent) / 0.05), transparent 400px);
-    background-attachment: fixed;
   }
 }
 
-/* Glassmorphism utilities */
+@layer components {
+  /* One look for everything a person types or picks in. 16px text on phones, because iPhones zoom in on anything smaller. */
+  .field {
+    @apply flex h-11 w-full min-w-0 rounded-xl border border-input bg-background px-3 text-base text-foreground transition-colors md:h-10 md:text-sm;
+    @apply placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50;
+    @apply focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 aria-[invalid=true]:border-destructive;
+  }
+  /* A small round choice. The part that reacts to a tap is taller than what is drawn. */
+  .chip {
+    @apply relative inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-card px-3.5 text-sm font-medium text-foreground transition-colors hover:bg-accent;
+    @apply after:absolute after:-inset-y-1 after:inset-x-0 after:content-[''];
+    @apply disabled:pointer-events-none disabled:opacity-50;
+  }
+  .chip[aria-pressed='true'],
+  .chip[aria-checked='true'],
+  .chip[data-active='true'] {
+    @apply border-primary bg-primary text-primary-foreground hover:bg-primary/90;
+  }
+  .hero {
+    color: hsl(var(--hero-foreground));
+    background-color: hsl(var(--hero-from));
+    background-image: linear-gradient(135deg, hsl(var(--hero-from)), hsl(var(--hero-to)));
+  }
+
+  /*
+   * Pop-ups. On a phone they rise from the bottom, where a thumb reaches, and stay above the keyboard.
+   * On a larger screen they sit in the middle. The values come from src/lib/visible-area.ts.
+   */
+  .dialog-panel {
+    left: 0;
+    right: 0;
+    bottom: var(--keyboard-height, 0px);
+    max-height: calc(var(--visible-height, 100dvh) - 2rem);
+    padding-bottom: calc(1.25rem + env(safe-area-inset-bottom));
+  }
+  [data-keyboard] .dialog-panel {
+    padding-bottom: 1.25rem;
+  }
+  @media (min-width: 640px) {
+    .dialog-panel,
+    [data-keyboard] .dialog-panel {
+      left: 50%;
+      right: auto;
+      bottom: auto;
+      top: calc(var(--visible-top, 0px) + var(--visible-height, 100dvh) / 2);
+      max-height: calc(var(--visible-height, 100dvh) - 3rem);
+      padding-bottom: 1.5rem;
+    }
+  }
+
+  /* Messages sit above whatever is fixed to the bottom of a phone screen, and beside the round Add button. */
+  .toast-viewport {
+    bottom: calc(0.25rem + env(safe-area-inset-bottom));
+  }
+  @media (max-width: 767px) {
+    body:has([data-tab-bar]) .toast-viewport { bottom: calc(3.75rem + env(safe-area-inset-bottom)); }
+    body:has([data-action-bar]) .toast-viewport { bottom: calc(8.5rem + env(safe-area-inset-bottom)); }
+    body:has([data-fab]) .toast-viewport { right: 4.75rem; width: auto; }
+  }
+}
+
 @layer utilities {
-  .glass {
-    @apply bg-background/95 backdrop-blur-md border border-white/10 shadow-lg;
+  .no-scrollbar {
+    scrollbar-width: none;
   }
-  .glass-card {
-    @apply bg-card/60 backdrop-blur-md border border-white/5 shadow-xl transition-all duration-300 hover:shadow-primary/5 hover:border-primary/20;
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
   }
-  .animate-in-up {
-    animation: slideUpFade 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-  }
-}
-
-@keyframes slideUpFade {
-  0% {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-  100% {
-    opacity: 1;
-    transform: translateY(0);
+  /* The phone's clock and battery are drawn over this strip in the installed app. */
+  .status-bar-space {
+    height: env(safe-area-inset-top);
+    background-color: hsl(var(--status-bar));
   }
 }
 
-/* Custom Scrollbar */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+/* The round Add button gives way to a bar that needs its place, such as the one for selected expenses. */
+body:has([data-covers-fab]) [data-fab],
+[data-keyboard] [data-fab] {
+  display: none;
 }
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  background-color: hsl(var(--muted-foreground) / 0.3);
-  border-radius: 10px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background-color: hsl(var(--primary) / 0.5);
+
+/* Thin scrollbars that match the page. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: hsl(var(--muted-foreground) / 0.35) transparent;
 }
 
 /* The browser already draws this icon light or dark to match color-scheme. */
@@ -131,7 +199,7 @@
   opacity: 1;
 }
 
-:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 3px; }
+:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }

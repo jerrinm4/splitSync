@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import { describeBalance } from '../lib/balance-text'
 import { calculateMemberBalances } from '../lib/balances'
-import { collectionTotals, expectedByMember, moveOutOfOtherGroups } from '../lib/expected'
+import { collectionTotals, expectedByMember, expectedCost, moveOutOfOtherGroups } from '../lib/expected'
 import { amountText, parseOptionalAmount } from '../lib/money'
 import { createTripSchema } from '../lib/validation'
 import type { TripDetails } from '../types/trip'
@@ -74,5 +75,28 @@ describe('typing amounts', () => {
     expect(check([{ name: '', amount: '1200' }])).toEqual(['groups.0.name'])
     expect(check([{ name: 'Veg', amount: '' }, { name: 'veg', amount: '' }, { name: 'All', amount: '' }])).toEqual(['groups.1.name', 'groups.2.name'])
     expect(check([{ name: 'Veg', amount: '0' }], '-1')).toEqual(['perHead', 'groups.0.amount'])
+  })
+})
+
+describe('what the event will cost', () => {
+  const spent = (category_id: string | null, amount_paise: number) => ({ category_id, amount_paise })
+  const categories = [{ id: 'stay', estimated_amount_paise: 100000 }, { id: 'food', estimated_amount_paise: 50000 }, { id: 'fuel', estimated_amount_paise: 0 }]
+
+  it('uses the budget, or what is spent and planned when that is more', () => {
+    expect(expectedCost([], categories)).toBe(150000)
+    expect(expectedCost([spent('stay', 40000), spent('food', 70000), spent('fuel', 9000)], categories)).toBe(100000 + 70000 + 9000)
+  })
+
+  it('adds expenses without a category, also when their category was deleted', () => {
+    expect(expectedCost([spent(null, 500), spent('deleted', 700)], categories)).toBe(151200)
+    expect(expectedCost([spent(null, 500)], [])).toBe(500)
+  })
+})
+
+describe('a balance in words', () => {
+  it('says who owes and who gets back, never with a minus', () => {
+    expect(describeBalance(-12550)).toMatchObject({ label: 'Owes', amount: 12550 })
+    expect(describeBalance(12550)).toMatchObject({ label: 'Gets back', amount: 12550 })
+    expect(describeBalance(0)).toMatchObject({ label: 'Settled', amount: 0 })
   })
 })

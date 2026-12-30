@@ -44,19 +44,20 @@ test('an event can be a wedding, a gift or a party', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 740 })
   await page.goto('/trips?all=true')
   await expect(page.getByRole('main').getByText('Party ·')).toBeVisible()
-  await page.getByRole('link', { name: '+ New event' }).click()
+  await page.getByRole('main').getByRole('link', { name: 'New event' }).click()
   await page.getByText('Gift', { exact: true }).click()
   await expect(page.getByRole('radio', { name: 'Gift' })).toBeChecked()
   await expect(page.getByLabel('Name', { exact: true })).toHaveAttribute('placeholder', 'Wedding gift for Asha')
   await audit(page)
   await page.getByLabel('Name', { exact: true }).fill('Gift for Asha')
   await page.getByRole('button', { name: 'Create event' }).click()
-  await expect(page).toHaveURL(new RegExp(`/trips/${tripId}$`))
-  expect(writes[0]).toMatchObject({ name: 'Gift for Asha', kind: 'GIFT', currency: 'INR' })
+  await expect(page.getByRole('heading', { name: 'Gift for Asha' })).toBeAttached({ timeout: 20000 })
+  await expect.poll(() => writes[0]).toMatchObject({ name: 'Gift for Asha', kind: 'GIFT', currency: 'INR' })
+  await expect(page).toHaveURL(new RegExp(`/trips/${writes[0]!.id}$`))
 
   await page.getByRole('button', { name: 'Event actions' }).click()
   await page.getByRole('menuitem', { name: 'Edit event' }).click()
-  await expect(page.getByRole('radio', { name: 'Trip' })).toBeChecked()
+  await expect(page.getByRole('radio', { name: 'Gift' })).toBeChecked()
   await page.getByText('Wedding', { exact: true }).click()
   await audit(page)
   await page.getByRole('button', { name: 'Save changes' }).click()
@@ -220,7 +221,8 @@ for (const { name, route, open, field, last } of [
     if (last) expect(await end.evaluate(element => element.getBoundingClientRect().bottom)).toBeLessThanOrEqual(offset + 390)
   }
   await page.evaluate(() => (window as unknown as { openKeyboard: (height: number, top: number) => void }).openKeyboard(740, 0))
-  await expect.poll(async () => { const { top, bottom } = await box(); return Math.abs(top - (740 - bottom)) <= 1 }).toBe(true)
+  // Pop-ups sit at the bottom of a phone screen.
+  await expect.poll(async () => Math.abs(740 - (await box()).bottom)).toBeLessThanOrEqual(1)
 })
 
 test('copying makes a group message about who has paid, and remembers the choice', async ({ page }) => {
@@ -259,11 +261,11 @@ test('the account block in the menu is short and still does everything', async (
   await page.goto(`/trips/${tripId}`)
   await page.getByRole('button', { name: 'Open navigation' }).click()
   const menu = page.getByRole('dialog', { name: 'Event navigation' })
-  const buttons = ['Select Color Theme', 'Toggle Dark/Light Mode', 'Sign Out', 'Check for updates'].map(name => menu.getByRole('button', { name, exact: true }))
+  const buttons = ['Theme and colour', 'Sign out', 'Check for updates'].map(name => menu.getByRole('button', { name, exact: true }))
   for (const button of buttons) await expect(button).toBeInViewport({ ratio: 1 })
   expect(740 - (await buttons[0]!.boundingBox())!.y).toBeLessThan(100)
   await audit(page)
-  await buttons[2]!.click()
+  await buttons[1]!.click()
   await expect(page).toHaveURL(/\/login/)
 })
 

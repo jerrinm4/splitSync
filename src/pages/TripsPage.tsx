@@ -1,71 +1,69 @@
-import { LoadError } from '@/components/layout/LoadError'
 import { useEffect } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { useTrips } from '@/features/trips/hooks/useTrips'
-import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card'
-import { Button } from '@/components/ui/button'
-import { EventKindIcon } from '@/components/events/EventKindPicker'
-import { eventKind } from '@/lib/event-kinds'
 import { format } from 'date-fns'
+import { CalendarPlus, ChevronRight, Plus } from 'lucide-react'
+import { EventKindIcon } from '@/components/events/EventKindPicker'
+import { LoadError } from '@/components/layout/LoadError'
+import { PendingBadge } from '@/components/layout/SyncStatus'
+import { Button } from '@/components/ui/button'
+import { EmptyState } from '@/components/ui/empty-state'
+import { PageHeader } from '@/components/ui/page-header'
+import { PageSkeleton } from '@/components/ui/skeleton'
+import { useSavedTrips, useTrips } from '@/features/trips/hooks/useTrips'
+import { calculateWalletBalance } from '@/lib/balances'
+import { eventKind } from '@/lib/event-kinds'
+import { activeExpenses, isEstimated, totalOf } from '@/lib/expense-list'
+import { formatMoney } from '@/lib/money'
+import type { Trip, TripDetails } from '@/types/trip'
+
+/** The amounts come from the copy saved on this device. They are left out until there is one. */
+function EventCard({ trip, details }: { trip: Trip; details?: TripDetails }) {
+  const people = details?.trip_members.length
+  const figures = details && [
+    { label: 'Spent', amount: totalOf(activeExpenses(details.expenses).filter(expense => !isEstimated(expense))) },
+    { label: 'In the wallet', amount: calculateWalletBalance(details.expenses, details.fund_transactions) },
+  ]
+  return (
+    <Link to="/trips/$tripId" params={{ tripId: trip.id }} className="flex h-full flex-col gap-4 rounded-2xl border border-border bg-card p-4 transition-colors hover:border-primary/60 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      <span className="flex items-center gap-3">
+        <span aria-hidden="true" className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-primary/15 text-primary"><EventKindIcon kind={trip.kind} className="h-5 w-5" /></span>
+        <span className="min-w-0 flex-1">
+          <span className="line-clamp-2 font-bold leading-snug">{trip.name}</span>
+          <span className="block text-xs text-muted-foreground">{[eventKind(trip.kind).label, people !== undefined && `${people} ${people === 1 ? 'person' : 'people'}`, format(new Date(trip.created_at), 'd MMM yyyy')].filter(Boolean).join(' · ')}</span>
+        </span>
+        <ChevronRight aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" />
+      </span>
+      {trip.pending && <span className="flex"><PendingBadge show>Not sent yet</PendingBadge></span>}
+      {figures && <span className="mt-auto flex gap-8 border-t border-border pt-3">
+        {figures.map(({ label, amount }) => <span key={label}><span className="block text-xs text-muted-foreground">{label}</span> <span className="block font-bold tabular-nums">{formatMoney(amount, trip.currency)}</span></span>)}
+      </span>}
+    </Link>
+  )
+}
 
 export default function TripsPage() {
   const { data: trips, isLoading, error, refetch } = useTrips()
+  const saved = useSavedTrips(trips)
   const navigate = useNavigate()
 
+  // Opening the app goes straight to the event used last, or to a new expense in it from the shortcut on the
+  // home screen icon. The menu asks for the whole list.
   useEffect(() => {
-    const urlParams = new URLSearchParams(window.location.search);
-    const showAll = urlParams.get('all');
-
-    if (!showAll) {
-      const lastTrip = localStorage.getItem('lastSelectedTrip')
-      if (lastTrip) {
-        navigate({ to: "/trips/$tripId", params: { tripId: lastTrip } })
-      }
-    }
+    const search = new URLSearchParams(window.location.search)
+    if (search.get('all')) return
+    const lastTrip = localStorage.getItem('lastSelectedTrip')
+    if (lastTrip) void navigate({ to: search.get('add') ? '/trips/$tripId/expenses/new' : '/trips/$tripId', params: { tripId: lastTrip }, replace: true })
   }, [navigate])
 
-  if (isLoading) return <div className="flex h-full items-center justify-center"><div className="animate-pulse text-primary font-medium">Loading your events...</div></div>
-
+  if (isLoading) return <PageSkeleton />
   if (error || !trips) return <LoadError retry={refetch} />
 
   return (
-    <div className="space-y-6 animate-in-up">
-      <div className="flex items-center justify-between">
-        <h1 className="text-3xl font-bold tracking-tight bg-gradient-to-r from-primary to-primary/50 bg-clip-text text-transparent">My events</h1>
-        <Button asChild className="rounded-full shadow-lg shadow-primary/20">
-          <Link to="/trips/new">+ New event</Link>
-        </Button>
-      </div>
-
-      {!trips.length ? (
-        <Card className="text-center py-12 glass-card">
-          <CardHeader>
-            <CardTitle className="text-2xl">No events yet</CardTitle>
-            <CardDescription className="text-lg mt-2">Create one for a trip, a party, a wedding, a gift or your home.</CardDescription>
-          </CardHeader>
-          <CardContent className="mt-4">
-            <Button asChild size="lg" className="rounded-full font-bold">
-              <Link to="/trips/new">Create event</Link>
-            </Button>
-          </CardContent>
-        </Card>
-      ) : (
-        <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-          {trips.map((trip) => (
-            <Card key={trip.id} className="glass-card hover:-translate-y-1">
-              <Link to="/trips/$tripId" params={{ tripId: trip.id }} className="block h-full">
-                <CardHeader>
-                  <CardTitle className="text-xl text-primary flex items-start gap-2"><EventKindIcon kind={trip.kind} className="mt-1 h-5 w-5 shrink-0" /><span className="min-w-0 break-words">{trip.name}</span></CardTitle>
-                  <CardDescription className="flex justify-between items-center mt-2">
-                    <span>{eventKind(trip.kind).label} · {format(new Date(trip.created_at), 'MMM d, yyyy')}</span>
-                    <span className="bg-primary/10 text-primary px-2 py-1 rounded-full text-xs font-semibold">{trip.status}</span>
-                  </CardDescription>
-                </CardHeader>
-              </Link>
-            </Card>
-          ))}
-        </div>
-      )}
+    <div className="space-y-4">
+      <PageHeader title="My events"><Button asChild><Link to="/trips/new"><Plus /> New event</Link></Button></PageHeader>
+      {!trips.length
+        ? <EmptyState icon={CalendarPlus} title="No events yet" action={<Button asChild size="lg"><Link to="/trips/new">Create event</Link></Button>}>Create one for a trip, a party, a wedding, a gift or your home.</EmptyState>
+        : <ul className="grid gap-3 sm:grid-cols-2 md:gap-4 xl:grid-cols-3">{trips.map(trip => <li key={trip.id}><EventCard trip={trip} details={saved.get(trip.id)} /></li>)}</ul>}
     </div>
   )
 }

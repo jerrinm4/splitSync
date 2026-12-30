@@ -1,6 +1,7 @@
 import { createRouter, createRoute, createRootRoute, redirect, lazyRouteComponent } from '@tanstack/react-router'
 import AppLayout from '../components/layout/AppLayout'
 import PublicLayout from '../components/layout/PublicLayout'
+import { Button } from '../components/ui/button'
 
 const LoginPage = lazyRouteComponent(() => import('../pages/LoginPage'))
 const TripsPage = lazyRouteComponent(() => import('../pages/TripsPage'))
@@ -21,11 +22,11 @@ const NotFoundPage = lazyRouteComponent(() => import('../pages/NotFoundPage'))
 const rootRoute = createRootRoute({
   notFoundComponent: NotFoundPage,
   errorComponent: ({ reset }) => (
-    <div role="alert" className="min-h-screen grid place-content-center gap-4 p-6 text-center">
+    <div role="alert" className="grid min-h-dvh place-content-center gap-4 p-6 text-center">
       <h1 className="text-xl font-bold">This page could not be loaded</h1>
       <p>Try again, or reload to get the latest version.</p>
-      <button className="text-primary underline" onClick={reset}>Try again</button>
-      <button className="text-primary underline" onClick={() => window.location.reload()}>Reload</button>
+      <Button onClick={reset}>Try again</Button>
+      <Button variant="outline" onClick={() => window.location.reload()}>Reload</Button>
     </div>
   ),
 })
@@ -79,8 +80,9 @@ const appRoute = createRoute({
 const tripsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/trips',
-  validateSearch: (search: Record<string, unknown>): { all?: boolean } => ({
+  validateSearch: (search: Record<string, unknown>): { all?: boolean; add?: 'expense' } => ({
     all: search.all === true || search.all === 'true' ? true : undefined,
+    add: search.add === 'expense' ? 'expense' : undefined,
   }),
   component: TripsPage,
 })

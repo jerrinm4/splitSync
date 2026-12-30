@@ -7,8 +7,6 @@ import { setup } from './mock-app'
 
 const [aarav, maya] = sampleTrip.trip_members.map(member => member.id) as [string, string]
 const funds = `/trips/${tripId}/funds`
-/** The development server builds the form when it is first opened, which can take a while. */
-const FIRST_OPEN = { timeout: 20000 }
 const preset = (id: string) => [...PRESETS.find(item => item.id === id)!.permissions]
 
 const handover = (type: 'GIVE' | 'RETURN', amount_paise: number, member_id = maya): CashHandover => ({
@@ -38,8 +36,6 @@ async function expectAccessible(page: Page) {
 const people = (page: Page) => page.getByRole('region', { name: 'Money with people' })
 const person = (page: Page, name = 'Maya') => people(page).getByRole('button', { name: new RegExp(`^${name}`) })
 
-const splitBetween = async (page: Page, ...names: string[]) => { for (const name of names) await page.getByRole('checkbox', { name: `Include ${name} in Split Between` }).check() }
-
 test('money is given, partly spent and taken back', async ({ page }) => {
   test.slow() // Many pages, each checked for accessibility in both themes.
   const { trip, writes } = await wallet(page)
@@ -68,10 +64,7 @@ test('money is given, partly spent and taken back', async ({ page }) => {
   await page.getByLabel('Description').fill('Snacks')
   await page.getByLabel('Total Amount').fill('320')
   await expect(page.getByText('Maya will have ₹6,680 left.')).toBeVisible()
-  await splitBetween(page, 'Aarav', 'Maya')
   await page.getByRole('button', { name: 'Save Expense' }).click()
-  await expect(page.getByRole('dialog').getByText('Shared wallet (Maya)')).toBeVisible()
-  await page.getByRole('button', { name: 'Confirm', exact: true }).click()
 
   // Back on the wallet page.
   await expect(person(page)).toContainText('Given ₹7,000 · Spent ₹320')
@@ -145,18 +138,16 @@ test('the form keeps its amounts while a slow server answers, and works again af
 test('spending more than was given is saved, and then paid back', async ({ page }) => {
   const { writes } = await wallet(page, [handover('GIVE', 700000)])
   await page.goto(`/trips/${tripId}/expenses/new`)
-  await expect(page.getByLabel('Whose money')).toHaveValue('', FIRST_OPEN)
+  await expect(page.getByLabel('Whose money')).toHaveValue('')
   await page.getByLabel('Whose money').selectOption({ label: 'Maya (₹7,000 left)' })
   await page.getByLabel('Description').fill('Cake')
   await page.getByLabel('Total Amount').fill('7200')
   await expect(page.getByText('This is more than Maya has. You can save it, and then pay Maya back ₹200 from the wallet.')).toBeVisible()
   await expectAccessible(page)
-  await page.getByRole('button', { name: 'Estimated' }).click()
+  await page.getByText('Estimated', { exact: true }).click()
   await expect(page.getByText("An estimate does not use Maya's money until it is marked paid.")).toBeVisible()
-  await page.getByRole('button', { name: 'Paid', exact: true }).click()
-  await splitBetween(page, 'Aarav', 'Maya')
+  await page.getByText('Paid', { exact: true }).click()
   await page.getByRole('button', { name: 'Save Expense' }).click()
-  await page.getByRole('button', { name: 'Confirm', exact: true }).click()
   await expect.poll(() => writes.length).toBe(1)
   // Opened directly, so the form goes to the event page afterwards.
   await expect(page.getByRole('heading', { name: '₹2,800' })).toBeVisible()
@@ -191,16 +182,15 @@ test('editing and bulk changes keep whose money paid, and it can be changed', as
   await expect(page.getByLabel('Whose money').locator('option:checked')).toHaveText('Maya (₹7,000 left)')
   await page.getByLabel('Whose money').selectOption({ label: 'Wallet' })
   await page.getByRole('button', { name: 'Update Expense' }).click()
-  await page.getByRole('button', { name: 'Confirm', exact: true }).click()
-  await expect.poll(() => writes.length).toBe(2)
-  expect(writes[1]).toMatchObject({ p_payment_source: 'TRIP_WALLET', p_cash_member_id: null })
+  // The first change may be sent again, because the page was left before its answer came.
+  await expect.poll(() => writes.at(-1)).toMatchObject({ p_payment_source: 'TRIP_WALLET', p_cash_member_id: null })
 })
 
 test('giving money and buying work without internet and are sent in order', async ({ page, context }) => {
   const { writes, requests } = await wallet(page)
   // The installed app keeps every page on the phone. The test server does not, so open the form once while online.
   await page.goto(`/trips/${tripId}/expenses/new`)
-  await expect(page.getByLabel('Description')).toBeVisible(FIRST_OPEN)
+  await expect(page.getByLabel('Description')).toBeVisible()
   await page.getByRole('link', { name: 'Funds' }).click()
   await expect(people(page)).toBeVisible()
   await context.setOffline(true)
@@ -214,9 +204,7 @@ test('giving money and buying work without internet and are sent in order', asyn
   await people(page).getByRole('link', { name: 'Add purchase' }).click()
   await page.getByLabel('Description').fill('Snacks')
   await page.getByLabel('Total Amount').fill('320')
-  await splitBetween(page, 'Aarav', 'Maya')
   await page.getByRole('button', { name: 'Save Expense' }).click()
-  await page.getByRole('button', { name: 'Confirm', exact: true }).click()
   await expect(person(page)).toContainText('₹6,680left')
   await expect(page.getByRole('region', { name: 'Sync status' })).toContainText('2 changes are waiting to sync')
   await page.getByRole('region', { name: 'Sync status' }).getByRole('button').first().click()
@@ -227,7 +215,8 @@ test('giving money and buying work without internet and are sent in order', asyn
   await context.setOffline(false)
   await expect.poll(() => writes.length).toBe(2)
   await expect(page.getByRole('region', { name: 'Sync status' })).toHaveCount(0)
-  expect(requests).toEqual(['POST move_cash', 'POST create_expense'])
+  // Reading in the background also uses POST, for calls named get_…
+  expect(requests.filter(request => !request.includes(' get_'))).toEqual(['POST move_cash', 'POST create_expense'])
   await expect(person(page)).toContainText('₹6,680left')
 })
 
@@ -258,10 +247,9 @@ test('an event where nobody holds money looks the same as before', async ({ page
   await expect(people(page)).toContainText('Give wallet money to someone who buys for the event.')
   await expect(page.getByText('In wallet')).toHaveCount(0)
   await expectAccessible(page)
-  for (const path of ['', '/members', `/members/${maya}`, '/expenses/new']) {
+  for (const [path, heading] of [['', sampleTrip.name], ['/members', 'Members'], [`/members/${maya}`, 'Maya'], ['/expenses/new', 'Add Expense']] as const) {
     await page.goto(`/trips/${tripId}${path}`)
-    await expect(page.getByRole('main')).toContainText(/\w/)
-    await page.waitForLoadState('networkidle')
+    await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible()
     await expect(page.getByText(/In wallet|of wallet money|Wallet money with|Whose money/)).toHaveCount(0)
   }
 })

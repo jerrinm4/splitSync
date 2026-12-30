@@ -1,29 +1,29 @@
 import { useState } from 'react'
 import { useAddMemberGroup, useUpdateMemberGroup, useDeleteMemberGroup } from '@/features/members/hooks/useMemberGroups'
-import { useTrip } from '@/features/trips/hooks/useTrip'
 import { useTripAccess } from '@/features/trips/hooks/useTripAccess'
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
+import { ConfirmModal } from '@/components/ui/confirm-modal'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Checkbox } from '@/components/ui/checkbox'
-import { Users, Plus, Pencil, Trash2, X, Save } from 'lucide-react'
+import { Users, Pencil, Trash2 } from 'lucide-react'
 import { useToast } from '@/hooks/use-toast'
 import { withAllGroup, ALL_GROUP_ID } from '@/lib/groups'
 import { amountGroupOf, moveOutOfOtherGroups } from '@/lib/expected'
 import { amountText, formatMoney, parseOptionalAmount } from '@/lib/money'
 import { isReservedGroupName } from '@/lib/validation'
-import type { MemberGroup } from '@/types/trip'
+import type { MemberGroup, TripDetails, TripMember } from '@/types/trip'
 
 interface ManageGroupsModalProps {
-  tripId: string
-  members: any[]
+  trip: TripDetails
+  members: TripMember[]
   groups: MemberGroup[]
-  trigger?: React.ReactNode
 }
 
-export function ManageGroupsModal({ tripId, members, groups, trigger }: ManageGroupsModalProps) {
-  const { data: trip } = useTrip(tripId)
+/** Groups pick several people at once, and can say what each person in them should pay. */
+export function ManageGroupsModal({ trip, members, groups }: ManageGroupsModalProps) {
+  const tripId = trip.id
   const { can } = useTripAccess(trip)
   const [open, setOpen] = useState(false)
   const [editingGroupId, setEditingGroupId] = useState<string | null>(null)
@@ -31,6 +31,9 @@ export function ManageGroupsModal({ tripId, members, groups, trigger }: ManageGr
   const [name, setName] = useState('')
   const [amount, setAmount] = useState('')
   const [selectedMemberIds, setSelectedMemberIds] = useState<Set<string>>(new Set())
+  const [deleting, setDeleting] = useState<{ id: string; name: string } | null>(null)
+  // Separate, so the name stays while the pop-up fades out.
+  const [confirmDelete, setConfirmDelete] = useState(false)
 
   const addGroup = useAddMemberGroup()
   const updateGroup = useUpdateMemberGroup()
@@ -42,7 +45,7 @@ export function ManageGroupsModal({ tripId, members, groups, trigger }: ManageGr
   const leaves = (memberId: string) => amountPaise ? amountGroupOf(groups.filter(group => group.id !== editingGroupId), memberId) : undefined
   // Taking someone out of another group changes that group, which needs edit access.
   const isLocked = (memberId: string) => !!leaves(memberId) && !can('members.edit')
-  const activeMemberIds = members.filter(member => member.status !== 'INACTIVE' && !isLocked(member.id)).map(member => member.id as string)
+  const activeMemberIds = members.filter(member => member.status !== 'INACTIVE' && !isLocked(member.id)).map(member => member.id)
   const allActiveSelected = activeMemberIds.length > 0 && activeMemberIds.every(id => selectedMemberIds.has(id))
 
   const handleOpenChange = (isOpen: boolean) => {
@@ -59,7 +62,7 @@ export function ManageGroupsModal({ tripId, members, groups, trigger }: ManageGr
     setSelectedMemberIds(new Set())
   }
 
-  const handleEdit = (group: any) => {
+  const handleEdit = (group: Pick<MemberGroup, 'id' | 'name' | 'member_ids' | 'amount_paise'>) => {
     setEditingGroupId(group.id)
     setName(group.name)
     setAmount(amountText(group.amount_paise))
@@ -108,21 +111,15 @@ export function ManageGroupsModal({ tripId, members, groups, trigger }: ManageGr
         toast({ title: 'Group created', description })
       }
       resetForm()
-    } catch (err: any) {
-      toast({ title: 'Failed to save group', description: err.message, variant: 'destructive' })
+    } catch (error) {
+      toast({ title: 'Failed to save group', description: error instanceof Error ? error.message : undefined, variant: 'destructive' })
     }
   }
 
   const handleDelete = async (groupId: string) => {
-    if (confirm('Are you sure you want to delete this group?')) {
-      try {
-        await deleteGroup.mutateAsync({ groupId, tripId })
-        toast({ title: 'Group deleted' })
-        if (editingGroupId === groupId) resetForm()
-      } catch (err: any) {
-        toast({ title: 'Failed to delete group', description: err.message, variant: 'destructive' })
-      }
-    }
+    await deleteGroup.mutateAsync({ groupId, tripId })
+    toast({ title: 'Group deleted' })
+    if (editingGroupId === groupId) resetForm()
   }
 
   const toggleMember = (memberId: string) => {
@@ -134,121 +131,76 @@ export function ManageGroupsModal({ tripId, members, groups, trigger }: ManageGr
 
   if (!can('members.add') && !can('members.edit') && !can('members.delete')) return null
 
+  const listed = withAllGroup(groups, members)
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogTrigger asChild>
-        {trigger || (
-          <Button aria-label="Manage member groups" variant="outline" className="rounded-full shadow-sm">
-            <Users className="w-4 h-4 sm:mr-2" />
-            <span className="hidden sm:inline">Groups</span>
-          </Button>
-        )}
-      </DialogTrigger>
-      <DialogContent className="glass border border-border/50 max-w-md">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Users className="w-5 h-5 text-primary" />
-            Manage Member Groups
-          </DialogTitle>
-        </DialogHeader>
+    <>
+      <Dialog open={open} onOpenChange={handleOpenChange}>
+        <DialogTrigger asChild><Button aria-label="Manage member groups" variant="outline"><Users /> Groups</Button></DialogTrigger>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Manage Member Groups</DialogTitle>
+            <DialogDescription>Pick several people with one tap, and set what each of them should pay.</DialogDescription>
+          </DialogHeader>
 
-        <div className="space-y-6 pt-2">
-          {members.length > 0 && !editingGroupId && (
-            <div className="space-y-2">
-              <Label className="text-xs uppercase text-muted-foreground font-bold tracking-wider">Existing Groups</Label>
-              <div className="space-y-2 max-h-40 overflow-y-auto pr-1">
-                {withAllGroup(groups, members).map(g => (
-                  <div key={g.id} className="flex items-center justify-between p-2 rounded-lg bg-background/50 border border-border/50">
-                    <div>
-                      <div className="font-semibold text-sm">{g.name}</div>
-                      <div className="text-xs text-muted-foreground">{g.member_ids?.length || 0} {g.id === ALL_GROUP_ID ? 'active members, updated automatically' : g.member_ids?.length === 1 ? 'member' : 'members'}{g.amount_paise ? ` · ${formatMoney(g.amount_paise, trip?.currency)} per head` : ''}</div>
-                    </div>
-                    {g.id !== ALL_GROUP_ID && <div className="flex gap-1">
-                      {can('members.edit') && <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-foreground" aria-label={`Edit group ${g.name}`} onClick={() => handleEdit(g)}>
-                        <Pencil className="w-4 h-4" />
-                      </Button>}
-                      {can('members.delete') && <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:bg-destructive/10" aria-label={`Delete group ${g.name}`} onClick={() => handleDelete(g.id)}>
-                        <Trash2 className="w-4 h-4" />
-                      </Button>}
-                    </div>}
+          {listed.length > 0 && !editingGroupId && (
+            <ul className="divide-y divide-border rounded-xl border border-border">
+              {listed.map(group => (
+                <li key={group.id} className="flex min-h-14 items-center justify-between gap-2 py-1 pl-3 pr-1">
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold">{group.name}</div>
+                    <div className="text-xs text-muted-foreground">{group.member_ids?.length || 0} {group.id === ALL_GROUP_ID ? 'active members, updated automatically' : group.member_ids?.length === 1 ? 'member' : 'members'}{group.amount_paise ? ` · ${formatMoney(group.amount_paise, trip.currency)} per head` : ''}</div>
                   </div>
-                ))}
-              </div>
-            </div>
+                  {group.id !== ALL_GROUP_ID && <div className="flex shrink-0">
+                    {can('members.edit') && <Button variant="ghost" size="icon" aria-label={`Edit group ${group.name}`} onClick={() => handleEdit(group)}><Pencil /></Button>}
+                    {can('members.delete') && <Button variant="ghost" size="icon" className="text-negative hover:text-negative" aria-label={`Delete group ${group.name}`} onClick={() => { setDeleting(group); setConfirmDelete(true) }}><Trash2 /></Button>}
+                  </div>}
+                </li>
+              ))}
+            </ul>
           )}
 
-          {(editingGroupId || can('members.add')) && <div className="space-y-4 p-4 rounded-xl border border-border/50 bg-background/30">
-            <div className="flex items-center justify-between mb-2">
-              <Label className="font-bold text-sm">
-                {editingGroupId ? 'Edit Group' : 'Create New Group'}
-              </Label>
-              {editingGroupId && (
-                <Button variant="ghost" size="sm" className="h-6 text-xs px-2" onClick={resetForm}>
-                  <X className="w-3 h-3 mr-1" /> Cancel Edit
-                </Button>
-              )}
+          {(editingGroupId || can('members.add')) && <form noValidate onSubmit={event => { event.preventDefault(); void handleSave() }} className="space-y-4">
+            <div className="flex min-h-9 items-center justify-between gap-3">
+              <h3 className="font-semibold">{editingGroupId ? 'Edit Group' : 'Create New Group'}</h3>
+              {editingGroupId && <Button type="button" variant="ghost" size="sm" onClick={resetForm}>Cancel Edit</Button>}
             </div>
-
             <div className="space-y-2">
-              <Label htmlFor="group-name" className="text-xs">Group Name</Label>
-              <Input
-                id="group-name"
-                placeholder="Enter group name"
-                value={name}
-                onChange={e => setName(e.target.value)}
-                className="bg-background/80 h-10"
-              />
+              <Label htmlFor="group-name">Group Name</Label>
+              <Input id="group-name" value={name} onChange={event => setName(event.target.value)} autoComplete="off" />
             </div>
-
             <div className="space-y-2">
-              <Label htmlFor="group-amount" className="text-xs">Amount per head (₹, optional)</Label>
-              <Input id="group-amount" inputMode="decimal" autoComplete="off" value={amount} onChange={e => setAmount(e.target.value)}
-                aria-invalid={amountPaise === undefined} aria-describedby="group-amount-help" className="bg-background/80 h-10" />
+              <Label htmlFor="group-amount">Amount per head (₹, optional)</Label>
+              <Input id="group-amount" inputMode="decimal" autoComplete="off" value={amount} onChange={event => setAmount(event.target.value)} aria-invalid={amountPaise === undefined} aria-describedby="group-amount-help" />
               <p id="group-amount-help" className="text-xs text-muted-foreground">Leave it empty to use the group only for picking people quickly.</p>
             </div>
-
-            <div className="space-y-2">
-              <Label className="text-xs flex justify-between items-center">
-                <span>Select Members</span>
-                <span className="text-muted-foreground font-normal">{selectedMemberIds.size} selected</span>
-              </Label>
-              <div className="max-h-48 overflow-y-auto space-y-1 p-1 rounded-md border border-border/30 bg-background/50">
-                {activeMemberIds.length > 0 && (
-                  <label className="flex items-center gap-3 p-2 hover:bg-background/80 rounded-md cursor-pointer transition-colors border-b border-border/40">
-                    <Checkbox checked={allActiveSelected} onCheckedChange={() => setSelectedMemberIds(new Set(allActiveSelected ? [] : activeMemberIds))} />
-                    <span className="text-sm font-semibold">Select all members</span>
+            <fieldset className="min-w-0 space-y-2">
+              <legend className="float-left mb-2 flex w-full items-center justify-between text-sm font-medium"><span>Select Members</span><span className="font-normal text-muted-foreground">{selectedMemberIds.size} selected</span></legend>
+              <ul className="clear-both max-h-64 divide-y divide-border overflow-y-auto rounded-xl border border-border">
+                {activeMemberIds.length > 0 && <li>
+                  <label className="flex min-h-11 cursor-pointer items-center gap-3 px-3 py-2 text-sm font-semibold hover:bg-accent">
+                    <Checkbox checked={allActiveSelected} onCheckedChange={() => setSelectedMemberIds(new Set(allActiveSelected ? [] : activeMemberIds))} /> Select all members
                   </label>
-                )}
-                {members.map(m => (
-                  <label key={m.id} className="flex items-center gap-3 p-2 hover:bg-background/80 rounded-md cursor-pointer transition-colors">
-                    <Checkbox
-                      checked={selectedMemberIds.has(m.id) && !isLocked(m.id)}
-                      disabled={isLocked(m.id)}
-                      onCheckedChange={() => toggleMember(m.id)}
-                    />
-                    <span className={`text-sm ${m.status === 'INACTIVE' ? 'text-muted-foreground italic' : ''}`}>
-                      {m.name} {m.status === 'INACTIVE' ? '(Inactive)' : ''}
-                      {leaves(m.id) && <span className="block text-xs text-muted-foreground">Now in {leaves(m.id)!.name}</span>}
-                    </span>
-                  </label>
+                </li>}
+                {members.map(member => (
+                  <li key={member.id}>
+                    <label className="flex min-h-11 cursor-pointer items-center gap-3 px-3 py-2 text-sm hover:bg-accent">
+                      <Checkbox checked={selectedMemberIds.has(member.id) && !isLocked(member.id)} disabled={isLocked(member.id)} onCheckedChange={() => toggleMember(member.id)} />
+                      <span className="min-w-0">
+                        {member.name}{member.status === 'INACTIVE' && <span className="text-muted-foreground"> (Inactive)</span>}
+                        {leaves(member.id) && <span className="block text-xs text-muted-foreground">Now in {leaves(member.id)!.name}</span>}
+                      </span>
+                    </label>
+                  </li>
                 ))}
-                {members.length === 0 && (
-                  <div className="p-4 text-center text-xs text-muted-foreground">No members found.</div>
-                )}
-              </div>
-            </div>
-
-            <Button onClick={handleSave} className="w-full" disabled={addGroup.isPending || updateGroup.isPending}>
-              {editingGroupId ? (
-                <><Save className="w-4 h-4 mr-2" /> Save Changes</>
-              ) : (
-                <><Plus className="w-4 h-4 mr-2" /> Create Group</>
-              )}
-            </Button>
-          </div>}
-
-        </div>
-      </DialogContent>
-    </Dialog>
+                {members.length === 0 && <li className="p-4 text-center text-sm text-muted-foreground">No members found.</li>}
+              </ul>
+            </fieldset>
+            <Button type="submit" className="w-full" disabled={addGroup.isPending || updateGroup.isPending}>{editingGroupId ? 'Save Changes' : 'Create Group'}</Button>
+          </form>}
+        </DialogContent>
+      </Dialog>
+      <ConfirmModal isOpen={confirmDelete} onClose={() => setConfirmDelete(false)} onConfirm={() => handleDelete(deleting!.id)} title={`Delete the group ${deleting?.name || ''}?`} confirmLabel="Delete group"
+        description="The people in it stay in the event, and expenses do not change." />
+    </>
   )
 }

@@ -28,6 +28,8 @@ export default defineConfig({
       includeAssets: ['icons/favicon-196.png', 'icons/apple-icon-180.png'],
       workbox: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2,ttf}'],
+        // Only the install screen shows these.
+        globIgnores: ['screenshots/**', 'icons/mstile-*', 'icons/manifest-*'],
         navigateFallback: '/index.html',
         cleanupOutdatedCaches: true,
         // Pages opened before the first install also need the saved files when the connection drops.
@@ -40,26 +42,28 @@ export default defineConfig({
         })],
       },
       manifest: {
-        name: 'SplitSync Expense Tracker',
+        // Phones know the installed app by this. Another value would install a second one next to it.
+        id: '/',
+        name: 'SplitSync',
         short_name: 'SplitSync',
         description: 'Split expenses for trips, parties, weddings, gifts and shared homes',
-        theme_color: '#8b5cf6',
-        background_color: '#09090b',
+        lang: 'en',
+        categories: ['finance', 'travel', 'lifestyle'],
+        theme_color: '#100f15',
+        background_color: '#100f15',
         display: 'standalone',
-        icons: [
-          {
-            src: 'icons/manifest-icon-192.maskable.png',
-            sizes: '192x192',
-            type: 'image/png',
-            purpose: 'any maskable'
-          },
-          {
-            src: 'icons/manifest-icon-512.maskable.png',
-            sizes: '512x512',
-            type: 'image/png',
-            purpose: 'any maskable'
-          }
-        ]
+        // Phones cut the maskable ones into their own shape; the others already have round corners.
+        icons: [192, 512].flatMap(size => [
+          { src: `icons/manifest-icon-${size}.png`, sizes: `${size}x${size}`, type: 'image/png', purpose: 'any' as const },
+          { src: `icons/manifest-icon-${size}.maskable.png`, sizes: `${size}x${size}`, type: 'image/png', purpose: 'maskable' as const },
+        ]),
+        shortcuts: [{ name: 'Add expense', url: '/trips?add=expense', description: 'Add an expense to the last event', icons: [{ src: 'icons/manifest-icon-192.png', sizes: '192x192', type: 'image/png' }] }],
+        screenshots: [
+          { src: 'screenshots/home.png', sizes: '780x1688', type: 'image/png', form_factor: 'narrow', label: 'Who owes what, at a glance' },
+          { src: 'screenshots/expenses.png', sizes: '780x1688', type: 'image/png', form_factor: 'narrow', label: 'Every expense, by day' },
+          { src: 'screenshots/add-expense.png', sizes: '780x1688', type: 'image/png', form_factor: 'narrow', label: 'Add an expense, also offline' },
+          { src: 'screenshots/desktop.png', sizes: '1440x900', type: 'image/png', form_factor: 'wide', label: 'Everything on one page' },
+        ],
       }
     })
   ],

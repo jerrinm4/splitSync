@@ -18,6 +18,9 @@ export async function setup(page: Page, signedIn = true, options: { theme?: stri
   }
   trip.trip_admins = admins
   trip.cash_handovers = []
+  /** Events made during the test, newest first. */
+  const created: TripDetails[] = []
+  const eventOf = (id: unknown) => created.find(event => event.id === id) || options.others?.find(event => event.id === id) || trip
   const signedRequests: Record<string, unknown>[] = []
   const user = { id: ownerId, email: 'traveler@example.test', aud: 'authenticated', role: 'authenticated', app_metadata: {}, user_metadata: {}, created_at: '2026-01-01T00:00:00Z' }
   await page.addInitScript(({ signedIn, user, theme }) => {
@@ -29,6 +32,7 @@ export async function setup(page: Page, signedIn = true, options: { theme?: stri
   }, { signedIn, user, theme: options.theme || 'dark' })
   const writes: Record<string, unknown>[] = []
   const requests: string[] = []
+  const lastChange = new Map<string, string>()
   await page.route('https://demo.supabase.co/**', async route => {
     const url = new URL(route.request().url())
     if (options.error && url.pathname.includes('/rest/v1/')) { await route.fulfill({ status: 500, json: { message: 'Test unavailable' } }); return }
@@ -87,19 +91,22 @@ export async function setup(page: Page, signedIn = true, options: { theme?: stri
         // Like the real server: an edit that does not say whose money paid keeps the person.
         ...(input.p_payment_source === 'MEMBER' ? { cash_member_id: null } : 'p_cash_member_id' in input ? { cash_member_id: input.p_cash_member_id } : {}),
       }
-      if (url.pathname.endsWith('create_expense')) trip.expenses.push({ ...sampleTrip.expenses[0]!, cash_member_id: null, ...values, id: input.p_id, version: 1, created_at: new Date().toISOString() })
+      if (url.pathname.endsWith('create_expense')) eventOf(input.p_trip_id).expenses.push({ ...sampleTrip.expenses[0]!, cash_member_id: null, ...values, id: input.p_id, version: 1, created_at: new Date().toISOString() })
       else {
         const expense = trip.expenses.find(item => item.id === input.p_expense_id)!
+        // Like the real server: a repeat of the change saved last is accepted and changes nothing.
+        if (input.p_mutation_id && lastChange.get(expense.id) === input.p_mutation_id) { await route.fulfill({ json: null }); return }
         if (input.p_expected_version !== null && input.p_expected_version !== expense.version) {
           await route.fulfill({ status: 500, json: { code: '40001', message: 'This expense was changed by someone else. Reload before editing.' } }); return
         }
         Object.assign(expense, values, { version: expense.version + 1 })
+        lastChange.set(expense.id, input.p_mutation_id)
       }
       result = input.p_id || null
     } else if (url.pathname.endsWith('/rpc/add_funds')) {
       const input = route.request().postDataJSON()
       writes.push(input)
-      trip.fund_transactions.push({ ...trip.fund_transactions[0]!, id: crypto.randomUUID(), member_id: input.p_member_id, amount_paise: input.p_amount_paise, idempotency_key: input.p_idempotency_key })
+      eventOf(input.p_trip_id).fund_transactions.push({ ...sampleTrip.fund_transactions[0]!, id: crypto.randomUUID(), member_id: input.p_member_id, amount_paise: input.p_amount_paise, idempotency_key: input.p_idempotency_key })
     } else if (url.pathname.endsWith('/rpc/move_cash')) {
       const input = route.request().postDataJSON()
       writes.push(input)
@@ -126,27 +133,36 @@ export async function setup(page: Page, signedIn = true, options: { theme?: stri
       if (method === 'PATCH') { const changes = route.request().postDataJSON(); writes.push(changes); Object.assign(trip, changes) }
       // Like the real server: one row only when the app asks for a single object.
       if (method === 'PATCH') result = route.request().headers().accept?.includes('pgrst.object') ? trip : [trip]
-      else if (method === 'POST') { const values = route.request().postDataJSON(); writes.push(values); if ('per_head_paise' in values) trip.per_head_paise = values.per_head_paise; result = { ...trip, ...values } }
-      else result = url.searchParams.has('id') || url.searchParams.has('share_token') ? options.others?.find(other => other.id === id) || trip : [trip, ...(options.others || [])]
+      else if (method === 'POST') {
+        const values = route.request().postDataJSON()
+        writes.push(values)
+        if (created.some(event => event.id === values.id)) { await route.fulfill({ status: 409, json: { code: '23505', message: 'duplicate key value violates unique constraint "trips_pkey"' } }); return }
+        created.unshift({ ...structuredClone(sampleTrip), note: null, share_enabled: false, share_token: null, created_at: new Date().toISOString(), ...values, trip_members: [], trip_member_groups: [], trip_admins: [], expense_categories: [], expenses: [], fund_transactions: [], cash_handovers: [] })
+        result = created[0]
+      }
+      else result = url.searchParams.has('id') || url.searchParams.has('share_token') ? eventOf(id) : [...created, trip, ...(options.others || [])]
     } else if (url.pathname.endsWith('/trip_member_groups')) {
       const groups = trip.trip_member_groups
       if (method === 'POST') {
         const group = route.request().postDataJSON()
         writes.push(group)
-        groups.push({ ...group, created_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+        eventOf(group.trip_id).trip_member_groups.push({ ...group, created_at: new Date().toISOString(), updated_at: new Date().toISOString() })
       }
       const matches = groups.filter(group => group.id === id)
       if (method === 'PATCH') { const changes = route.request().postDataJSON(); writes.push(changes); matches.forEach(group => Object.assign(group, changes)) }
       if (method === 'DELETE') trip.trip_member_groups = groups.filter(group => group.id !== id)
       result = matches
     } else if (url.pathname.endsWith('/trip_members')) {
-      if (method === 'POST') { const member = route.request().postDataJSON(); writes.push(member); trip.trip_members.push({ ...trip.trip_members[0]!, note: '', ...member }) }
+      if (method === 'POST') { const member = route.request().postDataJSON(); writes.push(member); eventOf(member.trip_id).trip_members.push({ ...sampleTrip.trip_members[0]!, note: '', ...member }) }
       result = trip.trip_members
     }
     else if (url.pathname.endsWith('/expense_categories')) result = trip.expense_categories
     // Whose money paid is a table of its own, next to each expense.
-    if (result === trip) result = { ...trip, expenses: trip.expenses.map(({ cash_member_id, ...expense }) => ({ ...expense, expense_cash: cash_member_id ? { member_id: cash_member_id } : null })) }
+    if (result === trip || created.includes(result as TripDetails)) {
+      const event = result as TripDetails
+      result = { ...event, expenses: event.expenses.map(({ cash_member_id, ...expense }) => ({ ...expense, expense_cash: cash_member_id ? { member_id: cash_member_id } : null })) }
+    }
     await route.fulfill({ json: result })
   })
-  return { trip, writes, requests, signedRequests }
+  return { trip, created, writes, requests, signedRequests }
 }

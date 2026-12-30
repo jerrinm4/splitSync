@@ -1,15 +1,16 @@
-import { Outlet } from "@tanstack/react-router"
+import { Outlet, useLocation } from '@tanstack/react-router'
 import { OfflineNotice } from '@/components/layout/SyncStatus'
 
 export default function PublicLayout() {
+  const { pathname } = useLocation()
   return (
-    <>
-    <OfflineNotice />
-    <main className="min-h-[100dvh] flex items-center justify-center bg-muted/20 p-4">
-      <div className="w-full max-w-5xl">
-        <Outlet />
-      </div>
-    </main>
-    </>
+    <div className="flex min-h-[100dvh] flex-col">
+      <div aria-hidden="true" className="status-bar-space" />
+      {/* The login page says it next to the buttons that need it. */}
+      {pathname !== '/login' && <OfflineNotice />}
+      <main className="flex flex-1 items-center justify-center p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
+        <div className="w-full max-w-5xl"><Outlet /></div>
+      </main>
+    </div>
   )
 }
