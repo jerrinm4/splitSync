@@ -61,7 +61,7 @@ test('an event made without internet is used at once, and everything is sent onc
   await page.getByText('Member', { exact: true }).click()
   await page.getByLabel('Who paid?').selectOption({ label: 'Asha' })
   await page.getByRole('button', { name: 'Save Expense' }).click()
-  await expect(page.getByRole('link', { name: /Asha/ }).first()).toContainText('₹450')
+  await expect(page.getByRole('main').getByRole('listitem').filter({ hasText: 'Asha' })).toContainText('₹450')
   await expect(syncButton(page)).toHaveAccessibleName('Sync: Offline, 4 changes not sent')
   expect(saves(requests)).toEqual([])
 
@@ -159,8 +159,10 @@ test('an event that cannot be sent is still there after closing the app', async 
   await expect(syncButton(page)).toHaveAccessibleName('Sync: Waiting, 1 change not sent')
   await page.reload()
   await expect(page.getByRole('heading', { name: 'Beach picnic' })).toBeVisible()
-  blocked = false
   await page.getByRole('button', { name: /^Sync:/ }).first().click()
+  await expect(page.getByRole('button', { name: 'Send now' })).toBeVisible()
+  // Only now, because the app also tries again by itself.
+  blocked = false
   await page.getByRole('button', { name: 'Send now' }).click()
   await expect.poll(() => created.length).toBe(1)
   await expect(page.getByRole('dialog', { name: 'Everything is saved' })).toBeVisible()

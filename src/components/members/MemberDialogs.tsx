@@ -67,7 +67,8 @@ export function MemberStatusDialog({ trip, member, access, onClose }: Props & { 
     setSaving(true)
     try {
       await updateMember.mutateAsync({ tripId: trip.id, memberId: member.id, name: member.name, status: disabling ? 'INACTIVE' : 'ACTIVE' })
-      const changed = expenses.filter(({ id }) => chosen.includes(id))
+      // As they are now, not as they were when this opened: someone else may have changed one in between.
+      const changed = trip.expenses.filter(({ id }) => chosen.includes(id))
       await resplit.mutateAsync({ tripId: trip.id, expenses: changed, people: current => disabling ? current.filter(id => id !== member.id) : [...current, member.id] })
       toast({ title: `${member.name} is ${disabling ? 'disabled' : 'active again'}`, description: changed.length ? `${changed.length} ${changed.length === 1 ? 'expense was' : 'expenses were'} split again.` : undefined })
       onClose()

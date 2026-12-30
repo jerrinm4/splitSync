@@ -3,7 +3,7 @@ import { useIsRestoring } from '@tanstack/react-query'
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client'
 import { RouterProvider } from '@tanstack/react-router'
 import { router } from './router'
-import { BrandMark } from '@/components/layout/BrandMark'
+import { Starting } from '@/components/layout/SplitNote'
 import { Toaster } from '@/components/ui/toaster'
 import { UpdatePrompt } from '@/components/layout/UpdatePrompt'
 import { persistOptions, queryClient, savedTripsRestored, startOffline } from '@/lib/offline/cache'
@@ -15,7 +15,7 @@ startOffline()
 function SavedData({ children }: { children: ReactNode }) {
   const restoring = useIsRestoring()
   const outboxReady = useOutboxReady()
-  if (restoring || !outboxReady) return <div className="flex min-h-[100dvh] items-center justify-center"><BrandMark className="h-16 w-16 animate-pulse" /><p className="sr-only">Loading...</p></div>
+  if (restoring || !outboxReady) return <div className="flex min-h-[100dvh] items-center justify-center"><Starting /></div>
   return children
 }
 

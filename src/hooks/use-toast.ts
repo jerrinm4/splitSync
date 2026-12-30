@@ -17,7 +17,9 @@ export interface ToastOptions {
 }
 
 // The animated part is loaded after the first page is on the screen, so the app does not open slower.
-export const loadToasts = () => loadQuietly(() => import('@/components/ui/show-toast'))
+let loading: Promise<typeof import('@/components/ui/show-toast')> | undefined
+/** One load for all of them, so what comes later is also done later. Hiding a message could otherwise overtake showing it. */
+export const loadToasts = () => loading ??= loadQuietly(() => import('@/components/ui/show-toast')).catch(error => { loading = undefined; throw error })
 
 let spoken = { text: '', count: 0 }
 const listeners = new Set<() => void>()

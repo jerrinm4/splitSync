@@ -70,7 +70,7 @@ Query invalidation refreshes the relevant trip after mutations. Shared-link clie
 - **Reading:** `cache.ts` saves the query cache in IndexedDB. While online, `useSaveTripsForOffline` also loads trips that were never opened. Signed receipt links and shared-link data are never saved; the shared query key contains the PIN.
 - **Login:** `session.ts` keeps the last signed-in user, so an expired login that cannot be renewed offline does not close the app. Queries call `requireSession` first, because an anonymous request returns an empty list that would replace the saved trips.
 - **New events:** an event gets its ID on the device and is usable at once. Until it is sent it exists only as a `trip.create` change; `localTrip` builds it from the waiting changes. If the server refuses it, everything in it waits too, and dropping it drops those changes. Its ID never changes, so links and open pages keep working after it is sent.
-- **Writing:** hooks turn a change into an `Operation` (`operations.ts`). `outbox.ts` stores it in IndexedDB, then sends changes one at a time, in order, under a browser-wide lock. `useTrip` shows waiting changes on top of the last server data, so a refresh cannot hide them.
+- **Writing:** hooks turn a change into an `Operation` (`operations.ts`). `outbox.ts` stores it in IndexedDB, then sends them in order, under a browser-wide lock. Changes to different expenses do not depend on each other, so up to six of those go at the same time; everything else goes one at a time. Changes that belong together, such as splitting 100 expenses again, use one `submitOperations` call: each save redraws the page, so saving them one by one would freeze a phone. `useTrip` shows waiting changes on top of the last server data, so a refresh cannot hide them.
 - **Waiting:** a form closes as soon as its change is stored on the device; a later refusal goes to "Needs attention". `needsAnswer` lists the changes that wait for the server, such as withdrawals, money given to people and deletes, because it may refuse them for a reason the device cannot know. Changing several expenses at once waits too.
 - **Repeats:** new rows get their ID on the device. `create_expense`, `add_funds`, `remove_funds` and `move_cash` use an idempotency key, and `update_expense` uses a mutation ID, so repeating a request whose reply was lost changes nothing.
 - **Status:** `useSyncState` has the one answer to "is everything saved?": saved, sending, waiting, offline or needs attention. The sync button, the messages (`useSyncToasts`) and the sync sheet all use it.
@@ -93,6 +93,13 @@ Query invalidation refreshes the relevant trip after mutations. Shared-link clie
 `pnpm test:installed` builds the app and tests this with a stand-in server (`e2e-installed`). Set `INSTALLED_OLD_FOLDER` to a build of an older version, made with the same settings, to test an update from it.
 
 The first login, deleting an event that was sent, the share link and PIN, co-admins and stored receipt images need internet.
+
+## Movement
+
+- **Changing pages:** the router uses the browser's View Transitions, so the old page stays until the new one is ready. `src/lib/page-moves.ts` says how a page follows another (beside it, on top of it, or a form from below) and when nothing moves: with reduced motion, under an open pop-up, or after an iPhone swipe that already moved the page. The movement itself is in `src/index.css`. Only `main` and the round Add button are part of it; the bars stand still. Browsers without support change pages at once. The other pages of an open event are loaded in a quiet moment (`src/app/event-page-files.ts`), so the first visit does not wait for a file.
+- **Scrolling:** `AppLayout` moves to the top when the new page is shown, not when the address changes, and goes back to the old place after Back.
+- **Pull to refresh:** `pull-to-refresh.tsx` changes two CSS values while a finger moves and draws nothing again. It says whether the page is up to date, the phone is offline, or the refresh failed.
+- **Letters on the Members page:** `LetterSlider` shows while a list of 10 or more names scrolls or a thumb is on it. When hidden it does not catch taps.
 
 ## Activity history
 

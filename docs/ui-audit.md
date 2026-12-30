@@ -4,10 +4,10 @@ This audit combines automated browser checks, keyboard interaction checks, and r
 
 ## Verification status — December 30, 2026
 
-After the polish of the redesign (glow cards, animated messages, floating menu, compact form, Undo, sending after the app is closed):
+After the new Members page, page and refresh animations, clearer Home buttons, faster disabling and the new window for copying a message:
 
-- Unit tests: 182 passed. Database suite: all 35 migrations and access checks passed. Lint and the production build passed.
-- Chromium, Firefox and WebKit: 151 tests passed in each, on the built app; the 4 tests that need source files ran on the development server. The 2 screenshot tests are skipped by design.
+- Unit tests: 201 passed. Database suite: all 35 migrations and access checks passed. Lint and the production build passed.
+- Chromium: 159 tests passed; Firefox and WebKit: 158 each, on the built app. The 4 tests that need source files passed on the development server in all three. The 2 screenshot tests are skipped by design, and pulling down to refresh is tested in Chromium only.
 - **Installed app** (`pnpm test:installed`, Chromium only): 8 tests passed, including the update from the version before this one.
 - Firefox is slow with the development server, which sends many separate files: in long runs on this computer some pages took over a minute and a few tests ran out of time. The same tests pass on the built app. CI uses the development server and tries a failed test twice more; its run must pass before a release is approved.
 - Live Supabase, real phones and screen readers remain in the release checklist.
@@ -36,12 +36,22 @@ Axe checks use WCAG 2 A/AA, 2.1 A/AA, 2.2 AA and best-practice tags, with no rul
 
 `e2e/polish.spec.ts` covers the animated messages (above an open pop-up, on the screen from the first moment, one at a time, Undo in time and too late), Settle, adding an expense again, the custom split and the menu. It also opens every page, the selection bar and the pop-ups at 320, 360, 390, 412 and 430 pixels and fails when a button, tab, chip or amount needs a second line.
 
+The window for copying a message (left to pay, gets back, who has paid) is covered in `e2e/events.spec.ts`.
+
+`e2e/members.spec.ts` covers the totals and groups that filter the list, Settle, the letters at the side (hidden at rest, usable with a thumb or the keyboard), and disabling someone in 80 expenses, which must be quick and change each expense once. `e2e/motion.spec.ts` runs with movement on: the old page keeps its place until the new one is there, no empty screen in between, Back returns to the same place, and pulling down refreshes.
+
+All browser tests with sample data use Roboto, the font of Android phones, so text is measured the same on every computer.
+
 `e2e-installed/installed.spec.ts` uses the built app with its service worker against a small local server: every page without internet, sending after the app is closed or left, renewing the login meanwhile, no sending after signing out, and updating from an older version.
 
 `e2e/app.spec.ts` covers route protection, editing, search/CSV, JSON backup, all three PDF exports, PDF retry/pagination, shared read-only views and keyboard expansion of expense details.
 
 ## Fixes included
 
+- Page changes no longer jump to the top of the old page or show an empty screen first.
+- Disabling someone, or splitting many expenses again, no longer freezes the page: amounts are formatted with one shared formatter, the closed sync sheet does no work, and changes are saved and sent together.
+- A change that is refused while its form is open is reported only there. Before, "1 change needs you" could stay on the screen although everything was saved.
+- A message that comes while the last one is leaving stays (`patches/sileo`), and nothing in the menu is cut off with a wide font.
 - Redesigned every page for phones first: at least 44-pixel controls and 12-pixel text, pop-ups that rise from the bottom and stay above the keyboard, and an Add button within reach of a thumb.
 - Removed the offline bar. A sync button in the top bar always answers in words, never with colour alone, and short messages say what changed. They are read out by screen readers and stay while the mouse or the keyboard is on them.
 - Improved text and status contrast in light/dark themes and opaque enough dialog surfaces.

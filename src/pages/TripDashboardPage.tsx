@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from '@tanstack/react-router'
-import { ArrowRight, ChevronRight, CircleCheck, Clock, IndianRupee, Link as LinkIcon, Minus, MoreVertical, Pencil, Plus, Receipt, Tag, Trash2, UserPlus, Users, Wallet } from 'lucide-react'
+import { ArrowRight, ChevronRight, CircleCheck, Clock, Minus, MoreVertical, Pencil, Plus, QrCode, Receipt, Share2, Tag, Trash2, UserPlus, Users, Wallet } from 'lucide-react'
 import { BalanceCard } from '@/components/events/BalanceCard'
 import { CollectionCard } from '@/components/events/CollectionCard'
 import { EditEventDialog } from '@/components/events/EditEventDialog'
@@ -34,6 +34,7 @@ import { activeExpenses, NO_FILTERS, saveFilters, savePlace, summarizeExpenses }
 import { expectedCost } from '@/lib/expected'
 import { applyRounding, formatMoney } from '@/lib/money'
 import type { TripAccess } from '@/lib/permissions'
+import { cn } from '@/lib/utils'
 import type { TripDetails } from '@/types/trip'
 
 const LATEST = 5
@@ -89,18 +90,23 @@ function WalletCard({ trip }: { trip: TripDetails }) {
   )
 }
 
-const QUICK = 'group flex flex-col items-center gap-1.5 rounded-2xl text-xs font-semibold focus-visible:outline-none'
-const QUICK_CIRCLE = 'grid h-14 w-14 place-items-center rounded-full bg-primary/10 text-primary transition duration-300 group-hover:bg-primary group-hover:text-primary-foreground group-hover:shadow-lg group-hover:shadow-primary/30 group-focus-visible:ring-2 group-focus-visible:ring-ring group-active:scale-95 [&_svg]:h-6 [&_svg]:w-6'
+const QUICK = 'group flex min-w-0 flex-col items-center gap-2 whitespace-nowrap rounded-2xl border border-border bg-card px-0.5 pb-2.5 pt-3 text-xs font-bold shadow-sm transition hover:bg-accent active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-[359px]:text-[0.6875rem] sm:flex-row sm:justify-center sm:gap-3 sm:px-3 sm:py-3 sm:text-sm'
+/** Every action has a colour of its own, the same in all looks, so it is found without reading. */
+const QUICK_ICON = 'grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-gradient-to-br text-white shadow-lg transition-transform group-hover:-translate-y-0.5 [&_svg]:h-6 [&_svg]:w-6 sm:h-11 sm:w-11'
+const GREEN = 'from-[#23a86b] to-[#0d7a48] shadow-[#0d7a48]/30'
+const ORANGE = 'from-[#ee7a2e] to-[#c2410c] shadow-[#c2410c]/30'
+const BLUE = 'from-[#3f8ef0] to-[#1d58c9] shadow-[#1d58c9]/30'
+const PURPLE = 'from-[#8b67f5] to-[#5528c4] shadow-[#5528c4]/30'
 
 /** What people do most after looking at the balance. Someone who may not change the wallet sees only the last two. */
 function QuickButtons({ trip, access, onMove }: { trip: TripDetails; access: TripAccess; onMove: (move: WalletMove) => void }) {
   const people = trip.trip_members.length > 0
   return (
     <div role="group" aria-label="Quick actions" className="grid auto-cols-fr grid-flow-col gap-2">
-      {people && access.can('wallet.add') && <button type="button" className={QUICK} onClick={() => onMove({ action: 'ADD' })}><span className={QUICK_CIRCLE}><Plus aria-hidden="true" /></span>Add money</button>}
-      {people && access.can('wallet.withdraw') && <button type="button" className={QUICK} onClick={() => onMove({ action: 'REMOVE' })}><span className={QUICK_CIRCLE}><Minus aria-hidden="true" /></span>Withdraw</button>}
-      <ShareDialog trip={trip}><button type="button" className={QUICK}><span className={QUICK_CIRCLE}><LinkIcon aria-hidden="true" /></span>Share</button></ShareDialog>
-      <PayLinkDialog trip={trip}><button type="button" className={QUICK}><span className={QUICK_CIRCLE}><IndianRupee aria-hidden="true" /></span>UPI</button></PayLinkDialog>
+      {people && access.can('wallet.add') && <button type="button" className={QUICK} onClick={() => onMove({ action: 'ADD' })}><span className={cn(QUICK_ICON, GREEN)}><Plus aria-hidden="true" strokeWidth={2.5} /></span>Add money</button>}
+      {people && access.can('wallet.withdraw') && <button type="button" className={QUICK} onClick={() => onMove({ action: 'REMOVE' })}><span className={cn(QUICK_ICON, ORANGE)}><Minus aria-hidden="true" strokeWidth={2.5} /></span>Withdraw</button>}
+      <ShareDialog trip={trip}><button type="button" className={QUICK}><span className={cn(QUICK_ICON, BLUE)}><Share2 aria-hidden="true" /></span>Share</button></ShareDialog>
+      <PayLinkDialog trip={trip}><button type="button" className={QUICK}><span className={cn(QUICK_ICON, PURPLE)}><QrCode aria-hidden="true" /></span>UPI</button></PayLinkDialog>
     </div>
   )
 }

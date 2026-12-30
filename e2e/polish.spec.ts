@@ -20,7 +20,8 @@ async function deleteExpense(page: Page, title: string) {
 }
 
 /** Words cut in two anywhere, and short labels and amounts that need a second line. Names people typed themselves may use two. */
-const brokenText = (page: Page, typed: string[]) => page.evaluate(typed => {
+const brokenText = (page: Page, typed: string[]) => page.evaluate(async typed => {
+  await document.fonts.ready
   const lines = (node: Text, from: number, to: number) => {
     const range = document.createRange()
     range.setStart(node, from)
@@ -73,7 +74,7 @@ for (const width of [320, 360, 390, 412, 430]) {
     await page.getByRole('checkbox', { name: /Island boat trip/ }).check()
     expect.soft(await brokenText(page, typed), 'selecting an estimate').toEqual([])
     await page.getByRole('button', { name: 'Done' }).click()
-    for (const [path, names] of [['/expenses', [/^Filters/, 'Export expenses', 'Manage Categories']], ['/funds', ['Add money', 'Withdraw', 'Give money']], ['/members', ['Manage member groups', 'Add member']], ['/settings', ['Add admin']], ['', ['Share', 'UPI', /^Sync:/]]] as const) {
+    for (const [path, names] of [['/expenses', [/^Filters/, 'Export expenses', 'Manage Categories']], ['/funds', ['Add money', 'Withdraw', 'Give money']], ['/members', ['Manage member groups', 'Add member', 'Copy message']], ['/settings', ['Add admin']], ['', ['Share', 'UPI', /^Sync:/]]] as const) {
       await page.goto(url(path))
       const popup = page.getByRole('dialog').or(page.getByRole('menu'))
       for (const name of names) {

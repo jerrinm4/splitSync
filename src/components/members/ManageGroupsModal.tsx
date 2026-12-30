@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useAddMemberGroup, useUpdateMemberGroup, deleteMemberGroup } from '@/features/members/hooks/useMemberGroups'
 import { useTripAccess } from '@/features/trips/hooks/useTripAccess'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
@@ -7,7 +7,7 @@ import { ConfirmModal } from '@/components/ui/confirm-modal'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Checkbox } from '@/components/ui/checkbox'
-import { Users, Pencil, Trash2 } from 'lucide-react'
+import { Pencil, Trash2 } from 'lucide-react'
 import { toastWithUndo, useToast } from '@/hooks/use-toast'
 import { withAllGroup, ALL_GROUP_ID } from '@/lib/groups'
 import { amountGroupOf, moveOutOfOtherGroups } from '@/lib/expected'
@@ -19,10 +19,12 @@ interface ManageGroupsModalProps {
   trip: TripDetails
   members: TripMember[]
   groups: MemberGroup[]
+  /** The button that opens it. */
+  children: ReactNode
 }
 
 /** Groups pick several people at once, and can say what each person in them should pay. */
-export function ManageGroupsModal({ trip, members, groups }: ManageGroupsModalProps) {
+export function ManageGroupsModal({ trip, members, groups, children }: ManageGroupsModalProps) {
   const tripId = trip.id
   const { can } = useTripAccess(trip)
   const [open, setOpen] = useState(false)
@@ -133,7 +135,7 @@ export function ManageGroupsModal({ trip, members, groups }: ManageGroupsModalPr
   return (
     <>
       <Dialog open={open} onOpenChange={handleOpenChange}>
-        <DialogTrigger asChild><Button aria-label="Manage member groups" variant="outline"><Users /> Groups</Button></DialogTrigger>
+        <DialogTrigger asChild>{children}</DialogTrigger>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Manage Member Groups</DialogTitle>

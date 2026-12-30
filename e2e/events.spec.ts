@@ -11,8 +11,8 @@ const others = [
   { ...structuredClone(sampleTrip), id: '90000000-0000-4000-8000-000000000002', name: 'Flat 4B', kind: 'HOME' as const, trip_members: [member('zoya '), member('Kabir'), member('Left Already', 'INACTIVE')] },
 ]
 
-async function audit(page: Page, only = 'html') {
-  const result = await new AxeBuilder({ page }).include(only).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']).analyze()
+async function audit(page: Page) {
+  const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']).analyze()
   expect(result.violations.map(violation => ({ id: violation.id, nodes: violation.nodes.map(node => node.failureSummary) }))).toEqual([])
   expect(await page.evaluate(() => [document.documentElement, ...document.querySelectorAll('main, [role="dialog"]')].every(element => element.scrollWidth <= element.clientWidth + 1)), 'No horizontal overflow').toBe(true)
 }
@@ -225,7 +225,7 @@ for (const { name, route, open, field, last } of [
   await expect.poll(async () => Math.abs(740 - (await box()).bottom)).toBeLessThanOrEqual(1)
 })
 
-test('copying makes a group message about who has paid, and remembers the choice', async ({ page }) => {
+test('copying makes a group message about what is left or who has paid, and remembers the choice', async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => { Object.assign(window, { copied: text }) } } })
   })
@@ -236,15 +236,30 @@ test('copying makes a group message about who has paid, and remembers the choice
   await page.goto(`/trips/${tripId}/members`)
   const open = () => page.getByRole('button', { name: 'Copy message' }).click()
   await open()
-  await expect(page.getByRole('menuitemradio')).toHaveText(['Everyone4', 'Paid3', 'Not paid yet1'])
-  await expect(page.getByRole('menuitemradio', { name: 'Everyone' })).toBeChecked()
-  // An open menu hides the page behind it, so only the menu is checked.
-  await audit(page, '[role="menu"]')
-  await page.getByRole('menuitem', { name: 'Copy detailed' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Copy message' })
+  const who = dialog.getByRole('group', { name: 'Who to include' }).getByRole('button')
+  const message = dialog.getByRole('region', { name: 'Message' })
+  const copy = () => dialog.getByRole('button', { name: 'Copy', exact: true }).click()
+  await expect(who).toHaveText(['Left to pay 2', 'Gets back 2', 'Everyone 4'])
+  await expect(message).toContainText('Neha - ₹1,900 🚨')
+  await dialog.getByRole('switch', { name: 'Show paid and share' }).click()
+  await expect(message).toContainText('Paid ₹2,000, share ₹3,900')
+  await audit(page)
+  await copy()
+  await expect(dialog).toHaveCount(0)
+  // Neha owes ₹1,900 on the page too. Rohan has put nothing in here.
+  expect((await copied()).replace(/\u00a0/g, ' ')).toMatch(/^\*🚨 Left To Pay 🚨\*\n-+\n1\. Neha - ₹1,900 🚨\n {4}• Paid ₹2,000, share ₹3,900\n2\. Rohan - ₹3,900 🚨\n {4}• Paid ₹0, share ₹3,900\n-+\n\*Total left to pay: ₹5,800\*\n-+$/)
+
+  await open()
+  await dialog.getByText('Payments', { exact: true }).click()
+  await expect(who).toHaveText(['Everyone 4', 'Paid 3', 'Not paid yet 1'])
+  await dialog.getByRole('switch', { name: 'Show every payment' }).click()
+  await audit(page)
+  await copy()
   await expect.poll(copied).toMatch(/1\. Aarav - ₹7,900✅\n {4}• 20 Sep: ₹2,000 to wallet\n {4}• 20 Sep: ₹100 taken back\n {4}• 21 Sep: ₹6,000 for Beachside villa\n/)
   await open()
-  await page.getByRole('menuitemradio', { name: 'Not paid yet' }).click()
-  await page.getByRole('menuitem', { name: 'Copy summary' }).click()
+  await dialog.getByRole('button', { name: 'Not paid yet' }).click()
+  await copy()
   await expect(page.getByText('Not paid yet: 1 person', { exact: true })).toBeVisible()
   expect(await copied()).toMatch(/1\. Rohan 🚨\n-+\n\*Paid so far: 3 of 4\*/)
   expect(await copied()).not.toMatch(/Aarav|Maya|Neha/)
@@ -252,7 +267,7 @@ test('copying makes a group message about who has paid, and remembers the choice
   await page.reload()
   await page.getByPlaceholder('Search members...').fill('Aarav')
   await open()
-  await expect(page.getByRole('menuitemradio', { name: 'Not paid yet' })).toBeChecked()
+  await expect(dialog.getByRole('button', { name: 'Not paid yet' })).toHaveAttribute('aria-pressed', 'true')
 })
 
 test('the account block in the menu is short and still does everything', async ({ page }) => {
@@ -268,6 +283,17 @@ test('the account block in the menu is short and still does everything', async (
   await audit(page)
   await buttons[1]!.click()
   await expect(page).toHaveURL(/\/login/)
+})
+
+test('nothing in the menu is cut off with wide letters', async ({ page }) => {
+  await setup(page)
+  await page.setViewportSize({ width: 320, height: 740 })
+  await page.goto(`/trips/${tripId}`)
+  await page.addStyleTag({ content: '* { letter-spacing: 0.12em !important }' })
+  await page.getByRole('button', { name: 'Open navigation' }).click()
+  const menu = page.getByRole('dialog', { name: 'Event navigation' })
+  for (const name of ['Theme and colour', 'Sign out', 'Check for updates']) await expect(menu.getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 })
+  expect(await menu.evaluate(panel => panel.scrollWidth <= panel.clientWidth + 1)).toBe(true)
 })
 
 test('settings are grouped, and the UPI form stays folded away', async ({ page }) => {

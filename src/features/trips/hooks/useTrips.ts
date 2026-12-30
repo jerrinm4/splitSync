@@ -10,7 +10,7 @@ import { supabase } from '@/lib/supabase'
 import { SAVED_QUERIES } from '@/lib/offline/cache'
 import type { EventKind } from '@/lib/event-kinds'
 import { activeEntries, localTrip } from '@/lib/offline/operations'
-import { submitOperation, useOutbox } from '@/lib/offline/outbox'
+import { submitOperations, useOutbox } from '@/lib/offline/outbox'
 import { requireSession } from '@/lib/offline/session'
 
 export function useTrips() {
@@ -97,8 +97,10 @@ export function useCreateTrip() {
     networkMode: 'always',
     mutationFn: async ({ name, kind, note, currency, perHeadPaise, groups }: NewEvent) => {
       const id = crypto.randomUUID()
-      await submitOperation(id, { kind: 'trip.create', id, name, eventKind: kind, note, currency, perHeadPaise })
-      for (const group of groups) await submitOperation(id, { kind: 'group.create', id: crypto.randomUUID(), name: group.name, memberIds: [], amountPaise: group.amountPaise })
+      await submitOperations(id, [
+        { kind: 'trip.create', id, name, eventKind: kind, note, currency, perHeadPaise },
+        ...groups.map(group => ({ kind: 'group.create' as const, id: crypto.randomUUID(), name: group.name, memberIds: [], amountPaise: group.amountPaise })),
+      ])
       return { id }
     },
   })

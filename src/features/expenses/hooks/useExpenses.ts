@@ -4,7 +4,7 @@ import { calculateEqualSplits } from '@/lib/money'
 import type { ExpenseFields, PendingReceipt } from '@/lib/offline/operations'
 import { useQueuedMutation } from '@/lib/offline/useQueuedMutation'
 import { useMutation } from '@tanstack/react-query'
-import { submitOperation, submitWithUndo } from '@/lib/offline/outbox'
+import { submitOperations, submitWithUndo } from '@/lib/offline/outbox'
 import type { Expense, ExpenseShare } from '@/types/trip'
 
 interface Share { memberId: string; amountPaise: number }
@@ -78,10 +78,9 @@ export function useChangeExpenses() {
   return useMutation({
     networkMode: 'always',
     mutationFn: async ({ tripId, expenses, change }: { tripId: string; expenses: Expense[]; change: ExpenseChange }) => {
-      const results = await Promise.allSettled(expenses.map(expense => submitOperation(tripId,
-        { kind: 'expense.update', id: expense.id, fields: { ...currentFields(expense), ...change }, expectedVersion: expense.version }, true)))
-      return results.flatMap((result, index) => result.status === 'fulfilled' ? []
-        : [{ expense: expenses[index]!, message: result.reason instanceof Error ? result.reason.message : 'The change could not be saved.' }])
+      const results = await submitOperations(tripId, expenses.map(expense => (
+        { kind: 'expense.update', id: expense.id, fields: { ...currentFields(expense), ...change }, expectedVersion: expense.version })), true)
+      return results.flatMap((result, index) => result instanceof Error ? [{ expense: expenses[index]!, message: result.message || 'The change could not be saved.' }] : [])
     },
   })
 }
@@ -91,11 +90,11 @@ export function useResplitExpenses() {
   return useMutation({
     networkMode: 'always',
     mutationFn: async ({ tripId, expenses, people }: { tripId: string; expenses: Expense[]; people: (current: string[]) => string[] }) => {
-      for (const expense of expenses) {
+      await submitOperations(tripId, expenses.map(expense => {
         const members = [...new Set(people(expense.expense_splits.map(share => share.member_id)))]
         const fields = { ...currentFields(expense), split_method: 'EQUAL', expense_splits: toRows(calculateEqualSplits(expense.amount_paise, members)) }
-        await submitOperation(tripId, { kind: 'expense.update', id: expense.id, expectedVersion: expense.version, fields })
-      }
+        return { kind: 'expense.update', id: expense.id, expectedVersion: expense.version, fields }
+      }))
     },
   })
 }
@@ -104,9 +103,9 @@ export function useResyncExpenses() {
   return useMutation({
     networkMode: 'always',
     mutationFn: async ({ tripId, updatedExpenses }: { tripId: string; updatedExpenses: Expense[] }) => {
-      for (const expense of updatedExpenses) {
-        await submitOperation(tripId, { kind: 'expense.update', id: expense.id, expectedVersion: expense.version, fields: currentFields(expense) }, true)
-      }
+      const results = await submitOperations(tripId, updatedExpenses.map(expense => ({ kind: 'expense.update', id: expense.id, expectedVersion: expense.version, fields: currentFields(expense) })), true)
+      const refused = results.find(result => result instanceof Error)
+      if (refused) throw refused
       return true
     },
   })

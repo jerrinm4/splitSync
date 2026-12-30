@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { format, formatDistanceToNow } from 'date-fns'
@@ -21,10 +21,17 @@ const HEADLINES: Record<SyncState, { icon: typeof CloudCheck; title: string; ton
   attention: { icon: CloudAlert, title: 'Some changes need you', tone: 'text-negative' },
 }
 const OFFLINE_OK = ['Create events', 'Add and change expenses, people and categories', 'Wallet money and cash given to people', 'Balances, PDF and Excel files']
-const NEEDS_INTERNET = ['Shared link, PIN and co-admins', 'Deleting an event that was sent', 'Receipt photos you did not open yet']
+const NEEDS_INTERNET = ['Shared link, PIN and co-admins', 'Deleting an event that was sent', 'Receipt photos']
+
+interface Props { onOpenChange: (open: boolean) => void; tripId?: string; onRefresh: () => Promise<unknown> }
 
 /** What is on this device, what still has to be sent, and what to do about it. */
-export function SyncSheet({ open, onOpenChange, tripId, onRefresh }: { open: boolean; onOpenChange: (open: boolean) => void; tripId?: string; onRefresh: () => Promise<void> }) {
+export function SyncSheet({ open, ...props }: Props & { open: boolean }) {
+  // The app has this on every page, so nothing is worked out while it is closed.
+  return <Dialog open={open} onOpenChange={props.onOpenChange}><DialogContent><SyncDetails {...props} /></DialogContent></Dialog>
+}
+
+function SyncDetails({ onOpenChange, tripId, onRefresh }: Props) {
   const { state, online, entries } = useSyncState()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
@@ -47,10 +54,11 @@ export function SyncSheet({ open, onOpenChange, tripId, onRefresh }: { open: boo
     await discardEntry(entry)
   }
   const inside = dropping ? relatedEntries(entries, dropping).length - 1 : 0
+  // Each event once, however many changes it has.
+  const events = useMemo(() => new Map([...new Set(entries.map(entry => entry.tripId))].map(id => [id, localTrip(queryClient.getQueryData<TripDetails>(['trips', id]), entries, id)])), [entries, queryClient])
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+    <>
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2"><Icon aria-hidden="true" className={`h-5 w-5 shrink-0 ${tone}`} />{title}</DialogTitle>
           <DialogDescription>
@@ -62,7 +70,7 @@ export function SyncSheet({ open, onOpenChange, tripId, onRefresh }: { open: boo
         {entries.length > 0 && (
           <ul aria-label="Changes not sent yet" className="divide-y divide-border rounded-2xl border border-border bg-card px-4">
             {entries.map(entry => {
-              const trip = localTrip(queryClient.getQueryData<TripDetails>(['trips', entry.tripId]), entries, entry.tripId)
+              const trip = events.get(entry.tripId)
               const label = describeOperation(entry, trip)
               return (
                 <li key={entry.id} className="space-y-2 py-3">
@@ -105,8 +113,7 @@ export function SyncSheet({ open, onOpenChange, tripId, onRefresh }: { open: boo
 
         <ConfirmModal isOpen={!!dropping} onClose={() => setDropping(undefined)} onConfirm={() => discard(dropping!)} confirmLabel="Discard event"
           title="Discard this event?" description={`It was never sent, so it exists only on this device.${inside ? ` The ${count(inside)} inside it ${inside === 1 ? 'is' : 'are'} deleted too.` : ''} This cannot be undone.`} />
-      </DialogContent>
-    </Dialog>
+    </>
   )
 }
 

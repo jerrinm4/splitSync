@@ -5,15 +5,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { OutboxEntry, Operation } from '@/lib/offline/operations'
 import type { TripDetails } from '@/types/trip'
 
-const { saved, send } = vi.hoisted(() => {
+const { saved, send, writes } = vi.hoisted(() => {
   // The test browser has no IndexedDB; the queue only checks that it exists before using idb-keyval.
   vi.stubGlobal('indexedDB', {})
-  return { saved: new Map<string, unknown>(), send: vi.fn() }
+  return { saved: new Map<string, unknown>(), send: vi.fn(), writes: vi.fn() }
 })
 vi.mock('idb-keyval', () => ({
   createStore: () => undefined,
-  set: async (key: string, value: unknown) => { saved.set(key, structuredClone(value)) },
-  del: async (key: string) => { saved.delete(key) },
+  setMany: async (items: [string, unknown][]) => { writes(); for (const [key, value] of items) saved.set(key, structuredClone(value)) },
+  delMany: async (keys: string[]) => { for (const key of keys) saved.delete(key) },
   values: async () => [...saved.values()].map(value => structuredClone(value)),
 }))
 vi.mock('@/lib/supabase', () => ({
@@ -192,8 +192,50 @@ describe('waiting changes', () => {
     expect(await answered({ kind: 'expense.delete', id: 'e1', title: 'Dinner' })).toBe(true)
   })
   it('reports a refused change to the open form and does not keep it', async () => {
+    const shown: string[] = []
+    const { unmount } = renderHook(() => { shown.push(...outbox.useOutbox().map(({ status }) => status)) })
     send.mockRejectedValueOnce(new SendError('Insufficient funds in trip wallet', 'rejected'))
     await expect(outbox.submitOperation('trip-1', { kind: 'fund', id: 'f1', action: 'REMOVE', memberId: 'm1', amountPaise: 500, note: '' })).rejects.toThrow('Insufficient funds')
+    expect(queue()).toHaveLength(0)
+    // Not even for a moment, or the app would say that a change needs attention.
+    expect(new Set(shown)).toEqual(new Set(['pending']))
+    unmount()
+  })
+  it('saves many changes in one step, sends different expenses at the same time, and says what became of each', async () => {
+    const many = Array.from({ length: 20 }, (_, index) => ({ id: `many-${index}`, version: 1, ...fields }))
+    client.setQueryData(['trips', 'trip-1'], { ...structuredClone(trip), expenses: many })
+    writes.mockClear()
+    let busy = 0; let most = 0
+    send.mockImplementation(async ({ operation }: OutboxEntry) => {
+      most = Math.max(most, ++busy)
+      await new Promise(resolve => setTimeout(resolve))
+      busy--
+      if (operation.id === 'many-7') throw new SendError('Changed', 'rejected', true)
+    })
+    const results = await outbox.submitOperations('trip-1', many.map(({ id }) => ({ kind: 'expense.update', id, fields: { ...fields, title: 'Changed' }, expectedVersion: 1 })), true)
+    expect(results.map(result => result instanceof Error ? result.message : result)).toEqual(many.map(({ id }) => id === 'many-7' ? 'Changed' : 'sent'))
+    expect(most).toBe(6)
+    expect(writes).toHaveBeenCalledTimes(1)
+    expect(queue()).toHaveLength(0)
+    expect(client.getQueryData<TripDetails>(['trips', 'trip-1'])!.expenses.map(({ title, version }) => `${title} ${version}`)).toEqual(many.map(({ id }) => id === 'many-7' ? 'Dinner 1' : 'Changed 2'))
+  })
+  it('never sends changes that may depend on each other at the same time', async () => {
+    const order: string[] = []
+    send.mockImplementation(async ({ operation }: OutboxEntry) => {
+      order.push(`start ${operation.id}`)
+      await new Promise(resolve => setTimeout(resolve))
+      order.push(`end ${operation.id}`)
+    })
+    await outbox.submitOperations('trip-1', [{ kind: 'member.update', id: 'm1', changes: { status: 'INACTIVE' } }, edit('First'), edit('Second', 4), { kind: 'expense.update', id: 'e2', fields }], true)
+    expect(order).toEqual(['start m1', 'end m1', 'start e1', 'end e1', 'start e1', 'start e2', 'end e1', 'end e2'])
+  })
+  it('tries only what got no answer again', async () => {
+    send.mockImplementation(async ({ operation }: OutboxEntry) => { if (operation.id === 'e2') throw new SendError('Failed to fetch', 'later', false, true) })
+    await outbox.submitOperations('trip-1', [edit('First'), { kind: 'expense.update', id: 'e2', fields }], true)
+    expect(queue().map(({ operation, status }) => [operation.id, status])).toEqual([['e2', 'pending']])
+    send.mockReset().mockResolvedValue(undefined)
+    await outbox.flushOutbox()
+    expect(send).toHaveBeenCalledTimes(1)
     expect(queue()).toHaveLength(0)
   })
   it('holds a conflict, sends unrelated changes, then keeps mine', async () => {

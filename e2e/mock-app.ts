@@ -1,8 +1,25 @@
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import type { Page } from '@playwright/test'
 import { ownerId, sampleTrip } from './fixtures'
 import type { TripDetails, UpiSettings } from '../src/types/trip'
 
 export interface MockAdmin { user_id: string; email: string; created_at: string; permissions: string[] }
+// ₹ is in the second file.
+const FONT = [['latin', 'U+0-FF, U+131, U+152-153, U+2000-206F, U+20AC, U+2122, U+2212'], ['latin-ext', 'U+100-130, U+132-151, U+154-24F, U+20A0-20AB, U+20AD-20C0']]
+  .map(([part, range]) => [readFileSync(createRequire(import.meta.url).resolve(`@fontsource-variable/roboto/files/roboto-${part}-wght-normal.woff2`)).toString('base64'), range!] as const)
+/** The font of Android phones, so every computer measures the same words. A Linux server without it draws much wider letters, and then text breaks that fits on every phone. */
+const addPhoneFont = (page: Page) => page.addInitScript(files => {
+  for (const [data, unicodeRange] of files) {
+    const face = new FontFace('Phone', `url(data:font/woff2;base64,${data})`, { weight: '100 900', unicodeRange })
+    document.fonts.add(face)
+    void face.load()
+  }
+  const sheet = new CSSStyleSheet()
+  sheet.replaceSync('html { font-family: Phone, sans-serif !important }')
+  document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet]
+}, FONT)
+
 /** Always says whether everything is saved. Phones have it in the top bar, larger screens in the sidebar. */
 export const syncButton = (page: Page) => page.getByRole('button', { name: /^Sync:/ }).first()
 /** The animated messages. */
@@ -15,6 +32,7 @@ export async function messagesReady(page: Page) {
 const otherOwner = { id: '10000000-0000-4000-8000-000000000009', email: 'olive@example.test' }
 
 export async function setup(page: Page, signedIn = true, options: { theme?: string; empty?: boolean; error?: boolean; pin?: boolean; receipt?: boolean; receiptError?: boolean; upi?: UpiSettings; others?: TripDetails[]; admins?: MockAdmin[]; /** Signs in as a co-admin with this access instead of the owner. */ access?: string[] } = {}) {
+  await addPhoneFont(page)
   const trip = structuredClone(sampleTrip)
   if (options.empty) { trip.expenses = []; trip.fund_transactions = []; trip.trip_members = [] }
   if (options.receipt) trip.expenses[0]!.receipt_url = `${trip.id}/demo.png`
@@ -163,7 +181,9 @@ export async function setup(page: Page, signedIn = true, options: { theme?: stri
       result = matches
     } else if (url.pathname.endsWith('/trip_members')) {
       if (method === 'POST') { const member = route.request().postDataJSON(); writes.push(member); eventOf(member.trip_id).trip_members.push({ ...sampleTrip.trip_members[0]!, note: '', ...member }) }
-      result = trip.trip_members
+      const matches = trip.trip_members.filter(member => member.id === id)
+      if (method === 'PATCH') { const changes = route.request().postDataJSON(); writes.push(changes); matches.forEach(member => Object.assign(member, changes)) }
+      result = method === 'GET' ? trip.trip_members : matches
     }
     else if (url.pathname.endsWith('/expense_categories')) result = trip.expense_categories
     // Whose money paid is a table of its own, next to each expense.

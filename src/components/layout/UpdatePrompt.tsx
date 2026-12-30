@@ -52,7 +52,7 @@ export function AppVersion() {
   const busy = status === 'checking' || status === 'downloading' || status === 'updating'
   return (
     <div className="px-1 text-xs text-muted-foreground">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-x-2">
         <p className="whitespace-nowrap"><span className="sr-only">Version: </span>{version}</p>
         {status === 'ready'
           ? <Button variant="link" size="sm" className="-mr-2 px-2 text-xs" onClick={() => { void applyUpdate() }}>Update now</Button>

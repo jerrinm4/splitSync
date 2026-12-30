@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { calculateMemberBalances } from '../lib/balances'
-import { copySummary, lastCopyChoice, saveCopyChoice, type CopyWho } from '../lib/copy-summary'
+import { copyCounts, copyMessage, lastCopyChoice, saveCopyChoice, type CopyWho } from '../lib/copy-summary'
 import type { TripDetails } from '../types/trip'
 
 const people = [{ id: 'a', name: 'Asha' }, { id: 'b', name: 'Ben' }, { id: 'c', name: 'Chitra' }, { id: 'd', name: 'Dev' }]
@@ -17,7 +17,7 @@ const event = {
 } as unknown as TripDetails
 const balances = calculateMemberBalances(people, event.expenses, event.fund_transactions)
 // Money is written with a space that looks normal but is not in some locales.
-const text = (who: CopyWho, detailed = false, values: Partial<TripDetails> = {}) => copySummary({ event: { ...event, ...values }, people, balances, who, detailed }).replace(/\u00a0/g, ' ')
+const text = (who: CopyWho, detailed = false, values: Partial<TripDetails> = {}) => copyMessage({ event: { ...event, ...values }, people, balances, who, detailed }).replace(/\u00a0/g, ' ')
 const LINE = '-----------------------------'
 
 describe('the message about who has paid', () => {
@@ -53,10 +53,42 @@ describe('the message about who has paid', () => {
   })
 
   it('remembers the last choice and ignores one that no longer exists', () => {
-    expect(lastCopyChoice()).toBe('EVERYONE')
+    expect(lastCopyChoice()).toBe('OWES')
     saveCopyChoice('NOT_PAID')
     expect(lastCopyChoice()).toBe('NOT_PAID')
-    localStorage.setItem('copy-who', 'OWES')
-    expect(lastCopyChoice()).toBe('EVERYONE')
+    localStorage.setItem('copy-who', 'SOMETHING_OLD')
+    expect(lastCopyChoice()).toBe('OWES')
+  })
+})
+
+describe('the message about what is left', () => {
+  // Shares are ₹400 each. Asha paid ₹1,000 and Chitra ₹800, so Ben and Dev still have ₹400 to pay.
+  it('says how much each person has left to pay, with the total', () => {
+    expect(text('OWES')).toBe(['*🚨 Left To Pay 🚨*', LINE, '1. Ben - ₹400 🚨', '2. Dev - ₹400 🚨', LINE, '*Total left to pay: ₹800*', LINE].join('\n'))
+  })
+
+  it('says who gets money back', () => {
+    expect(text('GETS_BACK')).toBe(['*💸 Gets Back 💸*', LINE, '1. Asha - ₹600 ✅', '2. Chitra - ₹400 ✅', LINE, '*Total to give back: ₹1,000*', LINE].join('\n'))
+  })
+
+  it('lists everyone, also who is settled', () => {
+    const all = copyMessage({ event, people, balances: { ...balances, d: { ...balances.d!, finalBalance: 0 } }, who: 'BALANCES', detailed: false }).replace(/\u00a0/g, ' ')
+    expect(all).toBe(['*⚖️ Balances ⚖️*', LINE, '1. Asha - gets back ₹600 ✅', '2. Ben - ₹400 left to pay 🚨', '3. Chitra - gets back ₹400 ✅', '4. Dev - settled ✅', LINE, '*Total left to pay: ₹400*', '*Total to give back: ₹1,000*', LINE].join('\n'))
+  })
+
+  it('explains each amount with what was paid and the share', () => {
+    expect(text('OWES', true)).toContain('1. Ben - ₹400 🚨\n    • Paid ₹0, share ₹400\n2. Dev')
+    expect(text('GETS_BACK', true)).toContain('2. Chitra - ₹400 ✅\n    • Paid ₹800, share ₹400\n')
+  })
+
+  it('rounds like the Members page, and the total is the sum of what is shown', () => {
+    const uneven = { ...balances, b: { ...balances.b!, finalBalance: -40050 }, d: { ...balances.d!, finalBalance: -40050 } }
+    const rounded = (rounding_mode: 'CEIL' | 'FLOOR') => copyMessage({ event: { ...event, rounding_mode }, people, balances: uneven, who: 'OWES', detailed: false })
+    expect(rounded('FLOOR')).toContain('*Total left to pay: ₹802*')
+    expect(rounded('CEIL')).toContain('*Total left to pay: ₹800*')
+  })
+
+  it('counts the people behind each choice', () => {
+    expect(copyCounts({ event, people, balances })).toEqual({ OWES: 2, GETS_BACK: 2, BALANCES: 4, EVERYONE: 4, PAID: 2, NOT_PAID: 2 })
   })
 })

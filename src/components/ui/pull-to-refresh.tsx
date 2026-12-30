@@ -1,97 +1,122 @@
-import React, { useState, useRef, forwardRef, useImperativeHandle } from 'react'
-import { RefreshCw } from 'lucide-react'
+import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react'
+import { Check, CloudOff, TriangleAlert } from 'lucide-react'
+import { SplitNote } from '@/components/layout/SplitNote'
+import { cn } from '@/lib/utils'
 
-export interface PullToRefreshProps {
-  onRefresh: () => Promise<void>
-  children: React.ReactNode
+export type RefreshResult = 'fresh' | 'offline' | 'failed'
+type Phase = 'idle' | 'pull' | 'ready' | 'busy' | RefreshResult
+
+const WORDS: Record<Phase, string> = {
+  idle: '', pull: 'Pull to refresh', ready: 'Let go to refresh', busy: 'Refreshing…', fresh: 'Up to date', offline: 'You’re offline', failed: 'Could not refresh',
 }
+/** How far the page has to come down, where it waits while refreshing, and the furthest it goes. */
+const ENOUGH = 64
+const FURTHEST = 130
+/** Shorter than this and nobody sees what happened. */
+const SHORTEST_MS = 700
+const RESULT_MS = 900
 
-export const PullToRefresh = forwardRef<HTMLDivElement, PullToRefreshProps>(({ onRefresh, children }, ref) => {
-  const [startY, setStartY] = useState(0)
-  const [currentY, setCurrentY] = useState(0)
-  const [refreshing, setRefreshing] = useState(false)
-  const [pulling, setPulling] = useState(false)
-  
-  const internalRef = useRef<HTMLDivElement>(null)
-  
-  useImperativeHandle(ref, () => internalRef.current as HTMLDivElement)
+const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
+/** The page follows the finger at first, and then less and less. */
+const stretch = (distance: number) => FURTHEST * (1 - Math.exp(-distance / 150))
 
-  
-  const pullDistance = currentY - startY
-  const MAX_PULL = 100
-  const THRESHOLD = 60
-  
-  const translateY = pulling ? Math.min(Math.max(pullDistance, 0), MAX_PULL) : 0
-  const rotation = pulling ? Math.min((translateY / THRESHOLD) * 360, 360) : 0
-  const opacity = pulling ? Math.min(translateY / THRESHOLD, 1) : 0
+/**
+ * The scrolling part of the app, which refreshes when it is pulled down at its top.
+ * While a finger moves, only two style values change: drawing the page again for every step would make it lag behind.
+ */
+export function PullToRefresh({ onRefresh, onScroll, children, ref }: { onRefresh: () => Promise<RefreshResult>; onScroll?: (top: number) => void; children: ReactNode; ref?: Ref<HTMLDivElement> }) {
+  const area = useRef<HTMLDivElement>(null)
+  const scroller = useRef<HTMLDivElement>(null)
+  const [phase, setPhase] = useState<Phase>('idle')
+  const refresh = useRef(onRefresh)
+  useEffect(() => { refresh.current = onRefresh })
+  useImperativeHandle(ref, () => scroller.current!)
 
-  const handleTouchStart = (e: React.TouchEvent) => {
-    // Only at the top of the page. React also reports touches in pop-ups opened from it, which must not move or reload the page.
-    if (internalRef.current?.scrollTop === 0 && internalRef.current.contains(e.target as Node)) {
-      setStartY((e.touches[0]?.clientY ?? 0))
-      setCurrentY((e.touches[0]?.clientY ?? 0))
+  useEffect(() => {
+    const box = scroller.current!
+    let start: { x: number; y: number } | undefined
+    let now: Phase = 'idle'
+    let pulled = 0
+    const show = (next: Phase) => { if (next !== now) { now = next; setPhase(next) } }
+    const place = (y: number, follow: boolean) => {
+      pulled = y
+      const { style } = area.current!
+      style.setProperty('--pull-y', `${y}px`)
+      style.setProperty('--pull', String(Math.min(y / ENOUGH, 1)))
+      area.current!.toggleAttribute('data-follow', follow)
     }
-  }
 
-  const handleTouchMove = (e: React.TouchEvent) => {
-    if (startY === 0 || refreshing) return
-
-    const y = (e.touches[0]?.clientY ?? 0)
-    if (y > startY) {
-      if (!pulling) setPulling(true)
-      setCurrentY(y)
-      
+    const onStart = ({ touches, target }: TouchEvent) => {
+      start = undefined
+      const touch = touches[0]
+      if (now !== 'idle' || touches.length !== 1 || !touch || box.scrollTop > 0) return
+      // A list or a slider inside the page has its own use for this movement.
+      for (let element = target as Element | null; element && element !== box; element = element.parentElement) if (element.scrollTop > 0 || element.hasAttribute('data-own-drag')) return
+      start = { x: touch.clientX, y: touch.clientY }
     }
-  }
-
-  const handleTouchEnd = async () => {
-    if (startY === 0 || refreshing) return
-
-    if (translateY >= THRESHOLD) {
-      setRefreshing(true)
-      setPulling(false)
-      try {
-        await onRefresh()
-      } finally {
-        setRefreshing(false)
+    const onMove = (event: TouchEvent) => {
+      const touch = event.touches[0]
+      if (!start || !touch) return
+      const down = touch.clientY - start.y
+      if (now === 'idle') {
+        const aside = Math.abs(touch.clientX - start.x)
+        if (Math.max(Math.abs(down), aside) < 8) return
+        // Scrolling the page, or a row that moves sideways.
+        if (down < aside || box.scrollTop > 0) { start = undefined; return }
+        start.y = touch.clientY
+        show('pull')
+        return
       }
-    } else {
-      setPulling(false)
+      // Without this an iPhone stretches the page as well.
+      if (event.cancelable) event.preventDefault()
+      place(stretch(Math.max(down, 0)), true)
+      show(pulled >= ENOUGH ? 'ready' : 'pull')
     }
-    setStartY(0)
-    setCurrentY(0)
-  }
+    const onEnd = async () => {
+      if (!start || now === 'idle') return
+      start = undefined
+      if (now !== 'ready') { place(0, false); show('idle'); return }
+      place(ENOUGH, false)
+      show('busy')
+      const [result] = await Promise.all([refresh.current().catch((): RefreshResult => 'failed'), wait(SHORTEST_MS)])
+      show(result)
+      await wait(RESULT_MS)
+      place(0, false)
+      await wait(300)
+      show('idle')
+    }
+    // Listening on the element itself leaves out touches in pop-ups, which React would report here too.
+    box.addEventListener('touchstart', onStart, { passive: true })
+    box.addEventListener('touchmove', onMove, { passive: false })
+    box.addEventListener('touchend', onEnd)
+    box.addEventListener('touchcancel', onEnd)
+    return () => {
+      box.removeEventListener('touchstart', onStart)
+      box.removeEventListener('touchmove', onMove)
+      box.removeEventListener('touchend', onEnd)
+      box.removeEventListener('touchcancel', onEnd)
+    }
+  }, [])
 
+  const finished = phase === 'fresh' || phase === 'offline' || phase === 'failed'
   return (
-    <div 
-      className="relative w-full h-full overflow-hidden flex flex-col overscroll-y-none"
-    >
-      <div 
-        className="absolute top-0 left-0 right-0 flex justify-center items-center z-50 pointer-events-none transition-all duration-200 ease-out"
-        style={{ 
-          height: `${MAX_PULL}px`,
-          transform: `translateY(${refreshing ? 0 : translateY - MAX_PULL}px)`,
-          opacity: refreshing ? 1 : opacity
-        }}
-      >
-        <div className="bg-background rounded-full p-2 shadow-lg border border-border/50">
-          <RefreshCw 
-            className={`w-5 h-5 text-primary ${refreshing ? 'animate-spin' : ''}`}
-            style={!refreshing ? { transform: `rotate(${rotation}deg)` } : {}} 
-          />
-        </div>
+    <div ref={area} data-refresh={phase} className="pull-area relative flex h-full w-full flex-col overflow-hidden overscroll-y-none">
+      <div className="pull-sign pointer-events-none absolute inset-x-0 top-0 z-50 flex h-16 items-center justify-center" aria-hidden="true">
+        <span className={cn('flex h-11 items-center gap-2.5 rounded-full border border-border bg-popover pl-3 pr-4 text-sm font-semibold text-popover-foreground shadow-lg shadow-black/20', phase === 'idle' && 'invisible')}>
+          <span className="grid h-7 w-8 place-items-center">
+            {phase === 'fresh' ? <Check className="pull-result h-5 w-5 text-positive" strokeWidth={3} />
+              : phase === 'offline' ? <CloudOff className="pull-result h-5 w-5 text-muted-foreground" />
+                : phase === 'failed' ? <TriangleAlert className="pull-result h-5 w-5 text-warning" />
+                  : <SplitNote state={phase === 'busy' ? 'busy' : 'pull'} className="w-8 text-primary" />}
+          </span>
+          {WORDS[phase]}
+        </span>
       </div>
-
-      <div 
-        ref={internalRef}
-        className={`flex-1 overflow-y-auto w-full h-full transition-transform duration-200 ease-out ${refreshing ? 'translate-y-[60px]' : ''}`}
-        style={!refreshing && pulling ? { transform: `translateY(${translateY}px)` } : {}}
-        onTouchStart={handleTouchStart}
-        onTouchMove={handleTouchMove}
-        onTouchEnd={handleTouchEnd}
-      >
+      {/* There from the start of the pull, because screen readers only read what changes in it. */}
+      {phase !== 'idle' && <p role="status" className="sr-only">{phase === 'busy' || finished ? WORDS[phase] : ''}</p>}
+      <div ref={scroller} data-page-scroll onScroll={event => onScroll?.(event.currentTarget.scrollTop)} className="pull-page h-full w-full flex-1 overflow-y-auto overscroll-y-contain">
         {children}
       </div>
     </div>
   )
-})
+}

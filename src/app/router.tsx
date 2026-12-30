@@ -2,19 +2,21 @@ import { createRouter, createRoute, createRootRoute, redirect, lazyRouteComponen
 import AppLayout from '../components/layout/AppLayout'
 import PublicLayout from '../components/layout/PublicLayout'
 import { Button } from '../components/ui/button'
+import { hasPageTransitions, pageTransition } from '../lib/page-moves'
+import { EVENT_PAGE_FILES } from './event-page-files'
 
 const LoginPage = lazyRouteComponent(() => import('../pages/LoginPage'))
 const TripsPage = lazyRouteComponent(() => import('../pages/TripsPage'))
 const CreateTripPage = lazyRouteComponent(() => import('../pages/CreateTripPage'))
-const TripDashboardPage = lazyRouteComponent(() => import('../pages/TripDashboardPage'))
-const ExpensesPage = lazyRouteComponent(() => import('../pages/ExpensesPage'))
-const AddExpensePage = lazyRouteComponent(() => import('../pages/AddExpensePage'))
-const EditExpensePage = lazyRouteComponent(() => import('../pages/EditExpensePage'))
-const MembersPage = lazyRouteComponent(() => import('../pages/MembersPage'))
-const MemberDetailPage = lazyRouteComponent(() => import('../pages/MemberDetailPage'))
-const FundsPage = lazyRouteComponent(() => import('../pages/FundsPage'))
-const ActivityPage = lazyRouteComponent(() => import('../pages/ActivityPage'))
-const TripSettingsPage = lazyRouteComponent(() => import('../pages/TripSettingsPage'))
+const TripDashboardPage = lazyRouteComponent(EVENT_PAGE_FILES.home)
+const ExpensesPage = lazyRouteComponent(EVENT_PAGE_FILES.expenses)
+const AddExpensePage = lazyRouteComponent(EVENT_PAGE_FILES.addExpense)
+const EditExpensePage = lazyRouteComponent(EVENT_PAGE_FILES.editExpense)
+const MembersPage = lazyRouteComponent(EVENT_PAGE_FILES.members)
+const MemberDetailPage = lazyRouteComponent(EVENT_PAGE_FILES.member)
+const FundsPage = lazyRouteComponent(EVENT_PAGE_FILES.funds)
+const ActivityPage = lazyRouteComponent(EVENT_PAGE_FILES.activity)
+const TripSettingsPage = lazyRouteComponent(EVENT_PAGE_FILES.settings)
 const SharedTripPage = lazyRouteComponent(() => import('../pages/SharedTripPage'))
 const SharedPayPage = lazyRouteComponent(() => import('../pages/SharedPayPage'))
 const NotFoundPage = lazyRouteComponent(() => import('../pages/NotFoundPage'))
@@ -189,7 +191,10 @@ const routeTree = rootRoute.addChildren([
   notFoundRoute,
 ])
 
-export const router = createRouter({ routeTree })
+export const router = createRouter({
+  routeTree,
+  defaultViewTransition: hasPageTransitions && { types: pageTransition },
+})
 
 declare module '@tanstack/react-router' {
   interface Register {

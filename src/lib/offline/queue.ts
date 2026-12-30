@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { createStore, del, set, values } from 'idb-keyval'
+import { createStore, delMany, setMany, values } from 'idb-keyval'
 import type { OutboxEntry } from './operations'
 import { SendError, sendOperation } from './send'
 
@@ -11,8 +11,9 @@ let opened: ReturnType<typeof createStore> | undefined
 const store = () => opened ??= createStore(OUTBOX, 'entries')
 
 export const readEntries = async () => (await values<OutboxEntry>(store())).sort((a, b) => a.order - b.order)
-export const writeEntry = (entry: OutboxEntry) => set(entry.id, entry, store())
-export const deleteEntry = (id: string) => del(id, store())
+/** In one step, so either all of them are saved or none. */
+export const writeEntries = (entries: OutboxEntry[]) => setMany(entries.map(entry => [entry.id, entry]), store())
+export const deleteEntries = (ids: string[]) => delMany(ids, store())
 
 /** Sends one change and says what became of it: sent, refused, or still waiting because it did not get through. */
 export async function attempt(entry: OutboxEntry, client: SupabaseClient): Promise<OutboxEntry> {

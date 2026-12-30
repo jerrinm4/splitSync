@@ -88,6 +88,12 @@
   * {
     @apply border-border;
   }
+  /* The faint light of the page. Also worked out here for .light and the yellow colours, which change --primary on the same element. */
+  :root {
+    --page-light:
+      radial-gradient(26rem at 100% 0, hsl(var(--primary) / 0.09), transparent),
+      radial-gradient(26rem at 0 100%, hsl(var(--primary) / 0.06), transparent);
+  }
   html {
     -webkit-tap-highlight-color: transparent;
     -webkit-text-size-adjust: 100%;
@@ -95,9 +101,7 @@
   body {
     @apply bg-background text-foreground antialiased selection:bg-primary/30;
     overflow-wrap: anywhere;
-    background-image:
-      radial-gradient(26rem at 100% 0, hsl(var(--primary) / 0.09), transparent),
-      radial-gradient(26rem at 0 100%, hsl(var(--primary) / 0.06), transparent);
+    background-image: var(--page-light);
   }
 }
 
@@ -162,11 +166,6 @@
   }
   @container (min-width: 34rem) {
     .hero-figure { flex-basis: 7rem; }
-  }
-
-  /* A page comes in softly, also when it replaces its own loading outline. */
-  .page > :not([aria-busy='true']) {
-    animation: page-in 0.4s cubic-bezier(0.16, 1, 0.3, 1);
   }
 
   /*
@@ -276,15 +275,111 @@ body [data-sileo-description] {
 @keyframes sheet-in { from { opacity: 0; transform: translateX(-2.5rem) scale(0.94); } }
 @keyframes sheet-out { to { opacity: 0; transform: translateX(-1.5rem) scale(0.97); } }
 @keyframes row-in { from { opacity: 0; transform: translateX(-0.75rem); } }
-@keyframes page-in {
-  from { opacity: 0; transform: translateY(10px); }
+
+/*
+ * Changing pages. The old page stays until the new one is ready, then both move the same way for a moment. The bars around the page stand still.
+ * The browser keeps a picture of the old page for this. The direction comes from src/lib/page-moves.ts.
+ */
+:root { view-transition-name: none; }
+#main-content { view-transition-name: page; }
+[data-fab] { view-transition-name: add-button; }
+/* On top of the page, so they need a place of their own to stay visible during a change. */
+body [data-sileo-viewport] { view-transition-name: messages; }
+/* Taps go to the page itself, also while it is still moving. */
+::view-transition { pointer-events: none; }
+::view-transition-group(page) { overflow: clip; }
+::view-transition-image-pair(page) { isolation: auto; }
+::view-transition-old(page),
+::view-transition-new(page) { height: 100%; object-fit: none; object-position: top; mix-blend-mode: normal; }
+/* Beside each other: the old page steps aside and is gone before the new one is in its place, so they never show through each other. */
+::view-transition-old(page) { animation: step-out 0.1s ease-in both; }
+::view-transition-new(page) { animation: step-in 0.32s cubic-bezier(0.1, 0.8, 0.2, 1) 0.05s both; }
+:root:active-view-transition-type(next, open) { --step: 1.75rem 0; --step-away: -0.75rem 0; }
+:root:active-view-transition-type(previous, close) { --step: -1.75rem 0; --step-away: 0.75rem 0; }
+:root:active-view-transition-type(up) { --step: 0 1.75rem; }
+:root:active-view-transition-type(down) { --step-away: 0 1rem; }
+@keyframes step-out { to { opacity: 0; translate: var(--step-away, 0 0); } }
+@keyframes step-in { from { opacity: 0; translate: var(--step, 0 0); } 50% { opacity: 1; } }
+/* On top of each other, on phones: the new page covers the old one, and going back uncovers it again. */
+@media (max-width: 767px) {
+  :root:active-view-transition-type(open, up)::view-transition-new(page),
+  :root:active-view-transition-type(close, down)::view-transition-old(page) {
+    z-index: 1;
+    background: var(--page-light), hsl(var(--background));
+    box-shadow: 0 0 2.5rem rgb(0 0 0 / 0.35);
+  }
+  :root:active-view-transition-type(open) { --cover: 100% 0; --under: -22% 0; }
+  :root:active-view-transition-type(close) { --cover: 100% 0; --under: -22% 0; }
+  :root:active-view-transition-type(up, down) { --cover: 0 100%; --under: 0 0; }
+  :root:active-view-transition-type(open, up)::view-transition-new(page) { animation: cover 0.36s cubic-bezier(0.2, 0.85, 0.2, 1) both; }
+  :root:active-view-transition-type(open, up)::view-transition-old(page) { animation: cover-under 0.36s cubic-bezier(0.2, 0.85, 0.2, 1) both; }
+  :root:active-view-transition-type(close, down)::view-transition-old(page) { animation: cover 0.3s cubic-bezier(0.2, 0.85, 0.2, 1) reverse both; animation-timing-function: cubic-bezier(0.8, 0, 0.8, 0.15); }
+  :root:active-view-transition-type(close, down)::view-transition-new(page) { animation: uncover 0.3s cubic-bezier(0.2, 0.85, 0.2, 1) both; }
 }
+@keyframes cover { from { translate: var(--cover); } }
+@keyframes cover-under { to { translate: var(--under); opacity: 0.4; } }
+@keyframes uncover { from { translate: var(--under); opacity: 0.4; } }
+/* The Add button makes room for a form, and comes back after it. */
+::view-transition-old(add-button):only-child { animation: button-out 0.12s ease-in both; }
+::view-transition-new(add-button):only-child { animation: button-in 0.3s cubic-bezier(0.3, 1.5, 0.5, 1) 0.12s both; }
+@keyframes button-out { to { opacity: 0; scale: 0.6; } }
+@keyframes button-in { from { opacity: 0; scale: 0.6; } }
+/* Older browsers: a page is there at once and settles into its place. */
+@supports not selector(:active-view-transition-type(a)) {
+  .page > :not([aria-busy='true']) { animation: page-settle 0.3s cubic-bezier(0.05, 0.7, 0.1, 1); }
+}
+@keyframes page-settle { from { opacity: 0.55; transform: translateY(8px); } }
+
+/* Pulling a page down. --pull-y is how far it came down, and --pull goes from 0 to 1, when letting go will refresh. */
+.pull-page { transform: translateY(var(--pull-y, 0)); transition: transform 0.38s cubic-bezier(0.25, 1.15, 0.4, 1); }
+.pull-sign { transform: translateY(calc(var(--pull-y, 0px) - 4rem)) scale(calc(0.7 + 0.3 * var(--pull, 0))); opacity: var(--pull, 0); transition: transform 0.38s cubic-bezier(0.25, 1.15, 0.4, 1), opacity 0.25s; }
+.pull-area[data-follow] :is(.pull-page, .pull-sign) { transition: none; }
+/* At rest nothing may be moved: it would keep pop-ups and sticky bars inside the page from using the whole screen. */
+.pull-area[data-refresh='idle'] .pull-page { transform: none; }
+.pull-area[data-refresh='ready'] .split-note { animation: note-snap 0.3s cubic-bezier(0.3, 1.8, 0.5, 1); }
+.pull-result { animation: result-in 0.35s cubic-bezier(0.3, 1.8, 0.5, 1); }
+@keyframes result-in { from { opacity: 0; transform: scale(0.3) rotate(-25deg); } }
+
+/* The banknote of the logo. Its halves come together under the finger, and split and join while something loads. */
+.split-note { overflow: visible; }
+.note-left { fill: currentColor; }
+.note-right { fill: currentColor; opacity: 0.6; }
+.split-note[data-note='pull'] .note-left { transform: translate(calc((1 - var(--pull, 1)) * -70px), calc((1 - var(--pull, 1)) * -50px)); }
+.split-note[data-note='pull'] .note-right { transform: translate(calc((1 - var(--pull, 1)) * 70px), calc((1 - var(--pull, 1)) * 50px)); }
+.split-note[data-note='busy'] .note-left { animation: note-left 1.1s cubic-bezier(0.6, 0, 0.3, 1) infinite; }
+.split-note[data-note='busy'] .note-right { animation: note-right 1.1s cubic-bezier(0.6, 0, 0.3, 1) infinite; }
+@keyframes note-snap { 40% { transform: scale(1.25); } }
+@keyframes note-left { 0%, 100% { transform: none; } 45%, 55% { transform: translate(-34px, -30px) rotate(-3deg); } }
+@keyframes note-right { 0%, 100% { transform: none; } 45%, 55% { transform: translate(34px, 30px) rotate(-3deg); } }
+
+/* The outline of a page while it loads: a soft light passes over it, instead of everything blinking. */
+.skeleton {
+  background-image: linear-gradient(100deg, transparent 35%, hsl(var(--foreground) / 0.07) 50%, transparent 65%);
+  background-size: 220% 100%;
+  animation: shimmer 1.6s linear infinite;
+}
+@keyframes shimmer { from { background-position: 160% 0; } to { background-position: -60% 0; } }
+
+.tab-mark { transition: transform 0.35s cubic-bezier(0.3, 1.25, 0.5, 1), opacity 0.2s; }
 
 /* The round Add button gives way to a bar that needs its place, such as the one for selected expenses. */
 body:has([data-covers-fab]) [data-fab],
 [data-keyboard] [data-fab] {
   display: none;
 }
+
+/* Members: the ring around a face, the totals at the top, and the letters at the side. */
+.paid-ring { transition: stroke-dasharray 0.6s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.balance-tile { container-type: inline-size; }
+.tile-amount { font-size: clamp(0.75rem, calc(100cqi / (var(--letters) * 0.62)), 1.25rem); line-height: 1.3; }
+[data-letter-slider] { opacity: 0; translate: 0.75rem 0; transition: opacity 0.25s, translate 0.25s; }
+[data-letter-slider][data-shown='true'], [data-letter-slider]:focus-within { opacity: 1; translate: none; }
+[data-letter-slider][data-shown='true'] .letter-track { pointer-events: auto; }
+.letter-track { height: min(100%, calc(var(--letters) * 1.5rem + 0.75rem)); padding: 0.375rem 0; }
+/* The letters near the thumb grow a little. The one under it is shown large beside it. */
+.letter { transition: transform 0.14s ease-out; transform: scale(calc(1 + var(--near) * 0.09)); }
+.letter-bubble { animation: result-in-soft 0.18s ease-out; transition: top 0.1s ease-out; }
+@keyframes result-in-soft { from { opacity: 0; scale: 0.8; } }
 
 /* Thin scrollbars that match the page. */
 * {

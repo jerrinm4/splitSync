@@ -3,12 +3,17 @@ import type { QueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import type { Trip, TripDetails, UpiSettings } from '@/types/trip'
 import { activeEntries, applyOperation, creationOf, isHeld, needsAnswer, newTrip, relatedEntries, UNDO_MS, type Operation, type OutboxEntry } from './operations'
-import { attempt, deleteEntry, OUTBOX, readEntries, writeEntry } from './queue'
+import { attempt, deleteEntries, OUTBOX, readEntries, writeEntries } from './queue'
 import { lastUserId } from './session'
 
 const REPLY_WAIT_MS = 10_000
 const QUICK_RETRY_MS = 3_000
 const RETRY_EVERY_MS = 30_000
+/** How many different expenses are sent at the same time. The server is far away, so one after another takes long. */
+const TOGETHER = 6
+
+/** Changes that an open form waits for, with the reason once one is refused. The form says it, so they never show up as something that needs attention. */
+const asking = new Map<string, Error | undefined>()
 
 const listeners = new Set<() => void>()
 const channel = typeof BroadcastChannel === 'undefined' ? undefined : new BroadcastChannel(OUTBOX)
@@ -40,16 +45,21 @@ async function readAll() {
   }
 }
 
-async function save(entry: OutboxEntry) {
-  if (storageWorks) await writeEntry(entry)
+/** Every save redraws the page, so changes that belong together are saved together. */
+async function save(...changed: OutboxEntry[]) {
+  if (!changed.length) return
+  if (storageWorks) await writeEntries(changed)
   else if (!navigator.onLine) throw new Error('This browser does not allow saving offline. Reconnect and try again.')
-  show([...entries.filter(item => item.id !== entry.id), entry].sort((a, b) => a.order - b.order))
+  const ids = new Set(changed.map(entry => entry.id))
+  show([...entries.filter(entry => !ids.has(entry.id)), ...changed].sort((a, b) => a.order - b.order))
   channel?.postMessage('changed')
 }
 
 async function remove(ids: string[]) {
-  if (storageWorks) for (const id of ids) await deleteEntry(id)
-  show(entries.filter(entry => !ids.includes(entry.id)))
+  if (!ids.length) return
+  if (storageWorks) await deleteEntries(ids)
+  const gone = new Set(ids)
+  show(entries.filter(entry => !gone.has(entry.id)))
   channel?.postMessage('changed')
 }
 
@@ -69,30 +79,35 @@ function refresh(tripId: string) {
   }, 300))
 }
 
-/** Moves a sent change into the saved server data, so it stays visible until the next refresh. */
-async function settle(entry: OutboxEntry) {
-  const { tripId, operation } = entry
-  // A reload that began before this change was sent would bring back the old values.
-  for (const queryKey of [['trips'], ['trips', tripId], ['trip-upi', tripId]]) {
-    if (queryClient?.getQueryData(queryKey)) await queryClient.cancelQueries({ queryKey, exact: true })
+/** Moves sent changes into the saved server data, so they stay visible until the next refresh. */
+async function settle(sent: OutboxEntry[]) {
+  for (const tripId of new Set(sent.map(entry => entry.tripId))) {
+    const own = sent.filter(entry => entry.tripId === tripId)
+    // A reload that began before these changes were sent would bring back the old values.
+    for (const queryKey of [['trips'], ['trips', tripId], ['trip-upi', tripId]]) {
+      if (queryClient?.getQueryData(queryKey)) await queryClient.cancelQueries({ queryKey, exact: true })
+    }
+    const creation = creationOf(own, tripId)
+    if (creation) {
+      const trip = newTrip(creation)!
+      queryClient?.setQueryData<TripDetails | null>(['trips', tripId], saved => saved ?? trip)
+      queryClient?.setQueryData<Trip[]>(['trips'], trips => trips?.some(item => item.id === tripId) ? trips : [trip, ...(trips || [])])
+    }
+    queryClient?.setQueryData<TripDetails | null>(['trips', tripId], trip => trip && own.reduce((result, entry) => applyOperation(result, entry, false), trip))
+    for (const { operation } of own) {
+      if (operation.kind === 'trip.update') {
+        queryClient?.setQueryData<Trip[]>(['trips'], trips => trips?.map(trip => trip.id === tripId ? { ...trip, ...operation.changes } : trip))
+      }
+      if (operation.kind === 'upi.save') {
+        queryClient?.setQueryData<UpiSettings | null>(['trip-upi', tripId], current => ({
+          ...operation.values,
+          trip_id: tripId,
+          pay_token: operation.values.pay_token ?? current?.pay_token,
+        }))
+      }
+    }
   }
-  if (operation.kind === 'trip.create') {
-    const trip = newTrip(entry)!
-    queryClient?.setQueryData<TripDetails | null>(['trips', tripId], saved => saved ?? trip)
-    queryClient?.setQueryData<Trip[]>(['trips'], trips => trips?.some(item => item.id === tripId) ? trips : [trip, ...(trips || [])])
-  }
-  queryClient?.setQueryData<TripDetails | null>(['trips', tripId], trip => trip && applyOperation(trip, entry, false))
-  if (operation.kind === 'trip.update') {
-    queryClient?.setQueryData<Trip[]>(['trips'], trips => trips?.map(trip => trip.id === tripId ? { ...trip, ...operation.changes } : trip))
-  }
-  if (operation.kind === 'upi.save') {
-    queryClient?.setQueryData<UpiSettings | null>(['trip-upi', tripId], current => ({
-      ...operation.values,
-      trip_id: tripId,
-      pay_token: operation.values.pay_token ?? current?.pay_token,
-    }))
-  }
-  await remove([entry.id])
+  await remove(sent.map(entry => entry.id))
 }
 
 function setDelayed(value: boolean) {
@@ -119,10 +134,21 @@ const flushSoon = () => { flushOutbox().catch(error => console.error('Sync faile
 
 /** What the service worker sent while the app was closed only has to be added to the saved copy. */
 async function settleSent() {
-  for (const entry of mine().filter(item => item.status === 'sent')) {
-    await settle(entry)
-    refresh(entry.tripId)
-  }
+  const sent = mine().filter(entry => entry.status === 'sent')
+  await settle(sent)
+  for (const { tripId } of sent) refresh(tripId)
+}
+
+const onOneExpense = ({ operation: { kind } }: OutboxEntry) => kind === 'expense.update' || kind === 'expense.delete'
+/** The next change, together with the ones right behind it when they are about other expenses. Everything else goes one by one, because it may depend on what was before. */
+function nextToSend(waiting: OutboxEntry[]) {
+  const expenses = new Set<string>()
+  const end = waiting.findIndex((entry, index) => {
+    if (index && (index === TOGETHER || isHeld(entry) || !onOneExpense(entry) || !onOneExpense(waiting[0]!) || expenses.has(entry.operation.id))) return true
+    expenses.add(entry.operation.id)
+    return false
+  })
+  return end < 0 ? waiting : waiting.slice(0, end)
 }
 
 async function sendAll() {
@@ -135,22 +161,25 @@ async function sendAll() {
   const touched = new Set<string>()
   try {
     for (;;) {
-      const entry = activeEntries(mine())[0]
-      if (!entry) return
+      const waiting = activeEntries(mine())
+      const first = waiting[0]
+      if (!first) return
       // Later changes wait behind one that can still be undone, because they may depend on it.
-      if (isHeld(entry)) {
+      if (isHeld(first)) {
         clearTimeout(holdTimer)
-        holdTimer = setTimeout(flushSoon, entry.sendAfter! - Date.now() + 50)
+        holdTimer = setTimeout(flushSoon, first.sendAfter! - Date.now() + 50)
         return
       }
-      const result = await watchSlow(attempt(entry, supabase))
-      if (result.status === 'pending') {
-        if (result.attempts !== entry.attempts) await save(result)
-        return missed()
-      }
-      if (result.status === 'sent') await settle(entry)
-      else await save(result)
-      touched.add(entry.tripId)
+      const batch = nextToSend(waiting)
+      const results = await watchSlow(Promise.all(batch.map(entry => attempt(entry, supabase))))
+      for (const { status, tripId } of results) if (status !== 'pending') touched.add(tripId)
+      await settle(batch.filter((_, index) => results[index]!.status === 'sent'))
+      const refused = results.filter(({ status }) => status === 'failed')
+      const answers = refused.filter(({ id }) => asking.has(id))
+      for (const { id, error } of answers) asking.set(id, new Error(error))
+      await remove(answers.map(({ id }) => id))
+      await save(...refused.filter(entry => !answers.includes(entry)), ...results.filter(({ status, attempts }, index) => status === 'pending' && attempts !== batch[index]!.attempts))
+      if (results.some(({ status }) => status === 'pending')) return missed()
       setDelayed(false)
     }
   } finally { touched.forEach(refresh) }
@@ -164,13 +193,14 @@ export async function flushOutbox(): Promise<void> {
   return running
 }
 
-const newEntry = (tripId: string, operation: Operation, sendAfter?: number): OutboxEntry => {
+const newEntries = (tripId: string, operations: Operation[], sendAfter?: number): OutboxEntry[] => {
   const userId = lastUserId()
   if (!userId) throw new Error('Sign in again to save this change.')
-  return {
-    id: crypto.randomUUID(), order: Math.max(Date.now(), (entries.at(-1)?.order ?? 0) + 1), userId, tripId, operation,
+  const order = Math.max(Date.now(), (entries.at(-1)?.order ?? 0) + 1)
+  return operations.map((operation, index) => ({
+    id: crypto.randomUUID(), order: order + index, userId, tripId, operation,
     createdAt: new Date().toISOString(), ...(sendAfter && { sendAfter }), status: 'pending', attempts: 0,
-  }
+  }))
 }
 
 interface SyncRegistration extends ServiceWorkerRegistration { /** Chrome and Edge only, so TypeScript leaves it out. */ sync?: { register(tag: string): Promise<void> } }
@@ -183,7 +213,7 @@ function sendWhenClosed() {
 
 /** The next change takes the place of the Undo button, so what could be undone is sent now and holds up nothing. */
 async function release() {
-  for (const entry of mine().filter(item => isHeld(item))) await save({ ...entry, sendAfter: undefined })
+  await save(...mine().filter(entry => isHeld(entry)).map(entry => ({ ...entry, sendAfter: undefined })))
 }
 
 /**
@@ -194,12 +224,9 @@ export async function submitWithUndo(tripId: string, operations: Operation[]): P
   await release()
   // Without storage it would be lost when the page closes, so it is sent right away.
   const sendAfter = storageWorks ? Date.now() + UNDO_MS : undefined
-  const ids: string[] = []
-  for (const operation of operations) {
-    const entry = newEntry(tripId, operation, sendAfter)
-    await save(entry)
-    ids.push(entry.id)
-  }
+  const added = newEntries(tripId, operations, sendAfter)
+  const ids = added.map(entry => entry.id)
+  await save(...added)
   sendWhenClosed()
   flushSoon()
   return async () => {
@@ -213,38 +240,51 @@ export async function submitWithUndo(tripId: string, operations: Operation[]): P
 }
 
 /**
- * Saves a change on this device, then sends it. The server is far away, so most changes do not keep the person waiting:
- * a refusal shows up as a message and in the sync button. With `wait` this resolves once the change is sent, or safely waiting after 10 seconds, and throws if it is refused.
+ * Saves changes on this device, then sends them. The server is far away, so most changes do not keep the person waiting:
+ * a refusal shows up as a message and in the sync button. With `wait` this resolves once they are sent, or safely waiting after 10 seconds.
+ * The result says for each change what became of it. An error is the reason why the server refused it; that change is dropped.
  */
-export async function submitOperation(tripId: string, operation: Operation, wait = needsAnswer(operation)): Promise<'sent' | 'waiting'> {
-  const entry = newEntry(tripId, operation)
-  await save(entry)
-  await release()
-  sendWhenClosed()
-  if (!navigator.onLine) return 'waiting'
-  const sending = flushOutbox().catch(error => { console.error('Sync failed', error) })
-  // Without storage the change lives only in this page, so do not say it is saved too early.
-  if (!wait && storageWorks) return 'waiting'
-  let timer: ReturnType<typeof setTimeout> | undefined
-  await Promise.race([
-    sending,
-    new Promise<void>(resolve => { timer = setTimeout(resolve, REPLY_WAIT_MS) }),
-  ])
-  clearTimeout(timer)
-  const current = entries.find(item => item.id === entry.id)
-  if (current?.status === 'failed') {
-    await remove([entry.id])
-    throw new Error(current.error)
+export async function submitOperations(tripId: string, operations: Operation[], wait = operations.some(needsAnswer)): Promise<('sent' | 'waiting' | Error)[]> {
+  const added = newEntries(tripId, operations)
+  if (wait) for (const { id } of added) asking.set(id, undefined)
+  try {
+    await save(...added)
+    await release()
+    sendWhenClosed()
+    if (!navigator.onLine) return added.map(() => 'waiting')
+    const sending = flushOutbox().catch(error => { console.error('Sync failed', error) })
+    // Without storage the changes live only in this page, so do not say they are saved too early.
+    if (!wait && storageWorks) return added.map(() => 'waiting')
+    let timer: ReturnType<typeof setTimeout> | undefined
+    await Promise.race([
+      sending,
+      new Promise<void>(resolve => { timer = setTimeout(resolve, REPLY_WAIT_MS) }),
+    ])
+    clearTimeout(timer)
+    const left = new Map(entries.map(entry => [entry.id, entry]))
+    // Another tab may have sent it. That one does not know that a form waits here.
+    const refusedElsewhere = added.filter(({ id }) => left.get(id)?.status === 'failed')
+    for (const { id } of refusedElsewhere) asking.set(id, new Error(left.get(id)!.error))
+    await remove(refusedElsewhere.map(({ id }) => id))
+    return added.map(({ id }) => asking.get(id) ?? (left.has(id) ? 'waiting' : 'sent'))
+  } finally {
+    for (const { id } of added) asking.delete(id)
   }
-  return current ? 'waiting' : 'sent'
+}
+
+/** The same for one change. Throws when the server refuses it. */
+export async function submitOperation(tripId: string, operation: Operation, wait?: boolean): Promise<'sent' | 'waiting'> {
+  const [result] = await submitOperations(tripId, [operation], wait)
+  if (result instanceof Error) throw result
+  return result!
 }
 
 /** Tries again. For a conflict, this version and later edits to the same item replace the other person's. */
 export async function retryEntry(entry: OutboxEntry) {
-  for (const item of entry.conflict ? relatedEntries(entries, entry) : [entry]) {
-    const operation = entry.conflict && 'expectedVersion' in item.operation ? { ...item.operation, expectedVersion: undefined } : item.operation
-    await save({ ...item, operation, status: 'pending', attempts: 0, error: undefined, conflict: undefined })
-  }
+  await save(...(entry.conflict ? relatedEntries(entries, entry) : [entry]).map(item => ({
+    ...item, operation: entry.conflict && 'expectedVersion' in item.operation ? { ...item.operation, expectedVersion: undefined } : item.operation,
+    status: 'pending' as const, attempts: 0, error: undefined, conflict: undefined,
+  })))
   await flushOutbox()
 }
 

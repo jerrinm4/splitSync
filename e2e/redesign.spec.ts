@@ -75,11 +75,12 @@ for (const [path, content] of [['', /^Expense \d+$/], ['/expenses', /^Expense \d
     const gap = await page.evaluate(async () => {
       const main = document.querySelector('main')!
       const scroller = [...main.querySelectorAll('div')].find(element => element.scrollHeight > element.clientHeight + 50)!
-      // Rows get their real height once they are on the screen, so the end can move a little while scrolling there.
-      for (let height = 0, tries = 0; tries < 20 && scroller.scrollHeight !== height; tries++) {
+      // Rows get their real height once they are on the screen, so the end can move a few times while scrolling there. On a slow computer that takes a moment.
+      for (let height = 0, still = 0, tries = 0; tries < 60 && still < 4; tries++) {
+        still = scroller.scrollHeight === height ? still + 1 : 0
         height = scroller.scrollHeight
         scroller.scrollTo(0, height)
-        await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
+        await new Promise(done => setTimeout(() => requestAnimationFrame(done), 50))
       }
       const last = [...scroller.querySelectorAll('li, a, button')].reduce((bottom, element) => Math.max(bottom, element.getBoundingClientRect().bottom), 0)
       return main.querySelector('[data-fab]')!.getBoundingClientRect().top - last

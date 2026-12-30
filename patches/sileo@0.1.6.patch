@@ -1,5 +1,5 @@
 diff --git a/dist/index.mjs b/dist/index.mjs
-index f687f84725d587b4c539fccb2f86568a9c18294d..e8f897b7bb5e5ce49187014dcf00776b3049a63d 100644
+index f687f84725d587b4c539fccb2f86568a9c18294d..d47968c84f75207575d20adbd6728944cf22d6aa 100644
 --- a/dist/index.mjs
 +++ b/dist/index.mjs
 @@ -51,9 +51,6 @@ const Icon = (_0)=>{
@@ -55,6 +55,15 @@ index f687f84725d587b4c539fccb2f86568a9c18294d..e8f897b7bb5e5ce49187014dcf00776b
                          /*#__PURE__*/ jsx(GooeyDefs, {
                              filterId: filterId,
                              blur: blur,
+@@ -742,7 +739,7 @@ const timeoutKey = (t)=>`${t.id}:${t.instanceId}`;
+     store.update((prev)=>prev.map((t)=>t.id === id ? _extends({}, t, {
+                 exiting: true
+             }) : t));
+-    setTimeout(()=>store.update((prev)=>prev.filter((t)=>t.id !== id)), EXIT_DURATION);
++    setTimeout(()=>store.update((prev)=>prev.filter((t)=>t.instanceId !== item.instanceId)), EXIT_DURATION);
+ };
+ const resolveAutopilot = (opts, duration)=>{
+     var _ref, _ref1;
 @@ -1042,7 +1039,7 @@ function Toaster({ children, position = "top-right", offset, options, theme }) {
                      "data-sileo-viewport": true,
                      "data-position": pos,

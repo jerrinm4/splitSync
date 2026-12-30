@@ -8,8 +8,9 @@ SplitSync is a shared expense tracker for trips, parties, weddings, gifts and ho
 
 ## Features
 
-- **Events and members:** any number of events of any kind, people suggested from earlier events, member groups, and inactive members with preserved history.
+- **Events and members:** any number of events of any kind, people suggested from earlier events, member groups, a list that filters by who owes or gets back, letters to jump through many names, and inactive members with preserved history.
 - **Expected amounts:** set what each person should pay, for everyone or for groups such as "With alcohol" and "Without alcohol", when creating an event or later. See what is expected, paid and left for each person, group and event. These are targets and never change a balance.
+- **Messages for a group chat:** copy or send who has something left to pay, who gets money back, or who has paid. The message is shown first, with details if wanted.
 - **Money with people:** give shared wallet money to a member who buys for the event. See what each person was given, spent, gave back and still has, and what to pay back when they spent more. Only the owner and co-admins see it, never the shared link.
 - **Co-admin access:** choose what each co-admin may add, edit or delete, from presets such as Expenses only, Own expenses only or View only.
 - **Flexible expenses:** equal or custom shares, one or multiple payers, wallet payments, private receipt images (JPEG/PNG/WebP, up to 10 MB before compression), categories, and paid or estimated costs.

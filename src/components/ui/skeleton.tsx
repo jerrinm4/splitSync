@@ -1,7 +1,7 @@
 import { cn } from '@/lib/utils'
 
 export function Skeleton({ className }: { className?: string }) {
-  return <div className={cn('animate-pulse rounded-xl bg-muted', className)} />
+  return <div className={cn('skeleton rounded-xl bg-muted', className)} />
 }
 
 /** The outline of a page while it loads. Saved pages open at once, so this only shows on a first visit. */

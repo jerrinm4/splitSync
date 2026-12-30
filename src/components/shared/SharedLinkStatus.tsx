@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link2Off, Lock, WifiOff, type LucideIcon } from 'lucide-react'
-import { BrandMark } from '@/components/layout/BrandMark'
+import { Starting } from '@/components/layout/SplitNote'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import type { SharedStatus } from '@/features/trips/hooks/useSharedLink'
@@ -12,7 +12,7 @@ export function SharedLinkStatus({ status, onPin, onRetry }: { status: Exclude<S
   const [draft, setDraft] = useState('')
   const box = 'mx-auto flex max-w-sm flex-col items-center gap-4 text-center'
 
-  if (status === 'loading') return <div className={box}><BrandMark className="h-16 w-16 animate-pulse" /><p className="text-sm text-muted-foreground">Loading…</p></div>
+  if (status === 'loading') return <Starting><p className="text-sm text-muted-foreground">Loading…</p></Starting>
   if (status === 'offline') return (
     <div role="alert" className={box}>
       <Circle icon={WifiOff} />

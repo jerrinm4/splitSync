@@ -1,12 +1,18 @@
-export const formatMoney = (amountPaise: number, currency: string = 'INR'): string => {
-  return new Intl.NumberFormat('en-IN', {
+// Making one of these is slow and takes memory, and a page shows hundreds of amounts.
+const formatters = new Map<string, Intl.NumberFormat>();
+const formatterFor = (currency: string): Intl.NumberFormat => {
+  const made = formatters.get(currency) ?? new Intl.NumberFormat('en-IN', {
     style: 'currency',
-    currency: currency,
+    currency,
     currencyDisplay: 'narrowSymbol',
     minimumFractionDigits: 0,
     maximumFractionDigits: 2,
-  }).format(amountPaise / 100);
+  });
+  formatters.set(currency, made);
+  return made;
 };
+
+export const formatMoney = (amountPaise: number, currency: string = 'INR'): string => formatterFor(currency).format(amountPaise / 100);
 
 export type RoundingMode = 'PAISE' | 'FLOOR' | 'CEIL';
 

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Navigate } from '@tanstack/react-router'
 import { AlertCircle, MailCheck, WifiOff } from 'lucide-react'
 import { BrandMark } from '@/components/layout/BrandMark'
+import { Starting } from '@/components/layout/SplitNote'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -40,7 +41,7 @@ export default function LoginPage() {
     if (window.location.hash) window.history.replaceState(null, '', window.location.pathname + window.location.search)
   }, [])
 
-  if (authLoading) return <div className="grid place-items-center" role="status"><BrandMark className="h-16 w-16 animate-pulse" /><span className="sr-only">Loading...</span></div>
+  if (authLoading) return <Starting />
   if (user) return <Navigate to="/trips" />
 
   const signIn = async (event: React.FormEvent) => {

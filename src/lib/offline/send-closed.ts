@@ -1,6 +1,6 @@
 import { isAuthRetryableFetchError, type SupabaseClient } from '@supabase/supabase-js'
 import { activeEntries, isHeld } from './operations'
-import { attempt, OUTBOX, readEntries, writeEntry } from './queue'
+import { attempt, OUTBOX, readEntries, writeEntries } from './queue'
 
 /**
  * Sends what is waiting while no page is open. An error makes the browser try again later.
@@ -19,7 +19,7 @@ export async function sendWhileClosed(client: SupabaseClient) {
       if (!entry) return
       if (isHeld(entry)) { await new Promise(done => setTimeout(done, entry.sendAfter! - Date.now() + 50)); continue }
       const result = await attempt(entry, client)
-      await writeEntry(result)
+      await writeEntries([result])
       if (result.status === 'pending') throw new Error('The change did not get through yet')
     }
   } finally { new BroadcastChannel(OUTBOX).postMessage('changed') }
