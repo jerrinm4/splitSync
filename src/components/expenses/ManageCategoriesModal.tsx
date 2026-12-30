@@ -2,11 +2,11 @@ import { useState } from 'react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogDescription } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
-import { useCategories, useAddCategory, useUpdateCategory, useDeleteCategory } from '@/features/expenses/hooks/useCategories'
+import { deleteCategory, useCategories, useAddCategory, useUpdateCategory } from '@/features/expenses/hooks/useCategories'
 import { useTrip } from '@/features/trips/hooks/useTrip'
 import { useTripAccess } from '@/features/trips/hooks/useTripAccess'
 import { ConfirmModal } from '@/components/ui/confirm-modal'
-import { useToast } from '@/hooks/use-toast'
+import { toastWithUndo, useToast } from '@/hooks/use-toast'
 import { Pencil, Plus, Tag, Trash2 } from 'lucide-react'
 import { formatMoney } from '@/lib/money'
 import { Label } from '@/components/ui/label'
@@ -40,7 +40,6 @@ export function ManageCategoriesModal({ tripId, trigger }: ManageCategoriesModal
   const { can } = useTripAccess(useTrip(tripId).data)
   const addCategory = useAddCategory()
   const updateCategory = useUpdateCategory()
-  const deleteCategory = useDeleteCategory()
   const { toast } = useToast()
 
   const [isOpen, setIsOpen] = useState(false)
@@ -96,8 +95,7 @@ export function ManageCategoriesModal({ tripId, trigger }: ManageCategoriesModal
   const handleDelete = async () => {
     if (!deletingId) return
     try {
-      await deleteCategory.mutateAsync({ categoryId: deletingId, tripId })
-      toast({ title: 'Category deleted' })
+      toastWithUndo('Category deleted', categories.find(category => category.id === deletingId)?.name, await deleteCategory(tripId, deletingId))
     } catch (error) {
       toast({ title: 'Error deleting category', description: error instanceof Error ? error.message : undefined, variant: 'destructive' })
     }

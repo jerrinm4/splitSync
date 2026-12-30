@@ -3,6 +3,15 @@ import { ownerId, sampleTrip } from './fixtures'
 import type { TripDetails, UpiSettings } from '../src/types/trip'
 
 export interface MockAdmin { user_id: string; email: string; created_at: string; permissions: string[] }
+/** Always says whether everything is saved. Phones have it in the top bar, larger screens in the sidebar. */
+export const syncButton = (page: Page) => page.getByRole('button', { name: /^Sync:/ }).first()
+/** The animated messages. */
+export const messages = (page: Page) => page.getByRole('region', { name: 'Notifications' })
+/** Messages load a second after the page. The installed app has them on the device; a test that goes offline has to wait for them. */
+export async function messagesReady(page: Page) {
+  await page.waitForFunction(() => performance.getEntriesByType('resource').some(({ name }) => name.includes('show-toast')))
+  await page.waitForLoadState('networkidle')
+}
 const otherOwner = { id: '10000000-0000-4000-8000-000000000009', email: 'olive@example.test' }
 
 export async function setup(page: Page, signedIn = true, options: { theme?: string; empty?: boolean; error?: boolean; pin?: boolean; receipt?: boolean; receiptError?: boolean; upi?: UpiSettings; others?: TripDetails[]; admins?: MockAdmin[]; /** Signs in as a co-admin with this access instead of the owner. */ access?: string[] } = {}) {

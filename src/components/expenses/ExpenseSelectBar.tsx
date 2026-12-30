@@ -8,7 +8,7 @@ import { formatMoney } from '@/lib/money'
 import type { TripAccess } from '@/lib/permissions'
 import type { Expense, TripDetails } from '@/types/trip'
 
-const ACTION = 'h-auto min-h-14 flex-col gap-1 whitespace-normal px-0.5 py-1.5 text-xs leading-tight md:h-auto'
+const ACTION = 'h-auto min-h-14 flex-col gap-1 whitespace-normal px-0.5 max-[359px]:px-0 py-1.5 text-xs leading-tight md:h-auto'
 
 interface ExpenseSelectBarProps {
   trip: TripDetails
@@ -43,7 +43,7 @@ export function ExpenseSelectBar({ trip, access, ticked, shown, busy, onAll, onD
         </div>
       </div>
       {limited && <p className="px-1 text-xs text-muted-foreground">You can change {editable.length} and delete {deletable.length} of these {ticked.length}.</p>}
-      <div className="grid grid-cols-4 gap-1.5 sm:gap-2">
+      <div className="grid grid-cols-4 gap-1 min-[360px]:gap-1.5 sm:gap-2">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="outline" disabled={busy || !editable.length} className={ACTION}><Tag /> Category</Button>
@@ -60,8 +60,10 @@ export function ExpenseSelectBar({ trip, access, ticked, shown, busy, onAll, onD
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-        <Button variant="outline" disabled={busy || !editable.length} className={ACTION} onClick={() => onChange(toPaid ? estimates : editable, { is_paid: toPaid })}>
-          {toPaid ? <><CheckCircle2 /> Mark paid</> : <><Clock /> Mark estimated</>}
+        <Button variant="outline" disabled={busy || !editable.length} className={ACTION} aria-label={toPaid ? 'Mark paid' : 'Mark estimated'} onClick={() => onChange(toPaid ? estimates : editable, { is_paid: toPaid })}>
+          {toPaid ? <CheckCircle2 /> : <Clock />}
+          <span className="sm:hidden">{toPaid ? 'Paid' : 'Estimated'}</span>
+          <span className="max-sm:hidden">{toPaid ? 'Mark paid' : 'Mark estimated'}</span>
         </Button>
         <ExportMenu trip={trip} expenses={ticked}>
           <Button variant="outline" disabled={!ticked.length} className={ACTION}><Download /> Export</Button>

@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
 import { useUpdateTrip } from '@/features/trips/hooks/useTrip'
 import { useToast } from '@/hooks/use-toast'
 import { eventKind } from '@/lib/event-kinds'
@@ -45,7 +46,7 @@ function EditEventForm({ trip, onClose }: { trip: TripDetails; onClose: () => vo
       </div>
       <div className="space-y-2">
         <Label htmlFor="event-note">Note (optional)</Label>
-        <Input id="event-note" value={note} onChange={event => setNote(event.target.value)} />
+        <Textarea id="event-note" rows={2} value={note} onChange={event => setNote(event.target.value)} />
       </div>
       <div className="space-y-2">
         <Label htmlFor="event-amount">{trip.trip_member_groups?.some(hasAmount) ? 'Amount for everyone else (₹, optional)' : 'Amount per person (₹, optional)'}</Label>

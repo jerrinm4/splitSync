@@ -9,6 +9,8 @@ Supabase provides authentication, PostgreSQL and receipt storage. The browser us
 - **Colours** are CSS variables in `src/index.css`: surfaces (`background`, `card`, `popover`), and `positive`, `warning` and `negative` for money. Components never use a fixed palette colour, so every theme works. `src/lib/theme.ts` sets the theme; a small script in `index.html` does the same before the first paint.
 - **Shared pieces** are in `src/components/ui`. `Select` is the phone's own picker with 16px text, because iPhones zoom into smaller fields. On phones `DialogContent` is a sheet at the bottom of the screen that stays above the keyboard (`src/lib/visible-area.ts`); on larger screens it is centred.
 - **Frame:** `AppLayout` holds the top bar, the tabs and the round Add button on phones, and the sidebar on larger screens. `src/lib/event-pages.ts` is the one list of pages for both. A part of a page that needs the bottom of the screen for itself sets `data-covers-fab`, which hides the Add button.
+- **Main card:** `Hero` (`src/components/ui/hero.tsx`) is the glowing card with the most important amount on the event, wallet, member and shared pages. It keeps its dark look in the light theme. Its amount shrinks to stay on one line.
+- **Messages:** `toast()` in `src/hooks/use-toast.ts` shows animated messages with [Sileo](https://github.com/hiaaryan/sileo): below the top bar on phones, top right on larger screens. A new message takes the place of the last one. Messages about the connection never take the place of an Undo button, and Review and Update now stay until they are answered. A title over 34 characters moves below a short one. The animated part loads a second after the page; `Toaster` reads every message out itself, so this works before that and without it. `patches/sileo@0.1.6.patch` makes buttons inside a message reachable by keyboard and screen reader; check it when updating the package.
 - **Lists** show an expense or a person the same way everywhere: `ExpenseLine`, `ExpenseDetails` and `MemberLine` are used by the event, expense, member and shared pages.
 - **Icons:** `public/icons/logo.svg` is the only drawing. `pnpm icons` makes every other size, and the start screens, from it. File names stay the same so installed apps pick up a new icon.
 
@@ -71,13 +73,26 @@ Query invalidation refreshes the relevant trip after mutations. Shared-link clie
 - **Writing:** hooks turn a change into an `Operation` (`operations.ts`). `outbox.ts` stores it in IndexedDB, then sends changes one at a time, in order, under a browser-wide lock. `useTrip` shows waiting changes on top of the last server data, so a refresh cannot hide them.
 - **Waiting:** a form closes as soon as its change is stored on the device; a later refusal goes to "Needs attention". `needsAnswer` lists the changes that wait for the server, such as withdrawals, money given to people and deletes, because it may refuse them for a reason the device cannot know. Changing several expenses at once waits too.
 - **Repeats:** new rows get their ID on the device. `create_expense`, `add_funds`, `remove_funds` and `move_cash` use an idempotency key, and `update_expense` uses a mutation ID, so repeating a request whose reply was lost changes nothing.
-- **Status:** `useSyncState` has the one answer to "is everything saved?": saved, sending, waiting, offline or needs attention. The sync button, the strip above the page and the sync sheet all use it.
+- **Status:** `useSyncState` has the one answer to "is everything saved?": saved, sending, waiting, offline or needs attention. The sync button, the messages (`useSyncToasts`) and the sync sheet all use it.
 - **Keeping it:** `src/lib/storage.ts` asks the browser not to clear saved data when the app is installed, or when changes are waiting without internet.
 - **Messages:** a normal online save shows nothing. One lost request is tried again after 3 seconds without a message. "Waiting to sync" appears offline, after a second failure, or when a save takes over 10 seconds. Saves give up after 30 seconds, because one stuck request would hold up all later changes.
 - **Conflicts:** expense edits and deletes carry the version they were based on. A mismatch goes to "Needs attention" with Keep mine or Discard mine. Members, categories, groups and trip settings have no version, so the last change to arrive wins.
 - **Refusals:** if the server refuses a change while the form is open, the form shows the reason. If it was sent later, it goes to "Needs attention".
 
-Changes are sent only while the app is open. The first login, deleting an event that was sent, the share link and PIN, co-admins and stored receipt images need internet.
+- **Taking back a deletion:** `submitWithUndo` stores the deletion with `sendAfter`, seven seconds later. Until then nothing is sent, and Undo removes it from the list. The next change sends it at once, because later changes wait behind it. When the app is closed in between, the service worker sends it, or the app does the next time.
+
+### After the app is closed
+
+`src/sw.ts` is the service worker. It saves the app's files on the device and, in Chrome and Edge, sends waiting changes when there is internet and no page is open.
+
+- **When:** the page asks for it (`sendWhenClosed`) at every save, after a failed try, and when it goes to the background. The browser then wakes the worker, and tries again later when that fails. A page on the screen sends its own changes; the worker watches it for up to 20 seconds and takes over when it is closed before it is done. Safari and Firefox have no background sync, so nothing changes there.
+- **Same rules:** `send-closed.ts` uses the same list, lock, request IDs and `sendOperation` as the page (`queue.ts`), so nothing is sent twice and a refused change goes to "Needs attention".
+- **Saved copy:** the worker marks what it sent as `sent`. When the app opens, `settleSent` adds it to the saved events before the first page shows, so it is not missing without internet.
+- **Login:** a worker cannot read `localStorage`, so `login-storage.ts` keeps a copy in IndexedDB, only in browsers that can use it. `localStorage` alone decides whether somebody is signed in. The copy counts only when it is a newer login of the same person, which happens when the worker renewed it.
+
+`pnpm test:installed` builds the app and tests this with a stand-in server (`e2e-installed`). Set `INSTALLED_OLD_FOLDER` to a build of an older version, made with the same settings, to test an update from it.
+
+The first login, deleting an event that was sent, the share link and PIN, co-admins and stored receipt images need internet.
 
 ## Activity history
 
@@ -100,6 +115,7 @@ New uploads save a bucket-relative `trip-id/filename` path in the existing `rece
 - `src/tests`: money, date, form-validation, balance and export regressions.
 - `scripts/test-database.mjs`: all SQL migrations plus authorization and integrity checks in embedded PostgreSQL. Auth and Storage platform schemas are simulated.
 - `e2e`: Chromium, Firefox and WebKit tests against the real frontend with intercepted Supabase responses and fictional data. Axe checks cover routes and dialogs; keyboard, narrow layouts, error recovery, exports and private receipt links have regression coverage.
+- `e2e-installed`: the built app with its service worker in Chromium, against a small local server: every page without internet, sending after the app is closed, renewing the login meanwhile, and updating from an older version.
 - `pnpm screenshots`: repeatable desktop and mobile captures used in the README, and in `public/screenshots` for the install screen.
 
 Browser fixtures do not exercise Supabase's live HTTP services. Use staging to verify provider configuration, OAuth, Storage and PostgREST before deployment.

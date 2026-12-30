@@ -1,3 +1,4 @@
+import { submitWithUndo } from '@/lib/offline/outbox'
 import { useMemo } from 'react'
 import { useTrip } from '@/features/trips/hooks/useTrip'
 import { useQueuedMutation } from '@/lib/offline/useQueuedMutation'
@@ -21,6 +22,4 @@ export function useUpdateCategory() {
   }))
 }
 
-export function useDeleteCategory() {
-  return useQueuedMutation(({ categoryId }: { categoryId: string; tripId: string }) => ({ kind: 'category.delete', id: categoryId }))
-}
+export const deleteCategory = (tripId: string, categoryId: string) => submitWithUndo(tripId, [{ kind: 'category.delete', id: categoryId }])

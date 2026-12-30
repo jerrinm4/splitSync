@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import { sampleTrip, tripId } from './fixtures'
-import { setup } from './mock-app'
+import { messages, setup, syncButton } from './mock-app'
 
 /** The installed app keeps every page on the phone. The test server does not, so open each one once while online, without a reload. */
 async function openEveryPage(page: Page) {
@@ -37,7 +37,7 @@ async function addPeople(page: Page, ...names: string[]) {
 }
 
 const saves = (requests: string[]) => requests.filter(request => !request.includes(' get_'))
-const sync = (page: Page) => page.getByRole('region', { name: 'Sync status' })
+const refusal = (page: Page) => messages(page).getByText('1 change needs you')
 
 async function audit(page: Page) {
   const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']).analyze()
@@ -62,7 +62,7 @@ test('an event made without internet is used at once, and everything is sent onc
   await page.getByLabel('Who paid?').selectOption({ label: 'Asha' })
   await page.getByRole('button', { name: 'Save Expense' }).click()
   await expect(page.getByRole('link', { name: /Asha/ }).first()).toContainText('₹450')
-  await expect(sync(page)).toContainText('4 changes are waiting to sync')
+  await expect(syncButton(page)).toHaveAccessibleName('Sync: Offline, 4 changes not sent')
   expect(saves(requests)).toEqual([])
 
   await menu(page, 'All events')
@@ -76,8 +76,7 @@ test('an event made without internet is used at once, and everything is sent onc
   await context.setOffline(false)
   await expect.poll(() => saves(requests)).toEqual(['POST trips', 'POST trip_members', 'POST trip_members', 'POST create_expense'])
   await expect(page.getByText('Not sent yet')).toHaveCount(0)
-  await expect(sync(page)).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Sync: All saved' })).toBeVisible()
+  await expect(syncButton(page)).toHaveAccessibleName('Sync: All saved')
   await expect(page.getByRole('heading', { name: 'Beach picnic' })).toBeAttached()
   expect(created).toHaveLength(1)
   expect(created[0]).toMatchObject({ id: writes[0]!.id, name: 'Beach picnic', trip_members: [{ name: 'Asha' }, { name: 'Ben' }], expenses: [{ title: 'Snacks', amount_paise: 90000 }] })
@@ -92,11 +91,11 @@ test('when the event is refused, nothing inside it is sent until the person deci
   await makeEvent(page, context)
   await addPeople(page, 'Asha')
   await context.setOffline(false)
-  await expect(sync(page)).toContainText('1 change needs attention')
+  await expect(refusal(page)).toBeVisible()
   await expect(page.getByRole('link', { name: /Asha/ })).toBeVisible()
   expect(saves(requests)).toEqual([])
 
-  await sync(page).getByRole('button', { name: 'Review' }).click()
+  await messages(page).getByRole('button', { name: 'Review' }).click()
   await expect(page.getByRole('alert')).toHaveText('Event limit reached')
   await audit(page)
   await page.getByRole('button', { name: 'Discard mine: Create event Beach picnic' }).click()
@@ -107,7 +106,7 @@ test('when the event is refused, nothing inside it is sent until the person deci
   await page.getByRole('button', { name: 'Try again: Create event Beach picnic' }).click()
   await expect.poll(() => saves(requests)).toEqual(['POST trips', 'POST trip_members'])
   expect(created[0]!.trip_members.map(member => member.name)).toEqual(['Asha'])
-  await expect(sync(page)).toHaveCount(0)
+  await expect(refusal(page)).toHaveCount(0)
 })
 
 test('discarding a refused event removes it and everything in it, and leaves the other events', async ({ page, context }) => {
@@ -117,13 +116,13 @@ test('discarding a refused event removes it and everything in it, and leaves the
   await makeEvent(page, context)
   await addPeople(page, 'Asha')
   await context.setOffline(false)
-  await sync(page).getByRole('button', { name: 'Review' }).click()
+  await messages(page).getByRole('button', { name: 'Review' }).click()
   await page.getByRole('button', { name: 'Discard mine: Create event Beach picnic' }).click()
   await page.getByRole('dialog', { name: 'Discard this event?' }).getByRole('button', { name: 'Discard event' }).click()
   await expect(page.getByRole('heading', { name: 'My events' })).toBeVisible()
   await expect(page.getByRole('main').getByRole('link', { name: new RegExp(sampleTrip.name) })).toBeVisible()
   await expect(page.getByText('Beach picnic')).toHaveCount(0)
-  await expect(sync(page)).toHaveCount(0)
+  await expect(refusal(page)).toHaveCount(0)
   expect(saves(requests)).toEqual([])
   expect(created).toEqual([])
 })
@@ -157,7 +156,7 @@ test('an event that cannot be sent is still there after closing the app', async 
   await page.getByLabel('Name', { exact: true }).fill('Beach picnic')
   await page.getByRole('button', { name: 'Create event' }).click()
   await expect(page.getByRole('heading', { name: 'Beach picnic' })).toBeVisible({ timeout: 20000 })
-  await expect(sync(page)).toContainText('1 change is waiting to sync')
+  await expect(syncButton(page)).toHaveAccessibleName('Sync: Waiting, 1 change not sent')
   await page.reload()
   await expect(page.getByRole('heading', { name: 'Beach picnic' })).toBeVisible()
   blocked = false

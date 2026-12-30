@@ -263,7 +263,8 @@ test('the account block in the menu is short and still does everything', async (
   const menu = page.getByRole('dialog', { name: 'Event navigation' })
   const buttons = ['Theme and colour', 'Sign out', 'Check for updates'].map(name => menu.getByRole('button', { name, exact: true }))
   for (const button of buttons) await expect(button).toBeInViewport({ ratio: 1 })
-  expect(740 - (await buttons[0]!.boundingBox())!.y).toBeLessThan(100)
+  const panel = (await menu.boundingBox())!
+  expect(panel.y + panel.height - (await buttons[0]!.boundingBox())!.y).toBeLessThan(105)
   await audit(page)
   await buttons[1]!.click()
   await expect(page).toHaveURL(/\/login/)

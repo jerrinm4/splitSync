@@ -5,6 +5,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select } from '@/components/ui/select'
+import { Textarea } from '@/components/ui/textarea'
 import { useManageFunds } from '@/features/funds/hooks/useFunds'
 import { useToast } from '@/hooks/use-toast'
 import { calculateMemberBalances } from '@/lib/balances'
@@ -14,7 +15,7 @@ import { amountText, formatMoney, parseMoneyToPaise } from '@/lib/money'
 import type { TripDetails } from '@/types/trip'
 
 /** Money a member puts in the shared wallet, or gets out of it. Without a member, the person is chosen in the form. */
-export interface WalletMove { action: 'ADD' | 'REMOVE'; memberId?: string }
+export interface WalletMove { action: 'ADD' | 'REMOVE'; memberId?: string; /** Filled in to start with. It can still be changed. */ amountPaise?: number }
 
 function WalletForm({ trip: current, move, onClose }: { trip: TripDetails; move: WalletMove; onClose: () => void }) {
   // A change counts as soon as it is queued. Keep the amounts from before it while it is saving.
@@ -22,7 +23,7 @@ function WalletForm({ trip: current, move, onClose }: { trip: TripDetails; move:
   const trip = saving || current
   const adding = move.action === 'ADD'
   const [memberId, setMemberId] = useState(move.memberId || '')
-  const [amount, setAmount] = useState('')
+  const [amount, setAmount] = useState(move.amountPaise ? amountText(move.amountPaise) : '')
   const [note, setNote] = useState('')
   const [tried, setTried] = useState(false)
   const manageFunds = useManageFunds()
@@ -74,7 +75,7 @@ function WalletForm({ trip: current, move, onClose }: { trip: TripDetails; move:
       </div>
       <div className="space-y-2">
         <Label htmlFor="wallet-note">Note (optional)</Label>
-        <Input id="wallet-note" value={note} maxLength={200} autoComplete="off" onChange={event => setNote(event.target.value)} />
+        <Textarea id="wallet-note" rows={2} value={note} maxLength={200} autoComplete="off" onChange={event => setNote(event.target.value)} />
       </div>
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>

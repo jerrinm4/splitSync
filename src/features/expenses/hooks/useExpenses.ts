@@ -4,7 +4,7 @@ import { calculateEqualSplits } from '@/lib/money'
 import type { ExpenseFields, PendingReceipt } from '@/lib/offline/operations'
 import { useQueuedMutation } from '@/lib/offline/useQueuedMutation'
 import { useMutation } from '@tanstack/react-query'
-import { submitOperation } from '@/lib/offline/outbox'
+import { submitOperation, submitWithUndo } from '@/lib/offline/outbox'
 import type { Expense, ExpenseShare } from '@/types/trip'
 
 interface Share { memberId: string; amountPaise: number }
@@ -68,16 +68,18 @@ export function currentFields(expense: Expense): ExpenseFields {
   }
 }
 
-export type ExpenseChange = 'DELETE' | Partial<Pick<ExpenseFields, 'is_paid' | 'category_id'>>
+export type ExpenseChange = Partial<Pick<ExpenseFields, 'is_paid' | 'category_id'>>
 
-/** Changes or deletes one or more expenses. Each one is saved on its own, so a problem with one does not stop the others. */
+export const deleteExpenses = (tripId: string, expenses: Expense[]) =>
+  submitWithUndo(tripId, expenses.map(expense => ({ kind: 'expense.delete', id: expense.id, title: expense.title, expectedVersion: expense.version })))
+
+/** Changes one or more expenses. Each one is saved on its own, so a problem with one does not stop the others. */
 export function useChangeExpenses() {
   return useMutation({
     networkMode: 'always',
     mutationFn: async ({ tripId, expenses, change }: { tripId: string; expenses: Expense[]; change: ExpenseChange }) => {
-      const results = await Promise.allSettled(expenses.map(expense => submitOperation(tripId, change === 'DELETE'
-        ? { kind: 'expense.delete', id: expense.id, title: expense.title, expectedVersion: expense.version }
-        : { kind: 'expense.update', id: expense.id, fields: { ...currentFields(expense), ...change }, expectedVersion: expense.version }, true)))
+      const results = await Promise.allSettled(expenses.map(expense => submitOperation(tripId,
+        { kind: 'expense.update', id: expense.id, fields: { ...currentFields(expense), ...change }, expectedVersion: expense.version }, true)))
       return results.flatMap((result, index) => result.status === 'fulfilled' ? []
         : [{ expense: expenses[index]!, message: result.reason instanceof Error ? result.reason.message : 'The change could not be saved.' }])
     },

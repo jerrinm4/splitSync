@@ -11,7 +11,7 @@ it('preserves manual shares and rejects an over-allocation when another share is
     initialSplitMethod="CUSTOM" />)
   await waitFor(() => expect(ref.current?.isAllAuto()).toBe(false))
   expect(ref.current?.getSplits()).toEqual([{ memberId: 'a', amountPaise: 5000 }, { memberId: 'b', amountPaise: 5000 }])
-  fireEvent.click(screen.getByRole('switch', { name: 'Auto-split for Bob in Shares' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Automatic amount for Bob in Shares' }))
   fireEvent.change(screen.getByRole('spinbutton', { name: 'Amount for Alice in Shares' }), { target: { value: '101' } })
   expect(() => ref.current?.validate(10000)).toThrow(/don't match/)
 })

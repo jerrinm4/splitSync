@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from '@tanstack/react-router'
-import { ArrowRight, IndianRupee, Link as LinkIcon, MoreVertical, Pencil, Plus, Receipt, Trash2, UserPlus, Wallet } from 'lucide-react'
+import { ArrowRight, ChevronRight, CircleCheck, Clock, IndianRupee, Link as LinkIcon, Minus, MoreVertical, Pencil, Plus, Receipt, Tag, Trash2, UserPlus, Users, Wallet } from 'lucide-react'
 import { BalanceCard } from '@/components/events/BalanceCard'
 import { CollectionCard } from '@/components/events/CollectionCard'
 import { EditEventDialog } from '@/components/events/EditEventDialog'
@@ -9,14 +9,18 @@ import { ShareDialog } from '@/components/events/ShareDialog'
 import { CategoryLine } from '@/components/expenses/CategoryLine'
 import { ExpenseLine } from '@/components/expenses/ExpenseLine'
 import { ManageCategoriesModal } from '@/components/expenses/ManageCategoriesModal'
+import { WalletDialog, type WalletMove } from '@/components/funds/WalletDialog'
 import { WalletSplit } from '@/components/funds/WalletSplit'
 import { LoadError } from '@/components/layout/LoadError'
 import { PendingBadge } from '@/components/layout/SyncStatus'
+import { Avatar } from '@/components/ui/avatar'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { ConfirmModal } from '@/components/ui/confirm-modal'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { EmptyState } from '@/components/ui/empty-state'
+import { Hero, HeroAmount, HeroFigures, HeroLabel, type HeroFigure } from '@/components/ui/hero'
 import { SectionTitle } from '@/components/ui/page-header'
 import { PageSkeleton } from '@/components/ui/skeleton'
 import { PayLinkDialog } from '@/components/upi/PayLinkDialog'
@@ -29,22 +33,33 @@ import { eventKind } from '@/lib/event-kinds'
 import { activeExpenses, NO_FILTERS, saveFilters, savePlace, summarizeExpenses } from '@/lib/expense-list'
 import { expectedCost } from '@/lib/expected'
 import { applyRounding, formatMoney } from '@/lib/money'
+import type { TripAccess } from '@/lib/permissions'
 import type { TripDetails } from '@/types/trip'
 
 const LATEST = 5
 const ROW_LINK = 'flex items-center gap-3 rounded-xl py-2.5 transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
 
-function Figure({ label, value, detail }: { label: string; value: string; detail?: string }) {
+const FACES = 5
+
+/** Who is in the event, as a row of initials that opens the list of people. */
+function PeopleRow({ trip }: { trip: TripDetails }) {
+  const members = trip.trip_members
+  const more = members.length - FACES
   return (
-    <div className="min-w-0">
-      <dt className="text-xs opacity-90">{label}</dt>
-      <dd className="text-base font-bold tabular-nums md:text-lg">{value}</dd>
-      {detail && <dd className="text-xs opacity-90">{detail}</dd>}
-    </div>
+    <Link to="/trips/$tripId/members" params={{ tripId: trip.id }} className="flex min-h-14 items-center gap-3 rounded-2xl border border-border/60 bg-background/40 p-3 transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      <span aria-hidden="true" className="grid max-[359px]:hidden h-9 w-9 shrink-0 place-items-center rounded-xl bg-primary/15 text-primary"><Users className="h-5 w-5" /></span>
+      <span className="flex-1 whitespace-nowrap text-sm font-bold">{members.length ? `${members.length} ${members.length === 1 ? 'person' : 'people'}` : 'No people yet'}</span>
+      {members.length > 0
+        ? <span aria-hidden="true" className="flex -space-x-2.5">
+            {members.slice(0, FACES).map(member => <Avatar key={member.id} name={member.name} className="h-9 w-9 max-[359px]:h-8 max-[359px]:w-8 text-xs ring-2 ring-card" />)}
+            {more > 0 && <span className="grid h-9 w-9 max-[359px]:h-8 max-[359px]:w-8 shrink-0 place-items-center rounded-full bg-secondary text-xs font-bold ring-2 ring-card">+{more}</span>}
+          </span>
+        : <ChevronRight aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" />}
+    </Link>
   )
 }
 
-/** The shared money, and what the event costs so far. */
+/** The shared money, what the event costs so far, and who is in it. */
 function WalletCard({ trip }: { trip: TripDetails }) {
   const money = (amount: number) => formatMoney(amount, trip.currency)
   const { total, withPeople, toPayBack } = walletSplit(trip)
@@ -54,21 +69,39 @@ function WalletCard({ trip }: { trip: TripDetails }) {
   }, [trip])
   const people = trip.trip_members.length
   const perPerson = (amount: number) => people ? money(applyRounding(Math.round(amount / people), trip.rounding_mode, 'COLLECT')) : '—'
+  const figures: HeroFigure[] = [
+    { label: 'Spent', value: money(spent), icon: CircleCheck },
+    ...(expected > 0 ? [{ label: 'Expected', value: money(expected), icon: Clock, tone: 'warning' as const }] : []),
+    { label: 'Per person', value: perPerson(spent) },
+    ...(expected > 0 && trip.show_estimated_per_head !== false && people > 0 ? [{ label: 'Expected each', value: perPerson(expected), tone: 'warning' as const }] : []),
+  ]
 
   return (
-    <section aria-label="Wallet and costs" className="hero space-y-4 rounded-3xl p-5">
+    <Hero label="Wallet and costs">
       <div>
-        <p className="flex items-center gap-2 text-sm font-medium"><Wallet aria-hidden="true" className="h-4 w-4" /> Wallet balance
-          {total < 0 && <span className="rounded-full bg-[hsl(var(--hero-foreground))] px-2 py-0.5 text-xs font-bold text-[hsl(var(--hero-from))]">Overdrawn</span>}</p>
-        <h2 className="mt-1 text-4xl font-extrabold tracking-tight tabular-nums md:text-5xl">{money(total)}</h2>
+        <HeroLabel icon={Wallet}>Wallet balance {total < 0 && <Badge variant="negative" className="normal-case tracking-normal">Overdrawn</Badge>}</HeroLabel>
+        <HeroAmount as="h2">{money(total)}</HeroAmount>
         {(withPeople > 0 || toPayBack > 0) && <Link to="/trips/$tripId/funds" params={{ tripId: trip.id }} className="mt-2 block w-fit rounded underline-offset-4 hover:underline"><WalletSplit trip={trip} /></Link>}
       </div>
-      <dl className="grid grid-cols-2 gap-x-4 gap-y-3 border-t border-[hsl(var(--hero-foreground)/0.25)] pt-4 min-[380px]:grid-cols-3">
-        <Figure label="Spent" value={money(spent)} />
-        <Figure label="Per person" value={perPerson(spent)} />
-        {expected > 0 && <Figure label="Expected in total" value={money(expected)} detail={trip.show_estimated_per_head !== false && people > 0 ? `${perPerson(expected)} per person` : undefined} />}
-      </dl>
-    </section>
+      <HeroFigures figures={figures} />
+      <PeopleRow trip={trip} />
+    </Hero>
+  )
+}
+
+const QUICK = 'group flex flex-col items-center gap-1.5 rounded-2xl text-xs font-semibold focus-visible:outline-none'
+const QUICK_CIRCLE = 'grid h-14 w-14 place-items-center rounded-full bg-primary/10 text-primary transition duration-300 group-hover:bg-primary group-hover:text-primary-foreground group-hover:shadow-lg group-hover:shadow-primary/30 group-focus-visible:ring-2 group-focus-visible:ring-ring group-active:scale-95 [&_svg]:h-6 [&_svg]:w-6'
+
+/** What people do most after looking at the balance. Someone who may not change the wallet sees only the last two. */
+function QuickButtons({ trip, access, onMove }: { trip: TripDetails; access: TripAccess; onMove: (move: WalletMove) => void }) {
+  const people = trip.trip_members.length > 0
+  return (
+    <div role="group" aria-label="Quick actions" className="grid auto-cols-fr grid-flow-col gap-2">
+      {people && access.can('wallet.add') && <button type="button" className={QUICK} onClick={() => onMove({ action: 'ADD' })}><span className={QUICK_CIRCLE}><Plus aria-hidden="true" /></span>Add money</button>}
+      {people && access.can('wallet.withdraw') && <button type="button" className={QUICK} onClick={() => onMove({ action: 'REMOVE' })}><span className={QUICK_CIRCLE}><Minus aria-hidden="true" /></span>Withdraw</button>}
+      <ShareDialog trip={trip}><button type="button" className={QUICK}><span className={QUICK_CIRCLE}><LinkIcon aria-hidden="true" /></span>Share</button></ShareDialog>
+      <PayLinkDialog trip={trip}><button type="button" className={QUICK}><span className={QUICK_CIRCLE}><IndianRupee aria-hidden="true" /></span>UPI</button></PayLinkDialog>
+    </div>
   )
 }
 
@@ -85,7 +118,7 @@ function LatestExpenses({ trip, canAdd }: { trip: TripDetails; canAdd: boolean }
     )
   }
   return (
-    <Card className="p-4 pb-2 md:p-5 md:pb-3">
+    <Card className="px-4 pb-2 pt-2.5 md:px-5 md:pb-3 md:pt-4">
       <SectionTitle action={<Button asChild variant="link" size="sm" className="px-0 md:text-sm"><Link to="/trips/$tripId/expenses" params={{ tripId: trip.id }}>See all <ArrowRight /></Link></Button>}>Latest expenses</SectionTitle>
       <ul className="divide-y divide-border">
         {expenses.map(expense => (
@@ -103,8 +136,8 @@ function Categories({ trip }: { trip: TripDetails }) {
   const { categories } = useMemo(() => summarizeExpenses(activeExpenses(trip.expenses), trip.expense_categories), [trip])
   if (!categories.length) return null
   return (
-    <Card className="p-4 pb-2 md:p-5 md:pb-3">
-      <SectionTitle action={<ManageCategoriesModal tripId={trip.id} />}>Categories</SectionTitle>
+    <Card className="px-4 pb-2 pt-2.5 md:px-5 md:pb-3 md:pt-4">
+      <SectionTitle action={<ManageCategoriesModal tripId={trip.id} trigger={<Button variant="outline" size="sm" aria-label="Manage Categories"><Tag /> Manage</Button>} />}>Categories</SectionTitle>
       <ul className="mt-1 divide-y divide-border">
         {categories.map(category => (
           <li key={category.id}>
@@ -126,6 +159,7 @@ export default function TripDashboardPage() {
   const deleteTrip = useDeleteTrip()
   const [editing, setEditing] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const [move, setMove] = useState<WalletMove | null>(null)
 
   if (isLoading || deleteTrip.isPending || deleteTrip.isSuccess) return <PageSkeleton hero />
   if (error || !trip) return <LoadError retry={refetch} />
@@ -142,21 +176,17 @@ export default function TripDashboardPage() {
   const canAdd = access.can('expenses.add')
   // An event that is only on this device can be deleted without asking the server.
   const canDeleteNow = online || !!trip.pending
-  const people = `${trip.trip_members.length} ${trip.trip_members.length === 1 ? 'person' : 'people'}`
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <div className="min-w-0 flex-[1_1_14rem]">
+      <div className="flex items-center justify-between gap-x-4">
+        <div className="min-w-0 flex-1">
           {/* On phones the bar at the top already shows the name. */}
-          <h1 className="text-3xl font-bold tracking-tight max-md:sr-only">{trip.name}</h1>
-          <p className="flex items-center gap-1.5 text-sm text-muted-foreground"><EventKindIcon kind={trip.kind} className="h-4 w-4 shrink-0" />{eventKind(trip.kind).label} · {people}</p>
-          {trip.note && <p className="mt-0.5 line-clamp-2 text-sm text-muted-foreground">{trip.note}</p>}
+          <h1 className="text-3xl font-black tracking-tight max-md:sr-only">{trip.name}</h1>
+          <p className="flex items-start gap-1.5 text-sm text-muted-foreground"><EventKindIcon kind={trip.kind} className="mt-0.5 h-4 w-4 shrink-0 text-primary" /><span className="line-clamp-2 min-w-0">{trip.note || `${eventKind(trip.kind).label} expenses`}</span></p>
           {trip.pending && <div className="mt-1.5"><PendingBadge show>Not sent yet</PendingBadge></div>}
         </div>
         <div className="flex items-center gap-2">
-          <ShareDialog trip={trip}><Button variant="outline"><LinkIcon /> Share</Button></ShareDialog>
-          <PayLinkDialog trip={trip}><Button variant="outline"><IndianRupee /> UPI</Button></PayLinkDialog>
           {(access.can('settings') || access.isOwner) && <DropdownMenu>
             <DropdownMenuTrigger asChild><Button variant="outline" size="icon" aria-label="Event actions"><MoreVertical /></Button></DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-56">
@@ -172,9 +202,12 @@ export default function TripDashboardPage() {
       </div>
 
       <div className="grid items-start gap-4 lg:grid-cols-3 lg:grid-rows-[auto_1fr]">
-        <div className="min-w-0 lg:col-span-2"><WalletCard trip={trip} /></div>
+        <div className="min-w-0 space-y-4 lg:col-span-2">
+          <WalletCard trip={trip} />
+          <QuickButtons trip={trip} access={access} onMove={setMove} />
+        </div>
         <div className="min-w-0 space-y-4 lg:col-start-3 lg:row-span-2 lg:row-start-1">
-          <BalanceCard trip={trip} />
+          <BalanceCard trip={trip} onSettle={access.can('wallet.add') ? (memberId, amountPaise) => setMove({ action: 'ADD', memberId, amountPaise }) : undefined} />
           <CollectionCard trip={trip} />
         </div>
         <div className="min-w-0 space-y-4 lg:col-span-2">
@@ -183,6 +216,7 @@ export default function TripDashboardPage() {
         </div>
       </div>
 
+      <WalletDialog trip={trip} move={move} onClose={() => setMove(null)} />
       <EditEventDialog trip={trip} open={editing} onOpenChange={setEditing} />
       <ConfirmModal
         isOpen={deleting}

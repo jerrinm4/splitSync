@@ -36,7 +36,7 @@ export function PageHeader({ title, description, back, onBack, children, classNa
 export function SectionTitle({ children, action, id }: { children: ReactNode; action?: ReactNode; id?: string }) {
   return (
     <div className="flex min-h-9 items-center justify-between gap-3">
-      <h2 id={id} className="min-w-0 text-base font-bold tracking-tight">{children}</h2>
+      <h2 id={id} className="min-w-0 text-base font-bold tracking-tight max-[359px]:text-sm">{children}</h2>
       {action}
     </div>
   )

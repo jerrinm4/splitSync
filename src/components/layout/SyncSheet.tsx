@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { ConfirmModal } from '@/components/ui/confirm-modal'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useSyncState, type SyncState } from '@/hooks/use-sync-state'
+import { copiesLogin } from '@/lib/offline/login-storage'
 import { describeOperation, localTrip, relatedEntries, type OutboxEntry } from '@/lib/offline/operations'
 import { discardEntry, retryEntry } from '@/lib/offline/outbox'
 import type { TripDetails } from '@/types/trip'
@@ -53,7 +54,7 @@ export function SyncSheet({ open, onOpenChange, tripId, onRefresh }: { open: boo
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2"><Icon aria-hidden="true" className={`h-5 w-5 shrink-0 ${tone}`} />{title}</DialogTitle>
           <DialogDescription>
-            {entries.length ? 'Your changes are safe on this device. They are sent when the app is open with internet.' : online ? 'You see the newest numbers.' : 'You can keep working. Changes are sent when you are back online.'}
+            {entries.length ? `Your changes are safe on this device. They are sent when there is internet${copiesLogin ? ', usually even if you close the app' : ' and the app is open'}.` : online ? 'You see the newest numbers.' : 'You can keep working. Changes are sent when you are back online.'}
             {!!updatedAt && <span className="block">Last updated {formatDistanceToNow(updatedAt, { addSuffix: true })}.</span>}
           </DialogDescription>
         </DialogHeader>

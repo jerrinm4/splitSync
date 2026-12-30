@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { zodResolver } from '@hookform/resolvers/zod'
 import imageCompression from 'browser-image-compression'
@@ -17,6 +17,7 @@ import { Label } from '@/components/ui/label'
 import { PageHeader } from '@/components/ui/page-header'
 import { Segmented } from '@/components/ui/segmented'
 import { Select } from '@/components/ui/select'
+import { Textarea } from '@/components/ui/textarea'
 import type { ExpenseInput } from '@/features/expenses/hooks/useExpenses'
 import { useToast } from '@/hooks/use-toast'
 import { cashByMember, walletSplit } from '@/lib/cash'
@@ -25,7 +26,7 @@ import { payersOf } from '@/lib/expense-list'
 import { formatMoney, isEqualSplit, parseMoneyToPaise } from '@/lib/money'
 import { cn } from '@/lib/utils'
 import { createExpenseSchema } from '@/lib/validation'
-import type { Category, Expense, TripDetails } from '@/types/trip'
+import type { Expense, TripDetails } from '@/types/trip'
 
 type ExpenseFormValues = z.infer<typeof createExpenseSchema>
 /** `version`: the version of the expense that was opened, to notice when someone else changed it meanwhile. */
@@ -34,6 +35,8 @@ export type ExpenseFormData = Omit<ExpenseInput, 'tripId'> & { version?: number 
 interface ExpenseFormProps {
   trip: TripDetails
   initialData?: Expense
+  /** A new expense that starts with the same details, except for the date and the photo. */
+  copyFrom?: Expense
   prefillMemberId?: string
   /** Starts with this person's held wallet money chosen. */
   cashMemberId?: string
@@ -44,26 +47,12 @@ interface ExpenseFormProps {
 }
 
 const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp']
+/** The label and its field beside each other. A message goes below them. */
+const ONE_LINE = 'flex flex-wrap items-center gap-x-3 gap-y-1 space-y-0 [&>span]:w-0 [&>span]:flex-1'
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name)
 
-/** Every category at once, so choosing one is a single tap. */
-function CategoryChips({ categories, value, onChange }: { categories: Category[]; value: string | null; onChange: (id: string | null) => void }) {
-  const name = useId()
-  return (
-    <div role="radiogroup" aria-label="Category" className="flex flex-wrap gap-2">
-      {[{ id: null, name: 'No category', color: null }, ...categories].map(category => (
-        <label key={category.id ?? 'none'} data-active={value === category.id} className="chip max-w-full cursor-pointer has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-card">
-          <input type="radio" name={name} className="sr-only" checked={value === category.id} onChange={() => onChange(category.id)} />
-          {category.color && <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-full ring-1 ring-background/60" style={{ backgroundColor: category.color }} />}
-          <span className="truncate">{category.name}</span>
-        </label>
-      ))}
-    </div>
-  )
-}
-
 /** Adds and changes expenses. The bar at the bottom always says what saving will do, so there is no second question afterwards. */
-export function ExpenseForm({ trip, initialData, prefillMemberId, cashMemberId, onSubmit, onCancel, submitLabel, pageTitle }: ExpenseFormProps) {
+export function ExpenseForm({ trip, initialData, copyFrom, prefillMemberId, cashMemberId, onSubmit, onCancel, submitLabel, pageTitle }: ExpenseFormProps) {
   const { toast } = useToast()
   const receiptInputRef = useRef<HTMLInputElement>(null)
   const payersRef = useRef<SplitSelectorRef>(null)
@@ -77,23 +66,25 @@ export function ExpenseForm({ trip, initialData, prefillMemberId, cashMemberId, 
   const [saving, setSaving] = useState(false)
   const busy = useRef(false)
   const money = (paise: number) => formatMoney(paise, trip.currency)
+  const start = initialData ?? copyFrom
 
   useEffect(() => () => { if (previewUrl) URL.revokeObjectURL(previewUrl) }, [previewUrl])
 
   const form = useForm<ExpenseFormValues>({
     resolver: zodResolver(createExpenseSchema),
     defaultValues: {
-      title: initialData?.title || '',
-      amountString: initialData ? (initialData.amount_paise / 100).toFixed(2) : '',
+      title: start?.title || '',
+      amountString: start ? (start.amount_paise / 100).toFixed(2) : '',
       expenseDate: initialData ? fromDateOnly(initialData.expense_date) : new Date(),
-      paymentSource: initialData ? (initialData.payment_source === 'MEMBER' ? 'MEMBER' : 'TRIP_WALLET') : prefillMemberId ? 'MEMBER' : 'TRIP_WALLET',
-      payerMode: (initialData?.expense_payers?.length || 0) > 1 ? 'MULTIPLE' : 'SINGLE',
-      paidByMemberId: initialData ? payersOf(initialData)[0]?.member_id : prefillMemberId,
+      paymentSource: start ? (start.payment_source === 'MEMBER' ? 'MEMBER' : 'TRIP_WALLET') : prefillMemberId ? 'MEMBER' : 'TRIP_WALLET',
+      payerMode: (start?.expense_payers?.length || 0) > 1 ? 'MULTIPLE' : 'SINGLE',
+      // Someone who is disabled by now cannot pay for a copy.
+      paidByMemberId: start ? trip.trip_members.find(member => member.id === payersOf(start)[0]?.member_id && (initialData || member.status !== 'INACTIVE'))?.id : prefillMemberId,
       splitMethod: 'CUSTOM',
-      note: initialData?.note || '',
-      isPaid: initialData?.is_paid !== false,
-      categoryId: initialData?.category_id || null,
-      cashMemberId: initialData?.cash_member_id || trip.trip_members.find(member => member.id === cashMemberId)?.id || null,
+      note: start?.note || '',
+      isPaid: start?.is_paid !== false,
+      categoryId: start?.category_id || null,
+      cashMemberId: start?.cash_member_id || trip.trip_members.find(member => member.id === cashMemberId)?.id || null,
     },
   })
   const paymentSource = useWatch({ control: form.control, name: 'paymentSource' })
@@ -112,7 +103,8 @@ export function ExpenseForm({ trip, initialData, prefillMemberId, cashMemberId, 
     }
   }, [trip.trip_members, initialData])
   // A new expense is for everyone until someone is unticked.
-  const [initialSplits] = useState(() => initialData?.expense_splits || splitMembers.map(member => ({ member_id: member.id, amount_paise: 0 })))
+  const [initialSplits] = useState(() => start?.expense_splits?.filter(share => splitMembers.some(member => member.id === share.member_id)) || splitMembers.map(member => ({ member_id: member.id, amount_paise: 0 })))
+  const [initialPayers] = useState(() => (start?.expense_payers || []).filter(share => payerOptions.some(member => member.id === share.member_id)))
 
   // What is in the wallet and with each person without this expense, so editing it does not count it twice.
   const { held, inWallet } = useMemo(() => {
@@ -187,7 +179,7 @@ export function ExpenseForm({ trip, initialData, prefillMemberId, cashMemberId, 
     // Closing the picker without a choice keeps the photo that is there.
     if (!file) return
     if (!PHOTO_TYPES.includes(file.type) || file.size > 10 * 1024 * 1024) {
-      toast({ title: 'Choose a JPEG, PNG or WebP image up to 10 MB', variant: 'destructive' })
+      toast({ title: 'This photo cannot be used', description: 'Choose a JPEG, PNG or WebP image up to 10 MB.', variant: 'destructive' })
       event.target.value = ''
       return
     }
@@ -232,18 +224,25 @@ export function ExpenseForm({ trip, initialData, prefillMemberId, cashMemberId, 
         {/* React also passes on submits from forms in pop-ups opened here, such as Manage Categories. Those must not save the expense. */}
         <form noValidate onSubmit={event => { if (event.target === event.currentTarget) void form.handleSubmit(save)(event) }} className="space-y-4">
           <div className="grid items-start gap-4 lg:grid-cols-2 lg:grid-rows-[auto_1fr]">
-            <Card className="min-w-0 space-y-5 p-4 md:p-5">
+            <Card className="min-w-0 space-y-3.5 p-4 md:space-y-4 md:p-5">
               <FormField control={form.control} name="amountString" render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Total Amount</FormLabel>
-                  <div className="flex h-16 items-center gap-2 rounded-xl border border-input bg-background px-4 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/40">
+                  <div className="flex items-center justify-between gap-3">
+                    <FormLabel>Amount</FormLabel>
+                    <FormField control={form.control} name="isPaid" render={({ field: status }) => (
+                      <Segmented label="Status" value={status.value ? 'PAID' : 'ESTIMATED'} onChange={value => status.onChange(value === 'PAID')}
+                        options={[{ value: 'PAID', label: 'Paid', icon: <CheckCircle2 aria-hidden="true" className="h-4 w-4 shrink-0" /> }, { value: 'ESTIMATED', label: 'Estimated', icon: <Clock aria-hidden="true" className="h-4 w-4 shrink-0" /> }]} />
+                    )} />
+                  </div>
+                  <div className="flex h-14 items-center gap-2 rounded-xl border border-input bg-background px-4 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/40">
                     <span aria-hidden="true" className="text-3xl font-bold text-muted-foreground">₹</span>
                     <FormControl><input {...field} aria-label="Total Amount" type="number" inputMode="decimal" step="0.01" min="0" placeholder="0" autoFocus={!initialData} autoComplete="off" onWheel={event => event.currentTarget.blur()}
-                      className="h-full w-full min-w-0 bg-transparent text-3xl font-extrabold tabular-nums outline-none [appearance:textfield] placeholder:text-muted-foreground/60 focus-visible:outline-none [&::-webkit-inner-spin-button]:appearance-none" /></FormControl>
+                      className="h-full w-full min-w-0 bg-transparent text-3xl font-black tabular-nums outline-none [appearance:textfield] placeholder:text-muted-foreground/60 focus-visible:outline-none [&::-webkit-inner-spin-button]:appearance-none" /></FormControl>
                   </div>
                   <FormMessage />
                 </FormItem>
               )} />
+              {!isPaid && <p className="text-xs text-warning">An estimate does not change the wallet or anyone's balance until it is marked paid.</p>}
 
               <FormField control={form.control} name="title" render={({ field }) => (
                 <FormItem>
@@ -253,39 +252,36 @@ export function ExpenseForm({ trip, initialData, prefillMemberId, cashMemberId, 
                 </FormItem>
               )} />
 
-              <FormField control={form.control} name="categoryId" render={({ field }) => (
-                <div className="space-y-2">
-                  <div className="flex min-h-6 items-center justify-between gap-3">
-                    <span aria-hidden="true" className="text-sm font-medium leading-none">Category</span>
-                    <ManageCategoriesModal tripId={trip.id} trigger={<Button type="button" variant="link" size="sm" className="-my-3 px-0">Manage</Button>} />
-                  </div>
-                  <CategoryChips categories={trip.expense_categories} value={field.value || null} onChange={field.onChange} />
-                </div>
-              )} />
-
-              <div className="grid gap-4 min-[400px]:grid-cols-2">
+              <div className="grid gap-3.5 min-[360px]:grid-cols-2 min-[360px]:gap-x-3">
+                <FormField control={form.control} name="categoryId" render={({ field }) => (
+                  <FormItem>
+                    <div className="flex min-h-4 items-center justify-between gap-2">
+                      <FormLabel>Category</FormLabel>
+                      <ManageCategoriesModal tripId={trip.id} trigger={<Button type="button" variant="link" size="sm" className="-my-4 px-0 text-xs">Manage</Button>} />
+                    </div>
+                    <div className="relative">
+                      <span aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 z-10 h-3 w-3 -translate-y-1/2 rounded-full bg-muted-foreground/40" style={{ backgroundColor: trip.expense_categories.find(category => category.id === field.value)?.color }} />
+                      <FormControl><Select {...field} value={field.value || ''} className="pl-8 pr-8" onChange={event => field.onChange(event.target.value || null)}>
+                        <option value="">None</option>
+                        {trip.expense_categories.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+                      </Select></FormControl>
+                    </div>
+                  </FormItem>
+                )} />
                 <FormField control={form.control} name="expenseDate" render={({ field: { value, onChange, ...field } }) => (
                   <FormItem>
-                    <FormLabel>Date</FormLabel>
-                    <FormControl><Input type="date" {...field} value={value ? toDateOnly(value) : ''} onChange={event => { if (event.target.value) onChange(fromDateOnly(event.target.value)) }} /></FormControl>
+                    <FormLabel className="flex min-h-4 items-center">Date</FormLabel>
+                    <FormControl><Input type="date" {...field} value={value ? toDateOnly(value) : ''} className="px-2.5" onChange={event => { if (event.target.value) onChange(fromDateOnly(event.target.value)) }} /></FormControl>
                     <FormMessage />
                   </FormItem>
                 )} />
-                <FormField control={form.control} name="isPaid" render={({ field }) => (
-                  <div className="space-y-2">
-                    <span aria-hidden="true" className="block text-sm font-medium leading-none">Status</span>
-                    <Segmented label="Status" value={field.value ? 'PAID' : 'ESTIMATED'} onChange={value => field.onChange(value === 'PAID')}
-                      options={[{ value: 'PAID', label: 'Paid', icon: <CheckCircle2 aria-hidden="true" className="h-4 w-4 shrink-0" /> }, { value: 'ESTIMATED', label: 'Estimated', icon: <Clock aria-hidden="true" className="h-4 w-4 shrink-0" /> }]} />
-                  </div>
-                )} />
               </div>
-              {!isPaid && <p className="text-sm text-warning">An estimate does not change the wallet or anyone's balance until it is marked paid.</p>}
             </Card>
 
             <div className="min-w-0 space-y-4 lg:col-start-2 lg:row-span-2 lg:row-start-1">
-              <Card className="space-y-4 p-4 md:p-5">
+              <Card className="space-y-3 p-4 md:p-5">
                 <FormField control={form.control} name="paymentSource" render={({ field }) => (
-                  <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-3">
                     <h2 className="text-base font-bold tracking-tight">Paid by</h2>
                     <Segmented label="Paid by" value={field.value} onChange={field.onChange}
                       options={[{ value: 'TRIP_WALLET', label: 'Wallet', icon: <Wallet aria-hidden="true" className="h-4 w-4 shrink-0" /> }, { value: 'MEMBER', label: 'Member', icon: <User aria-hidden="true" className="h-4 w-4 shrink-0" /> }]} />
@@ -293,8 +289,8 @@ export function ExpenseForm({ trip, initialData, prefillMemberId, cashMemberId, 
                 )} />
 
                 {paymentSource === 'TRIP_WALLET' && holders.length > 0 && <FormField control={form.control} name="cashMemberId" render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Whose money</FormLabel>
+                  <FormItem className={ONE_LINE}>
+                    <FormLabel className="shrink-0">Whose money</FormLabel>
                     <FormControl><Select {...field} value={field.value || ''} onChange={event => field.onChange(event.target.value || null)}>
                       <option value="">Wallet</option>
                       {holders.map(({ id, name }) => {
@@ -304,7 +300,7 @@ export function ExpenseForm({ trip, initialData, prefillMemberId, cashMemberId, 
                     </Select></FormControl>
                   </FormItem>
                 )} />}
-                {note && <p role="status" className={cn('text-sm', note.warn ? 'font-medium text-warning' : 'text-muted-foreground')}>{note.text}</p>}
+                {note && <p role="status" className={cn('text-xs', note.warn ? 'font-medium text-warning' : 'text-muted-foreground')}>{note.text}</p>}
 
                 {paymentSource === 'MEMBER' && <>
                   <FormField control={form.control} name="payerMode" render={({ field }) => (
@@ -312,54 +308,57 @@ export function ExpenseForm({ trip, initialData, prefillMemberId, cashMemberId, 
                   )} />
                   {payerMode === 'SINGLE' ? (
                     <FormField control={form.control} name="paidByMemberId" render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Who paid?</FormLabel>
+                      <FormItem className={ONE_LINE}>
+                        <FormLabel className="shrink-0">Who paid?</FormLabel>
                         <FormControl><Select {...field} value={field.value || ''}>
                           <option value="" disabled>Choose a person</option>
                           {payerOptions.map(({ id, name, status }) => <option key={id} value={id}>{name}{status === 'INACTIVE' ? ' (Inactive)' : ''}</option>)}
                         </Select></FormControl>
-                        <FormMessage />
+                        <FormMessage className="basis-full" />
                       </FormItem>
                     )} />
                   ) : (
                     <SplitSelector ref={payersRef} title="Who Paid" amountPaise={amountPaise} currency={trip.currency} members={payerOptions} onSummary={clearProblem}
-                      initialSplits={initialData?.expense_payers || []} initialSplitMethod={isEqualSplit(initialData?.expense_payers || []) ? 'EQUAL' : 'CUSTOM'} />
+                      initialSplits={initialPayers} initialSplitMethod={isEqualSplit(initialPayers) ? 'EQUAL' : 'CUSTOM'} />
                   )}
                 </>}
               </Card>
 
-              <Card className="space-y-3 p-4 md:p-5">
-                <h2 className="text-base font-bold tracking-tight">Split between</h2>
-                <SplitSelector ref={splitsRef} title="Split Between" amountPaise={amountPaise} currency={trip.currency} members={splitMembers} groups={trip.trip_member_groups} showGroups onSummary={showSplit}
-                  initialSplits={initialSplits} initialSplitMethod={initialData?.split_method === 'CUSTOM' ? 'CUSTOM' : 'EQUAL'} />
+              <Card className="p-4 md:p-5">
+                <SplitSelector ref={splitsRef} title="Split Between" heading="Split between" amountPaise={amountPaise} currency={trip.currency} members={splitMembers} groups={trip.trip_member_groups} showGroups onSummary={showSplit}
+                  initialSplits={initialSplits} initialSplitMethod={start?.split_method === 'CUSTOM' ? 'CUSTOM' : 'EQUAL'} />
               </Card>
             </div>
 
-            <Card className="min-w-0 space-y-5 p-4 md:p-5">
+            <Card className="min-w-0 space-y-4 p-4 md:p-5">
               <FormField control={form.control} name="note" render={({ field }) => (
                 <FormItem>
                   <FormLabel>Note <span className="font-normal text-muted-foreground">(optional)</span></FormLabel>
-                  <FormControl><Input aria-label="Note" placeholder="Anything to remember" autoComplete="off" {...field} /></FormControl>
+                  <FormControl><Textarea aria-label="Note" placeholder="Anything to remember" autoComplete="off" {...field} /></FormControl>
                   <FormMessage />
                 </FormItem>
               )} />
 
               <div className="space-y-2">
-                <span aria-hidden="true" className="block text-sm font-medium leading-none">Photo of the bill <span className="font-normal text-muted-foreground">(optional)</span></span>
-                {previewUrl && <img src={previewUrl} alt="Receipt preview" className="max-h-56 w-full rounded-xl border border-border bg-muted object-contain" />}
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <span aria-hidden="true" className="block text-sm font-medium">Photo of the bill</span>
+                    {savedReceipt && removeExistingReceipt
+                      ? <p role="status" className="text-xs text-warning">It will be removed when you save.</p>
+                      : <p id="receipt-help" className="text-xs text-muted-foreground">JPEG, PNG or WebP, up to 10 MB</p>}
+                  </div>
                   <input type="file" id="receipt-image" ref={receiptInputRef} aria-label="Receipt image" aria-describedby="receipt-help" accept={PHOTO_TYPES.join(',')} onChange={choosePhoto} className="peer sr-only" />
-                  <Label htmlFor="receipt-image" className={cn(buttonVariants({ variant: 'outline' }), 'cursor-pointer peer-focus-visible:ring-2 peer-focus-visible:ring-ring')}><ImagePlus /> {receiptFile || savedReceipt ? 'Choose another' : 'Add a photo'}</Label>
+                  <Label htmlFor="receipt-image" className={cn(buttonVariants({ variant: 'outline' }), 'shrink-0 cursor-pointer peer-focus-visible:ring-2 peer-focus-visible:ring-ring')}><ImagePlus /> {receiptFile || savedReceipt ? 'Change' : 'Add photo'}</Label>
+                </div>
+                {previewUrl && <img src={previewUrl} alt="Receipt preview" className="max-h-56 w-full rounded-xl border border-border bg-muted object-contain" />}
+                {(previewUrl || savedReceipt) && <div className="flex flex-wrap items-center gap-2">
                   {previewUrl && <Button type="button" variant="outline" className="text-negative hover:text-negative" onClick={removePhoto}><Trash2 /> Remove selected image</Button>}
                   {savedReceipt && !removeExistingReceipt && <>
                     <ReceiptViewer receipt={savedReceipt} tripId={trip.id} title={initialData!.title} />
                     <Button type="button" variant="outline" className="text-negative hover:text-negative" onClick={() => setRemoveExistingReceipt(true)}><Trash2 /> Remove receipt</Button>
                   </>}
                   {savedReceipt && removeExistingReceipt && <Button type="button" variant="outline" onClick={() => setRemoveExistingReceipt(false)}><Undo2 /> Keep the receipt</Button>}
-                </div>
-                {savedReceipt && removeExistingReceipt
-                  ? <p role="status" className="text-sm text-warning">The receipt will be removed when you save.</p>
-                  : <p id="receipt-help" className="text-xs text-muted-foreground">JPEG, PNG or WebP, up to 10 MB.</p>}
+                </div>}
               </div>
             </Card>
           </div>

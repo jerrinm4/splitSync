@@ -3,9 +3,9 @@ import { ExpensePicker } from '@/components/expenses/ExpensePicker'
 import { AddPeopleFields } from '@/components/members/AddPeopleFields'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select } from '@/components/ui/select'
+import { Textarea } from '@/components/ui/textarea'
 import { useResplitExpenses } from '@/features/expenses/hooks/useExpenses'
 import { useUpdateMemberGroup } from '@/features/members/hooks/useMemberGroups'
 import { useAddMember } from '@/features/members/hooks/useMembers'
@@ -66,7 +66,7 @@ function AddMembersForm({ trip, access, onClose }: { trip: TripDetails; access: 
       onClose()
     } catch (error) {
       const everyoneAdded = newIds.length === newNames.length
-      toast({ title: everyoneAdded ? 'Added, but not to every earlier expense' : 'Not everyone was added', description: error instanceof Error ? error.message : undefined, variant: 'destructive' })
+      toast({ title: everyoneAdded ? 'Not in every earlier expense' : 'Not everyone was added', description: error instanceof Error ? error.message : undefined, variant: 'destructive' })
       if (everyoneAdded) onClose()
       setSaving(false)
     }
@@ -77,7 +77,7 @@ function AddMembersForm({ trip, access, onClose }: { trip: TripDetails; access: 
       <AddPeopleFields name={name} onName={setName} suggestions={suggestions} chosen={chosen} onChosen={setChosen} existing={members.map(member => member.name)} />
       {(!chosen.length || typedName) && <div className="space-y-2">
         <Label htmlFor="note">Note (Optional)</Label>
-        <Input id="note" value={note} onChange={event => setNote(event.target.value)} autoComplete="off" />
+        <Textarea id="note" rows={2} value={note} onChange={event => setNote(event.target.value)} autoComplete="off" />
       </div>}
       {trip.trip_member_groups.length > 0 && access.can('members.edit') && <div className="space-y-2">
         <Label htmlFor="new-member-group">Group (Optional)</Label>

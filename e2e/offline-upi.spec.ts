@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
 import { tripId } from './fixtures'
-import { setup } from './mock-app'
+import { messages, messagesReady, setup, syncButton } from './mock-app'
 
 const upi = { trip_id: tripId, enabled: true, upi_id: 'maya.trip@okbank', payee_name: 'Maya', amount_paise: 200000, note: 'Goa advance', allow_amount_edit: false, show_qr: true, show_link: true }
 
@@ -30,12 +30,12 @@ test('money added offline is marked, then sent once after reconnecting', async (
   await page.getByRole('dialog').getByRole('button', { name: 'Add money' }).click()
   await expect(page.getByText('+₹750')).toBeVisible()
   await expect(page.getByText('Waiting to sync', { exact: true })).toBeVisible()
-  await expect(page.getByRole('region', { name: 'Sync status' })).toContainText('1 change is waiting to sync')
+  await expect(syncButton(page)).toHaveAccessibleName('Sync: Offline, 1 change not sent')
   await audit(page)
   expect(writes).toHaveLength(0)
   await context.setOffline(false)
   await expect(page.getByText('Waiting to sync', { exact: true })).toHaveCount(0)
-  await expect(page.getByRole('region', { name: 'Sync status' })).toHaveCount(0)
+  await expect(syncButton(page)).toHaveAccessibleName('Sync: All saved')
   await expect(page.getByText('+₹750')).toHaveCount(1)
   expect(writes).toHaveLength(1)
 })
@@ -70,7 +70,7 @@ test('a normal save online never says it is waiting, but one that cannot get thr
 
   answer = 'fail'
   await add('800')
-  await expect(page.getByRole('region', { name: 'Sync status' })).toContainText('1 change is waiting to sync')
+  await expect(syncButton(page)).toHaveAccessibleName('Sync: Waiting, 1 change not sent')
   await expect(page.getByText('Waiting to sync', { exact: true })).toBeVisible()
   expect(failures).toBe(2)
 })
@@ -80,21 +80,24 @@ test('deleting an expense that someone else changed asks which version to keep',
   await page.setViewportSize({ width: 320, height: 740 })
   await page.goto(`/trips/${tripId}/expenses`)
   await expect(page.getByRole('heading', { name: 'Expenses', exact: true })).toBeVisible()
+  await messagesReady(page)
   await context.setOffline(true)
   await deleteDinner(page)
   const dinner = page.getByRole('button', { name: 'Details for Sunset dinner' })
   await expect(dinner).toHaveCount(0)
   trip.expenses[1]!.version = 2
   await context.setOffline(false)
-  const status = page.getByRole('region', { name: 'Sync status' })
-  await expect(status).toContainText('1 change needs attention')
+  await expect(messages(page).getByText('1 change needs you')).toBeVisible()
+  await expect(syncButton(page)).toHaveAccessibleName('Sync: Check, 1 change not sent')
   await expect(dinner).toBeVisible()
-  await status.getByRole('button', { name: 'Review' }).click()
+  await messages(page).getByRole('button', { name: 'Review' }).click()
   await expect(page.getByRole('alert')).toContainText('Someone else changed this')
   await audit(page)
   await page.getByRole('button', { name: /^Keep mine/ }).click()
   await expect.poll(() => requests.filter(request => request === 'DELETE expenses').length).toBe(2)
-  await expect(status).toHaveCount(0)
+  await expect(page.getByRole('dialog', { name: 'Everything is saved' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(syncButton(page)).toHaveAccessibleName('Sync: All saved')
   await expect(dinner).toHaveCount(0)
 })
 

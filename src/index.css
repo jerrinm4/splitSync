@@ -6,7 +6,7 @@
  * Colours. Pages use the names, never a fixed colour, so all four looks stay readable:
  *   background < card < raised   levels of the page, from back to front
  *   positive / warning / negative   money that is fine, needs a look, or is missing
- *   hero   the one strong card on a page
+ *   glow   the soft light behind the main card and the page
  */
 @layer base {
   :root {
@@ -34,9 +34,8 @@
     --border: 250 12% 19%;
     --input: 250 10% 30%;
     --ring: 254 90% 76%;
-    --hero-from: 252 62% 47%;
-    --hero-to: 276 58% 36%;
-    --hero-foreground: 0 0% 100%;
+    --glow: 0.2;
+    --toast: 250 14% 17%;
     --status-bar: 250 18% 7%;
     --radius: 0.875rem;
   }
@@ -66,9 +65,8 @@
     --border: 250 22% 88%;
     --input: 250 14% 70%;
     --ring: 254 62% 52%;
-    --hero-from: 252 62% 50%;
-    --hero-to: 276 58% 40%;
-    --hero-foreground: 0 0% 100%;
+    --glow: 0.14;
+    --toast: 0 0% 100%;
     --status-bar: 252 62% 42%;
   }
 
@@ -76,9 +74,6 @@
     --primary: 45 93% 53%;
     --primary-foreground: 40 60% 7%;
     --ring: 45 93% 53%;
-    --hero-from: 45 95% 56%;
-    --hero-to: 32 92% 52%;
-    --hero-foreground: 32 70% 8%;
   }
 
   .theme-yellow.light {
@@ -100,6 +95,9 @@
   body {
     @apply bg-background text-foreground antialiased selection:bg-primary/30;
     overflow-wrap: anywhere;
+    background-image:
+      radial-gradient(26rem at 100% 0, hsl(var(--primary) / 0.09), transparent),
+      radial-gradient(26rem at 0 100%, hsl(var(--primary) / 0.06), transparent);
   }
 }
 
@@ -109,6 +107,10 @@
     @apply flex h-11 w-full min-w-0 rounded-xl border border-input bg-background px-3 text-base text-foreground transition-colors md:h-10 md:text-sm;
     @apply placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50;
     @apply focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 aria-[invalid=true]:border-destructive;
+  }
+  /* Keeps the little calendar at the end of the field. */
+  .field[type='date'] {
+    display: block;
   }
   /* A small round choice. The part that reacts to a tap is taller than what is drawn. */
   .chip {
@@ -121,10 +123,50 @@
   .chip[data-active='true'] {
     @apply border-primary bg-primary text-primary-foreground hover:bg-primary/90;
   }
+  /* The main card of a page. The light is drawn as gradients, not as blurred shapes, which are slow on older phones. */
   .hero {
-    color: hsl(var(--hero-foreground));
-    background-color: hsl(var(--hero-from));
-    background-image: linear-gradient(135deg, hsl(var(--hero-from)), hsl(var(--hero-to)));
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    container-type: inline-size;
+    border: 1px solid hsl(var(--primary) / 0.18);
+    background-color: hsl(var(--card));
+    background-image:
+      radial-gradient(18rem 13rem at 100% 0, hsl(var(--primary) / var(--glow)), transparent),
+      radial-gradient(15rem 11rem at 0 100%, hsl(var(--primary) / calc(var(--glow) * 0.55)), transparent);
+    box-shadow: inset 0 1px 0 hsl(var(--foreground) / 0.05), 0 18px 36px -22px hsl(var(--primary) / 0.45);
+  }
+  .hero-drawing {
+    position: absolute;
+    z-index: -1;
+    top: 1rem;
+    right: 1rem;
+    width: 6.5rem;
+    height: 6.5rem;
+    margin: 0 !important;
+    color: hsl(var(--primary));
+    opacity: 0.16;
+  }
+  /* As large as fits on one line of the card. */
+  .hero-amount {
+    font-size: clamp(1.5rem, calc(100cqi / (var(--letters) * 0.64)), 3rem);
+    line-height: 1.1;
+  }
+
+  .hero-figure {
+    flex: 1 1 calc(50% - 0.375rem);
+    min-width: fit-content;
+  }
+  .hero-third {
+    flex-basis: calc(33.3% - 0.5rem);
+  }
+  @container (min-width: 34rem) {
+    .hero-figure { flex-basis: 7rem; }
+  }
+
+  /* A page comes in softly, also when it replaces its own loading outline. */
+  .page > :not([aria-busy='true']) {
+    animation: page-in 0.4s cubic-bezier(0.16, 1, 0.3, 1);
   }
 
   /*
@@ -152,19 +194,13 @@
       padding-bottom: 1.5rem;
     }
   }
-
-  /* Messages sit above whatever is fixed to the bottom of a phone screen, and beside the round Add button. */
-  .toast-viewport {
-    bottom: calc(0.25rem + env(safe-area-inset-bottom));
-  }
-  @media (max-width: 767px) {
-    body:has([data-tab-bar]) .toast-viewport { bottom: calc(3.75rem + env(safe-area-inset-bottom)); }
-    body:has([data-action-bar]) .toast-viewport { bottom: calc(8.5rem + env(safe-area-inset-bottom)); }
-    body:has([data-fab]) .toast-viewport { right: 4.75rem; width: auto; }
-  }
 }
 
 @layer utilities {
+  /* Only used for amounts, and an amount is never split over two lines. */
+  .tabular-nums {
+    white-space: nowrap;
+  }
   .no-scrollbar {
     scrollbar-width: none;
   }
@@ -176,6 +212,72 @@
     height: env(safe-area-inset-top);
     background-color: hsl(var(--status-bar));
   }
+}
+
+/*
+ * Messages, drawn by Sileo. Its own styles are added to the page later, so these are more specific.
+ * On phones they come out from under the top bar. --visible-top keeps them on the screen while a keyboard is open.
+ */
+body [data-sileo-viewport] {
+  --sileo-state-success: hsl(var(--positive));
+  --sileo-state-error: hsl(var(--negative));
+  --sileo-state-warning: hsl(var(--warning));
+  --sileo-state-info: hsl(var(--primary));
+  --sileo-state-action: hsl(var(--primary));
+  z-index: 100;
+  max-width: none;
+  color: hsl(var(--popover-foreground));
+}
+body [data-sileo-viewport][data-position^='top'] {
+  top: calc(var(--visible-top, 0px) + env(safe-area-inset-top) + 3.25rem);
+}
+@media (min-width: 768px) {
+  body [data-sileo-viewport][data-position^='top'] { top: 0.5rem; right: 0.5rem; }
+}
+/* They are always 350px wide, so they shrink a little on the narrowest phones. */
+@media (max-width: 373px) {
+  body [data-sileo-viewport] { transform-origin: 0 0; scale: 0.97; }
+}
+@media (max-width: 350px) {
+  body [data-sileo-viewport] { scale: 0.86; }
+}
+body [data-sileo-canvas] {
+  filter: drop-shadow(0 0 0.5px hsl(var(--foreground) / 0.35)) drop-shadow(0 10px 18px rgb(0 0 0 / 0.28));
+}
+body [data-sileo-title] {
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-transform: none;
+}
+body [data-sileo-description] {
+  line-height: 1.3rem;
+}
+
+/* The menu on phones springs in from the left, and its parts follow one after another. */
+.sheet-panel {
+  top: max(0.625rem, env(safe-area-inset-top));
+  bottom: max(0.625rem, env(safe-area-inset-bottom));
+  left: max(0.625rem, env(safe-area-inset-left));
+  width: min(calc(100vw - 3.25rem), 21rem);
+  transform-origin: 0 2rem;
+}
+.sheet-overlay[data-state='open'] { animation: fade-in 0.25s ease-out; }
+.sheet-overlay[data-state='closed'] { animation: fade-in 0.2s ease-in reverse forwards; }
+.sheet-panel[data-state='open'] { animation: sheet-in 0.45s cubic-bezier(0.3, 1.35, 0.5, 1); }
+.sheet-panel[data-state='closed'] { animation: sheet-out 0.2s ease-in forwards; }
+.sheet-panel .menu-rows > *,
+.sheet-panel .menu-foot { animation: row-in 0.4s cubic-bezier(0.16, 1, 0.3, 1) backwards; }
+.sheet-panel .menu-rows > :nth-child(1) { animation-delay: 60ms; }
+.sheet-panel .menu-rows > :nth-child(2) { animation-delay: 110ms; }
+.sheet-panel .menu-rows > :nth-child(3) { animation-delay: 160ms; }
+.sheet-panel .menu-foot { animation-delay: 200ms; }
+
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes sheet-in { from { opacity: 0; transform: translateX(-2.5rem) scale(0.94); } }
+@keyframes sheet-out { to { opacity: 0; transform: translateX(-1.5rem) scale(0.97); } }
+@keyframes row-in { from { opacity: 0; transform: translateX(-0.75rem); } }
+@keyframes page-in {
+  from { opacity: 0; transform: translateY(10px); }
 }
 
 /* The round Add button gives way to a bar that needs its place, such as the one for selected expenses. */

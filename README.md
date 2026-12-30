@@ -13,13 +13,13 @@ SplitSync is a shared expense tracker for trips, parties, weddings, gifts and ho
 - **Money with people:** give shared wallet money to a member who buys for the event. See what each person was given, spent, gave back and still has, and what to pay back when they spent more. Only the owner and co-admins see it, never the shared link.
 - **Co-admin access:** choose what each co-admin may add, edit or delete, from presets such as Expenses only, Own expenses only or View only.
 - **Flexible expenses:** equal or custom shares, one or multiple payers, wallet payments, private receipt images (JPEG/PNG/WebP, up to 10 MB before compression), categories, and paid or estimated costs.
-- **Accurate balances:** integer paise, deterministic remainder handling, separate actual and estimated spending, and wallet refunds.
+- **Accurate balances:** integer paise, deterministic remainder handling, separate actual and estimated spending, and wallet refunds. **Settle** beside a person who owes money fills in who pays and how much.
 - **Search and filters:** find descriptions, notes, payers, categories or amounts; filter by status, category, payer, included person and dates; see the matching total. Filters stay while the app is open, and the sort order is remembered.
-- **Managing expenses:** a list by day with totals and spending against budget; who paid and each share in one tap; mark an estimate as paid; or select several to change their category, mark, export or delete them together.
+- **Managing expenses:** a list by day with totals and spending against budget; who paid and each share in one tap; mark an estimate as paid; add the same one again with today's date; or select several to change their category, mark, export or delete them together. A deleted expense can be brought back for a few seconds.
 - **Exports:** filtered CSV, printable PDF expense reports, all-member balances, individual member statements, a JSON backup, and a ready-made group message about who has paid: everyone, only those who paid, or only those who still have to pay and how much, with each payment and its date if you want.
 - **Sharing:** a read-only link with an optional PIN.
 - **UPI collection:** send a separate payment link that opens a page made for paying one amount by UPI app, QR code or copied UPI ID, turned on or off independently of the shared expenses link and PIN. People can change the amount for themselves if you allow it. **UPI** also makes a ready-to-send image with the QR code, amount and payee, which you can download. The app does not see or confirm payments.
-- **Works offline:** saved events open without internet. You can create an event, add people and expenses, and move wallet money; everything waits on the device and is sent when it reconnects. One button always says whether everything is saved, how old the numbers are, and what is still waiting. The first login, sharing, co-admins, deleting a sent event and stored receipt images need internet.
+- **Works offline:** saved events open without internet. You can create an event, add people and expenses, and move wallet money; everything waits on the device and is sent when it reconnects. Chrome and Edge, on Android and computers, also send it after the app is closed; iPhones do so the next time it is opened. One button always says whether everything is saved, how old the numbers are, and what is still waiting. The first login, sharing, co-admins, deleting a sent event and stored receipt images need internet.
 - **Clear history:** who added, changed or deleted what, with old and new values.
 - **Everyday usability:** made for phones first, with four tabs and an Add button in reach of your thumb, and a sidebar with two columns on large screens; dark and light themes, or the same as your device; an installable app with a shortcut to add an expense; and new versions that install by themselves or ask first when something may be typed.
 - **Safer changes:** validated split/payer totals, database access rules, conflicting-edit detection and protected member history.
@@ -89,6 +89,7 @@ Open [localhost:5173](http://localhost:5173). Follow the [database setup and dep
 | `pnpm test` | Run money, date, validation, balance and export regressions |
 | `pnpm test:db` | Apply every migration and test access/integrity in embedded PostgreSQL |
 | `pnpm test:e2e` | Run Chromium, Firefox and WebKit functional, accessibility and layout checks |
+| `pnpm test:installed` | Build the app and check it with its service worker: opening without internet, and sending changes after it is closed |
 | `pnpm build` | Type-check and build production assets in `dist/` |
 | `pnpm preview` | Preview the production build |
 | `pnpm check` | Run lint, unit/database tests and the production build |
@@ -131,6 +132,8 @@ src/
   tests/               Regression tests
 supabase/migrations/   Versioned database schema and policies
 e2e/                   Browser tests and fictional fixtures
+e2e-installed/         Tests of the installed app with its service worker
+patches/               Small fix for the notification package
 scripts/               Database verification, screenshots and icons
 docs/                  Architecture, deployment and screenshots
 ```
@@ -138,7 +141,7 @@ docs/                  Architecture, deployment and screenshots
 ## Scope and data handling
 
 - Currency is currently **INR**. Values are stored as integer paise.
-- The app keeps itself, your events and unsent changes on the device, so it opens and works without internet. Changes are sent only while the app is open. Signing out removes them from the device.
+- The app keeps itself, your events and unsent changes on the device, so it opens and works without internet. Changes are sent while the app is open, and in Chrome and Edge also after it is closed. Signing out removes them from the device.
 - JSON backup is an export format; automatic import/restore is not implemented. Receipt image files are not embedded.
 - Receipts use a **private bucket** after the September 28 migration. Only the owner and admins can open them through links that expire after five minutes. Shared-trip visitors cannot view receipt images.
 - Members with financial history can be disabled; individual deletion is blocked to preserve existing records.

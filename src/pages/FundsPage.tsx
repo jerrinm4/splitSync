@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useParams } from '@tanstack/react-router'
-import { Minus, Plus, Wallet } from 'lucide-react'
+import { CreditCard, Minus, Plus, Wallet } from 'lucide-react'
 import { CashCard } from '@/components/funds/CashCard'
 import { WalletDialog, type WalletMove } from '@/components/funds/WalletDialog'
 import { WalletHistory, type WalletEntry } from '@/components/funds/WalletHistory'
@@ -9,6 +9,7 @@ import { LoadError } from '@/components/layout/LoadError'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { EmptyState } from '@/components/ui/empty-state'
+import { Hero, HeroAmount, HeroFigures, HeroLabel } from '@/components/ui/hero'
 import { PageHeader, SectionTitle } from '@/components/ui/page-header'
 import { PageSkeleton } from '@/components/ui/skeleton'
 import { useTrip } from '@/features/trips/hooks/useTrip'
@@ -17,8 +18,6 @@ import { calculateWalletBalance } from '@/lib/balances'
 import { activeExpenses } from '@/lib/expense-list'
 import { expectedCost } from '@/lib/expected'
 import { formatMoney } from '@/lib/money'
-
-const HERO_BUTTON = 'flex-1 border-transparent bg-[hsl(var(--hero-foreground))] text-[hsl(var(--hero-from))] hover:bg-[hsl(var(--hero-foreground)/0.9)] hover:text-[hsl(var(--hero-from))]'
 
 export default function FundsPage() {
   const { tripId } = useParams({ strict: false }) as { tripId: string }
@@ -52,21 +51,21 @@ export default function FundsPage() {
       <PageHeader title="Shared wallet" />
       <div className="grid items-start gap-4 lg:grid-cols-[23rem_minmax(0,1fr)] lg:gap-6">
         <div className="min-w-0 space-y-4">
-          <section aria-label="Wallet balance" className="hero space-y-4 rounded-3xl p-5">
+          <Hero label="Wallet balance" drawing={CreditCard}>
             <div>
-              <p className="flex items-center gap-2 text-sm font-medium"><Wallet aria-hidden="true" className="h-4 w-4" /> Current balance</p>
-              <p className="mt-1 text-4xl font-extrabold tracking-tight tabular-nums">{money(calculateWalletBalance(trip.expenses, trip.fund_transactions))}</p>
+              <HeroLabel>Current balance</HeroLabel>
+              <HeroAmount>{money(calculateWalletBalance(trip.expenses, trip.fund_transactions))}</HeroAmount>
               <WalletSplit trip={trip} className="mt-2" />
             </div>
-            {cost > 0 && <dl className="grid grid-cols-2 gap-4 border-t border-[hsl(var(--hero-foreground)/0.25)] pt-4">
-              <div><dt className="text-xs opacity-90">Expected cost</dt><dd className="font-bold tabular-nums">{money(cost)}</dd></div>
-              <div><dt className="text-xs opacity-90">{projected < 0 ? 'Still missing for that' : 'Left after that'}</dt><dd className="font-bold tabular-nums">{money(Math.abs(projected))}</dd></div>
-            </dl>}
-            {(canAdd || canWithdraw) && <div className="flex gap-2">
-              {canAdd && <Button className={HERO_BUTTON} onClick={() => setMove({ action: 'ADD' })}><Plus /> Add money</Button>}
-              {canWithdraw && <Button className={HERO_BUTTON} onClick={() => setMove({ action: 'REMOVE' })}><Minus /> Withdraw</Button>}
+            {cost > 0 && <HeroFigures figures={[
+              { label: 'Expected cost', value: money(cost) },
+              projected < 0 ? { label: 'Still missing', value: money(-projected), tone: 'negative' } : { label: 'Left after that', value: money(projected), tone: 'positive' },
+            ]} />}
+            {(canAdd || canWithdraw) && <div className="flex gap-2 *:flex-1 max-[359px]:*:px-2">
+              {canAdd && <Button className="shadow-lg shadow-primary/20" onClick={() => setMove({ action: 'ADD' })}><Plus /> Add money</Button>}
+              {canWithdraw && <Button variant="outline" onClick={() => setMove({ action: 'REMOVE' })}><Minus /> Withdraw</Button>}
             </div>}
-          </section>
+          </Hero>
           <CashCard trip={trip} access={access} />
         </div>
 

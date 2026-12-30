@@ -1,33 +1,30 @@
-import { useToast } from "@/hooks/use-toast"
-import {
-  Toast,
-  ToastClose,
-  ToastDescription,
-  ToastProvider,
-  ToastTitle,
-  ToastViewport,
-} from "@/components/ui/toast"
+import { useEffect, useState } from 'react'
+import { loadToasts, useSpokenToast } from '@/hooks/use-toast'
+import { loadQuietly } from '@/lib/app-update'
 
+const SPOKEN_FOR_MS = 1500
+const FIRST_PAGE_FIRST_MS = 1000
+
+/** Shows messages, and reads out the last one. It forgets the text after that, so nobody comes across an old one later. */
 export function Toaster() {
-  const { toasts } = useToast()
+  const { text, count } = useSpokenToast()
+  const [done, setDone] = useState(0)
+  const [View, setView] = useState<typeof import('sileo').Toaster>()
 
-  return (
-    <ToastProvider>
-      {toasts.map(function ({ id, title, description, action, ...props }) {
-        return (
-          <Toast key={id} {...props}>
-            <div className="grid min-w-0 flex-1 gap-0.5">
-              {title && <ToastTitle>{title}</ToastTitle>}
-              {description && (
-                <ToastDescription>{description}</ToastDescription>
-              )}
-            </div>
-            {action}
-            <ToastClose />
-          </Toast>
-        )
-      })}
-      <ToastViewport />
-    </ToastProvider>
-  )
+  useEffect(() => {
+    const timer = setTimeout(() => setDone(count), SPOKEN_FOR_MS)
+    return () => clearTimeout(timer)
+  }, [count])
+
+  // Tries again with the next message when it could not be loaded.
+  useEffect(() => {
+    if (View) return
+    const timer = setTimeout(() => { Promise.all([loadQuietly(() => import('sileo')), loadToasts()]).then(([{ Toaster: loaded }]) => setView(() => loaded)).catch(() => {}) }, count ? 0 : FIRST_PAGE_FIRST_MS)
+    return () => clearTimeout(timer)
+  }, [View, count])
+
+  return <>
+    <p role="status" aria-live="polite" className="sr-only">{text && count > done ? `Notification: ${text}` : ''}</p>
+    {View && <View />}
+  </>
 }

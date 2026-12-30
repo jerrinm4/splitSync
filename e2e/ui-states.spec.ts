@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
-import { setup } from './mock-app'
+import { setup, syncButton } from './mock-app'
 import { tripId, sampleTrip } from './fixtures'
 
 async function audit(page: Page) {
@@ -149,9 +149,11 @@ test('offline status is announced and clears after reconnecting', async ({ page,
   await expect(page.getByRole('heading', { name: 'Expenses', exact: true })).toBeVisible()
   await context.setOffline(true)
   await expect(page.getByRole('status')).toContainText('offline')
+  await expect(syncButton(page)).toHaveAccessibleName('Sync: Offline')
   await audit(page)
   await context.setOffline(false)
-  await expect(page.getByRole('status')).toHaveCount(0)
+  await expect(syncButton(page)).toHaveAccessibleName('Sync: All saved')
+  await expect(page.getByRole('status')).toHaveText('')
 })
 
 test('member management dialogs and checkbox selection work with the keyboard', async ({ page }) => {

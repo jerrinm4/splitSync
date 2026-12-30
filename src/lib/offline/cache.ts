@@ -42,6 +42,11 @@ export async function clearSavedTrips() {
   await persister.removeClient()
 }
 
+let finishRestoring = () => {}
+const restored = new Promise<void>(resolve => { finishRestoring = resolve })
+/** The saved trips are loaded, or could not be. */
+export const savedTripsRestored = () => finishRestoring()
+
 let started = false
 export function startOffline() {
   if (started) return
@@ -57,5 +62,5 @@ export function startOffline() {
       saveUser(session.user)
     }
   })
-  void startOutbox(queryClient)
+  void startOutbox(queryClient, restored)
 }

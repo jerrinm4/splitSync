@@ -15,7 +15,7 @@ export function CollectionCard({ trip }: { trip: TripDetails }) {
   const money = (paise: number) => formatMoney(paise, trip.currency)
 
   return (
-    <section aria-labelledby="to-collect" className="space-y-3 rounded-2xl border border-border bg-card p-4 pb-2 md:p-5 md:pb-3">
+    <section aria-labelledby="to-collect" className="space-y-2 rounded-2xl border border-border bg-card px-4 pb-2 pt-2.5 md:px-5 md:pb-3 md:pt-4">
       <SectionTitle id="to-collect" action={<Button asChild variant="link" size="sm" className="px-0 md:text-sm"><Link to="/trips/$tripId/members" params={{ tripId: trip.id }}>See who has paid</Link></Button>}>To collect</SectionTitle>
       {expected > 0
         ? <div className="space-y-2">

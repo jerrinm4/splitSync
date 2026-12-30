@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { setup } from './mock-app'
+import { messages, setup } from './mock-app'
 
 const url = (page = '') => `/trips/20000000-0000-4000-8000-000000000001${page}`
 
@@ -65,7 +65,7 @@ test('a wallet top-up closes at once, but a withdrawal waits for the answer', as
   await fillWallet(page, '100', true)
   await expect(page.getByText('Insufficient funds in trip wallet').first()).toBeVisible()
   await expect(page.getByRole('dialog').getByRole('button', { name: 'Withdraw' })).toBeEnabled()
-  await expect(page.getByText('1 change needs attention')).toHaveCount(0)
+  await expect(page.getByText('1 change needs you')).toHaveCount(0)
 })
 
 test('a save that is refused after the form closed is shown, and can be tried again', async ({ page }) => {
@@ -74,11 +74,11 @@ test('a save that is refused after the form closed is shown, and can be tried ag
   await page.route('**/rpc/add_funds', route => refused ? route.fulfill({ status: 400, json: { code: 'P0001', message: 'Access denied' } }) : route.fallback())
   const before = trip.fund_transactions.length
   await fillWallet(page, '500')
-  await expect(page.getByText('1 change needs attention.')).toBeVisible()
-  await page.getByRole('button', { name: 'Review' }).click()
+  await expect(messages(page).getByText('1 change needs you')).toBeVisible()
+  await messages(page).getByRole('button', { name: 'Review' }).click()
   await expect(page.getByRole('dialog').getByRole('alert')).toHaveText('Access denied')
   refused = false
   await page.getByRole('button', { name: /^Try again: Add ₹500/ }).click()
-  await expect(page.getByText('1 change needs attention.')).toHaveCount(0)
+  await expect(page.getByRole('dialog', { name: 'Everything is saved' })).toBeVisible()
   await expect.poll(() => trip.fund_transactions.length).toBe(before + 1)
 })

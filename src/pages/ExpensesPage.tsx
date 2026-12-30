@@ -12,10 +12,10 @@ import { ConfirmModal } from '@/components/ui/confirm-modal'
 import { EmptyState } from '@/components/ui/empty-state'
 import { PageHeader } from '@/components/ui/page-header'
 import { PageSkeleton } from '@/components/ui/skeleton'
-import { useChangeExpenses, type ExpenseChange } from '@/features/expenses/hooks/useExpenses'
+import { deleteExpenses, useChangeExpenses, type ExpenseChange } from '@/features/expenses/hooks/useExpenses'
 import { useTrip } from '@/features/trips/hooks/useTrip'
 import { useTripAccess } from '@/features/trips/hooks/useTripAccess'
-import { useToast } from '@/hooks/use-toast'
+import { toastWithUndo, useToast } from '@/hooks/use-toast'
 import {
   activeExpenses, clearPlace, dayLabel, filterExpenses, groupExpenses, isEstimated, NO_FILTERS, savedFilters, savedPlace, savedSort, saveFilters, saveSort,
   sortExpenses, SORTS, totalOf, validFilters, type ExpenseFilters as Filters, type ExpenseSort,
@@ -77,7 +77,7 @@ function ExpenseList({ trip }: { trip: TripDetails }) {
 
   /** Saves the change and says what happened. Expenses that could not be changed stay ticked. */
   const change = useCallback(async (expenses: Expense[], values: ExpenseChange, done: string, description?: string) => {
-    if (!expenses.length) { toast({ title: 'Nothing to change', description: 'The selected expenses are already like that.' }); return }
+    if (!expenses.length) { toast({ title: 'Nothing to change', description: 'The selected expenses are already like that.', variant: 'info' }); return }
     const failed = await changeExpenses({ tripId: trip.id, expenses, change: values })
     setTickedIds(ids => new Set(failed.map(({ expense }) => expense.id).filter(id => ids.has(id))))
     if (!failed.length) { toast({ title: done, description }); return }
@@ -87,11 +87,17 @@ function ExpenseList({ trip }: { trip: TripDetails }) {
       description: expenses.length === 1 ? failed[0]!.message : `Not changed: ${names}. ${failed[0]!.message}`, variant: 'destructive',
     })
   }, [changeExpenses, toast, trip.id])
-  const update = useCallback((expenses: Expense[], values: Exclude<ExpenseChange, 'DELETE'>) => {
+  const update = useCallback((expenses: Expense[], values: ExpenseChange) => {
     if (values.is_paid !== undefined) return change(expenses, values, `${describe(expenses)} marked as ${values.is_paid ? 'paid' : 'estimated'}`, values.is_paid ? 'Now counted in the balances.' : 'No longer counted in the balances.')
     const category = trip.expense_categories.find(item => item.id === values.category_id)
     return change(expenses, values, category ? `${describe(expenses)} moved to ${category.name}` : `Category removed from ${describe(expenses)}`)
   }, [change, trip.expense_categories])
+
+  const remove = async (expenses: Expense[]) => {
+    const undo = await deleteExpenses(trip.id, expenses)
+    setTickedIds(ids => new Set([...ids].filter(id => !expenses.some(expense => expense.id === id))))
+    toastWithUndo(expenses.length === 1 ? 'Expense deleted' : `${count(expenses)} deleted`, expenses.length === 1 ? `${expenses[0]!.title}, ${money(expenses[0]!.amount_paise)}` : money(totalOf(expenses)), undo)
+  }
 
   // These stay the same between redraws, so one tick or tap does not redraw every row.
   const toggleRow = useCallback((expense: Expense) => setOpenId(id => id === expense.id ? null : expense.id), [])
@@ -164,10 +170,10 @@ function ExpenseList({ trip }: { trip: TripDetails }) {
       <ConfirmModal
         isOpen={confirmDelete}
         onClose={() => setConfirmDelete(false)}
-        onConfirm={() => change(deleting, 'DELETE', deleting.length === 1 ? `${deleting[0]!.title} deleted` : `${count(deleting)} deleted`)}
+        onConfirm={() => remove(deleting)}
         title={deleting.length === 1 ? `Delete ${deleting[0]!.title}?` : `Delete ${count(deleting)}?`}
         confirmLabel="Delete"
-        description={`${money(totalOf(deleting))} will be removed from this event and from everyone's balances. This cannot be undone. The Activity Log keeps the details.`}
+        description={`${money(totalOf(deleting))} will be removed from this event and from everyone's balances. The Activity Log keeps the details.`}
         requiredText={deleting.length > 1 ? 'delete' : undefined}
       />
     </div>

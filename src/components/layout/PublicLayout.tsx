@@ -9,7 +9,7 @@ export default function PublicLayout() {
       {/* The login page says it next to the buttons that need it. */}
       {pathname !== '/login' && <OfflineNotice />}
       <main className="flex flex-1 items-center justify-center p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
-        <div className="w-full max-w-5xl"><Outlet /></div>
+        <div className="page w-full max-w-5xl"><Outlet /></div>
       </main>
     </div>
   )

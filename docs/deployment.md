@@ -54,6 +54,7 @@ pnpm install --frozen-lockfile
 pnpm check
 pnpm exec playwright install chromium firefox webkit
 pnpm test:e2e
+pnpm test:installed
 pnpm preview
 ```
 
@@ -61,7 +62,7 @@ pnpm preview
 
 The published app is built with the values in `.env.production`: the Supabase URL and the publishable key, which are public in every visitor's browser. **If you copied this project, replace both with your own first**, because they take priority over `.env` in a build. Never add a secret key to that file. A `VITE_*` build variable set at the host, such as Cloudflare's **Settings → Build → Variables and secrets**, takes priority over the file. A build without these values stops with an error, so the published version stays in place.
 
-Vite embeds `VITE_*` variables at build time. Rebuild when changing the Supabase project. The app caches its shell through a service worker and prompts before installing a new version. Trips are saved on the device while online, and most changes made offline are sent when the app is next open with a connection. See [Offline use](architecture.md#offline-use) for what still needs internet.
+Vite embeds `VITE_*` variables at build time. Rebuild when changing the Supabase project. The app caches its shell through a service worker and prompts before installing a new version. Trips are saved on the device while online, and most changes made offline are sent when there is a connection again: in Chrome and Edge also while the app is closed, elsewhere when it is next open. See [Offline use](architecture.md#offline-use) for what still needs internet.
 
 If a saved version cannot start, a small script in `index.html` removes the saved app files and loads the newest version from the server. It tries once by itself, then shows a **Try again** button. Trips, waiting changes and the login stay on the device.
 

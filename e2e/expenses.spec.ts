@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
 import { sampleTrip, tripId } from './fixtures'
-import { setup } from './mock-app'
+import { setup, syncButton } from './mock-app'
 
 const url = `/trips/${tripId}/expenses`
 const [villa, dinner, transfers, boat] = sampleTrip.expenses.map(expense => expense.id) as [string, string, string, string]
@@ -255,10 +255,10 @@ test('changes to several expenses made offline are sent once after reconnecting'
   await bar.getByRole('button', { name: 'Category' }).click()
   await page.getByRole('menuitem', { name: 'Travel' }).click()
   await expect(row(page, villa).getByText('Travel · Paid by Aarav + 1 more')).toBeVisible()
-  await expect(page.getByRole('region', { name: 'Sync status' })).toContainText('3 changes are waiting to sync')
+  await expect(syncButton(page)).toHaveAccessibleName('Sync: Offline, 3 changes not sent')
   expect(writes).toHaveLength(0)
   await context.setOffline(false)
-  await expect(page.getByRole('region', { name: 'Sync status' })).toHaveCount(0)
+  await expect(syncButton(page)).toHaveAccessibleName('Sync: All saved')
   await expect.poll(() => writes.map(write => write.p_expense_id).sort()).toEqual([villa, dinner, boat])
   expect(trip.expenses.map(expense => expense.version)).toEqual([2, 2, 1, 2])
 })

@@ -1,3 +1,4 @@
+import { submitWithUndo } from '@/lib/offline/outbox'
 import { useQueuedMutation } from '@/lib/offline/useQueuedMutation'
 
 export function useAddMemberGroup() {
@@ -10,6 +11,4 @@ export function useUpdateMemberGroup() {
   }))
 }
 
-export function useDeleteMemberGroup() {
-  return useQueuedMutation(({ groupId }: { groupId: string, tripId: string }) => ({ kind: 'group.delete', id: groupId }))
-}
+export const deleteMemberGroup = (tripId: string, groupId: string) => submitWithUndo(tripId, [{ kind: 'group.delete', id: groupId }])

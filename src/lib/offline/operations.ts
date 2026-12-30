@@ -38,11 +38,18 @@ export interface OutboxEntry {
   tripId: string
   operation: Operation
   createdAt: string
-  status: 'pending' | 'failed'
+  /** Not sent before this moment, so a deletion can still be taken back. Shown on the page at once. */
+  sendAfter?: number
+  /** `sent` is only used by the service worker: the server has it, but the saved copy of the event on this device does not yet. */
+  status: 'pending' | 'failed' | 'sent'
   attempts: number
   error?: string
   conflict?: boolean
 }
+
+export const UNDO_MS = 7_000
+/** A clock that was turned back must not hold a change for hours. */
+export const isHeld = (entry: OutboxEntry, now = Date.now()) => !!entry.sendAfter && entry.sendAfter > now && entry.sendAfter <= now + UNDO_MS
 
 const upsert = <T extends { id: string }>(list: T[], item: T) =>
   list.some(existing => existing.id === item.id) ? list.map(existing => existing.id === item.id ? item : existing) : [...list, item]
@@ -137,7 +144,7 @@ export function activeEntries(entries: OutboxEntry[]): OutboxEntry[] {
 
 export function applyEntries(trip: TripDetails, entries: OutboxEntry[]): TripDetails {
   // An event that was refused exists only here, so everything in it stays visible until the person decides.
-  const own = entries.filter(entry => entry.tripId === trip.id).map(entry => entry.operation.kind === 'trip.create' ? { ...entry, status: 'pending' as const } : entry)
+  const own = entries.filter(entry => entry.tripId === trip.id).map(entry => entry.status === 'sent' || entry.operation.kind === 'trip.create' ? { ...entry, status: 'pending' as const } : entry)
   return activeEntries(own).reduce((result, entry) => applyOperation(result, entry), trip)
 }
 

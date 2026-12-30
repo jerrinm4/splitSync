@@ -1,6 +1,6 @@
 import { memo } from 'react'
 import { Link } from '@tanstack/react-router'
-import { CheckCircle2, ChevronDown, Clock, History, Pencil, Trash2 } from 'lucide-react'
+import { CheckCircle2, ChevronDown, Clock, CopyPlus, History, Pencil, Trash2 } from 'lucide-react'
 import { ExpenseDetails } from '@/components/expenses/ExpenseDetails'
 import { ExpenseLine } from '@/components/expenses/ExpenseLine'
 import { ReceiptViewer } from '@/components/expenses/ReceiptViewer'
@@ -10,8 +10,8 @@ import type { TripAccess } from '@/lib/permissions'
 import { cn } from '@/lib/utils'
 import type { Expense, TripDetails } from '@/types/trip'
 
-// Rows outside the screen are not drawn until they are scrolled to.
-const ROW = '[content-visibility:auto] [contain-intrinsic-size:auto_4rem]'
+// Rows outside the screen are not drawn until they are scrolled to. Until then they count as this high, the height of most rows on a phone.
+const ROW = '[content-visibility:auto] [contain-intrinsic-size:auto_4.25rem]'
 
 interface ExpenseRowProps {
   trip: TripDetails
@@ -62,6 +62,9 @@ export const ExpenseRow = memo(function ExpenseRow({ trip, expense, access, show
           </Button>}
           {canEdit && <Button variant="outline" size="sm" disabled={busy} onClick={() => onMark(expense)}>
             {estimated ? <><CheckCircle2 /> Mark as paid</> : <><Clock /> Mark estimated</>}
+          </Button>}
+          {access.can('expenses.add') && <Button variant="outline" size="sm" asChild>
+            <Link to="/trips/$tripId/expenses/new" params={{ tripId: trip.id }} search={{ copy: expense.id }} onClick={place}><CopyPlus /> Add again</Link>
           </Button>}
           <Button variant="outline" size="sm" asChild>
             <Link to="/trips/$tripId/activity" params={{ tripId: trip.id }} search={{ expense: expense.id }} onClick={place}><History /> History</Link>

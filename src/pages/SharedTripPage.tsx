@@ -9,6 +9,7 @@ import { ThemeMenu } from '@/components/layout/ThemeMenu'
 import { MemberLine } from '@/components/members/MemberLine'
 import { SharedLinkStatus } from '@/components/shared/SharedLinkStatus'
 import { EmptyState } from '@/components/ui/empty-state'
+import { Hero, HeroAmount, HeroFigures, HeroLabel, type HeroFigure } from '@/components/ui/hero'
 import { Segmented } from '@/components/ui/segmented'
 import { useSharedLink } from '@/features/trips/hooks/useSharedLink'
 import { useSharedTrip } from '@/features/trips/hooks/useSharedTrip'
@@ -136,12 +137,12 @@ export default function SharedTripPage() {
   // Everything people put in: through the wallet, or by paying an expense themselves.
   const collected = trip.fund_transactions.filter(fund => fund.transaction_type === 'ADD').reduce((sum, fund) => sum + fund.amount_paise, 0)
     + totalOf(paid.filter(expense => expense.payment_source !== 'TRIP_WALLET'))
-  const figures: [string, string][] = [
-    ['Per person', perPerson(spent)],
-    ...(trip.show_estimated_per_head !== false && cost > 0 ? [['Per person, expected', perPerson(cost)] as [string, string]] : []),
-    ...(estimated > 0 ? [['Estimated', round(estimated)] as [string, string]] : []),
-    ['Collected', round(collected)],
-    ['In the wallet', round(calculateWalletBalance(trip.expenses, trip.fund_transactions))],
+  const figures: HeroFigure[] = [
+    { label: 'Per person', value: perPerson(spent) },
+    ...(trip.show_estimated_per_head !== false && cost > 0 ? [{ label: 'Expected each', value: perPerson(cost) }] : []),
+    ...(estimated > 0 ? [{ label: 'Estimated', value: round(estimated) }] : []),
+    { label: 'Collected', value: round(collected) },
+    { label: 'In the wallet', value: round(calculateWalletBalance(trip.expenses, trip.fund_transactions)) },
   ]
   const dates = trip.start_date && [trip.start_date, trip.end_date].filter(day => !!day).map(day => format(fromDateOnly(day!), 'd MMM yyyy')).join(' – ')
 
@@ -156,15 +157,13 @@ export default function SharedTripPage() {
         <ThemeMenu fallback="light" />
       </div>
 
-      <section aria-label="Totals" className="hero space-y-4 rounded-3xl p-5">
+      <Hero label="Totals">
         <div>
-          <p className="text-sm font-medium">Spent</p>
-          <p className="mt-1 text-4xl font-extrabold tracking-tight tabular-nums">{round(spent)}</p>
+          <HeroLabel>Spent</HeroLabel>
+          <HeroAmount>{round(spent)}</HeroAmount>
         </div>
-        <dl className="grid grid-cols-2 gap-x-4 gap-y-3 border-t border-[hsl(var(--hero-foreground)/0.25)] pt-4 sm:grid-cols-3">
-          {figures.map(([label, value]) => <div key={label} className="min-w-0"><dt className="text-xs opacity-90">{label}</dt><dd className="font-bold tabular-nums">{value}</dd></div>)}
-        </dl>
-      </section>
+        <HeroFigures figures={figures} />
+      </Hero>
 
       <Segmented label="What to show" value={view} onChange={setView} options={[
         { value: 'EXPENSES', label: `Expenses (${expenses.length})` }, { value: 'MEMBERS', label: `Members (${members.length})` },

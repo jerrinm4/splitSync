@@ -97,7 +97,7 @@ export function CashCard({ trip, access, memberId }: { trip: TripDetails; access
 
   return (
     <Card className="p-4 md:p-5"><section aria-labelledby="money-with-people">
-      <SectionTitle id="money-with-people" action={canGive && <Button variant="outline" size="sm" className="shrink-0" onClick={() => setMove({ type: 'GIVE' })}><HandCoins /> Give money</Button>}>Money with people</SectionTitle>
+      <SectionTitle id="money-with-people" action={canGive && <Button variant="outline" size="sm" className="shrink-0" onClick={() => setMove({ type: 'GIVE' })}><HandCoins /> <span>Give<span className="max-[359px]:sr-only"> money</span></span></Button>}>Money with people</SectionTitle>
       {people.length === 0
         ? <p className="mt-2 text-sm text-muted-foreground">Give wallet money to someone who buys for the event. You then see what they spent and what is left.</p>
         : <ul className="mt-2 divide-y divide-border">

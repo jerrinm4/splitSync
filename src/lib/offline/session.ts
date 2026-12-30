@@ -1,5 +1,6 @@
 import type { User } from '@supabase/supabase-js'
-import { authStorageKey, supabase } from '@/lib/supabase'
+import { supabase } from '@/lib/supabase'
+import { authStorageKey } from '@/lib/supabase-settings'
 
 const USER_KEY = 'splitsync-user'
 

@@ -1,19 +1,17 @@
 import { useMemo, useSyncExternalStore } from 'react'
-import { createStore, del, set, values } from 'idb-keyval'
 import type { QueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import type { Trip, TripDetails, UpiSettings } from '@/types/trip'
-import { activeEntries, applyOperation, creationOf, needsAnswer, newTrip, relatedEntries, type Operation, type OutboxEntry } from './operations'
-import { SendError, sendOperation } from './send'
+import { activeEntries, applyOperation, creationOf, isHeld, needsAnswer, newTrip, relatedEntries, UNDO_MS, type Operation, type OutboxEntry } from './operations'
+import { attempt, deleteEntry, OUTBOX, readEntries, writeEntry } from './queue'
 import { lastUserId } from './session'
 
 const REPLY_WAIT_MS = 10_000
 const QUICK_RETRY_MS = 3_000
-const MAX_SERVER_FAILURES = 5
 const RETRY_EVERY_MS = 30_000
 
 const listeners = new Set<() => void>()
-const channel = typeof BroadcastChannel === 'undefined' ? undefined : new BroadcastChannel('splitsync-outbox')
+const channel = typeof BroadcastChannel === 'undefined' ? undefined : new BroadcastChannel(OUTBOX)
 let entries: OutboxEntry[] = []
 let queryClient: QueryClient | undefined
 let running: Promise<void> | undefined
@@ -24,8 +22,8 @@ let misses = 0
 let quickRetry: ReturnType<typeof setTimeout> | undefined
 // Some private windows block storage. Online saving must still work there.
 let storageWorks = typeof indexedDB !== 'undefined'
-let openedStore: ReturnType<typeof createStore> | undefined
-const store = () => openedStore ??= createStore('splitsync-outbox', 'entries')
+let holdTimer: ReturnType<typeof setTimeout> | undefined
+let worker: SyncRegistration | undefined
 
 function show(next: OutboxEntry[]) {
   entries = next
@@ -35,8 +33,7 @@ function show(next: OutboxEntry[]) {
 async function readAll() {
   if (!storageWorks) return
   try {
-    const saved = await values<OutboxEntry>(store())
-    show(saved.sort((a, b) => a.order - b.order))
+    show(await readEntries())
   } catch (error) {
     storageWorks = false
     console.error('Offline storage is unavailable', error)
@@ -44,14 +41,14 @@ async function readAll() {
 }
 
 async function save(entry: OutboxEntry) {
-  if (storageWorks) await set(entry.id, entry, store())
+  if (storageWorks) await writeEntry(entry)
   else if (!navigator.onLine) throw new Error('This browser does not allow saving offline. Reconnect and try again.')
   show([...entries.filter(item => item.id !== entry.id), entry].sort((a, b) => a.order - b.order))
   channel?.postMessage('changed')
 }
 
 async function remove(ids: string[]) {
-  if (storageWorks) for (const id of ids) await del(id, store())
+  if (storageWorks) for (const id of ids) await deleteEntry(id)
   show(entries.filter(entry => !ids.includes(entry.id)))
   channel?.postMessage('changed')
 }
@@ -108,8 +105,9 @@ function setDelayed(value: boolean) {
 /** The first miss is tried again quietly; phones often lose one request when they change network. */
 function missed() {
   misses += 1
+  sendWhenClosed()
   if (misses > 1) setDelayed(true)
-  else quickRetry = setTimeout(() => { flushOutbox().catch(error => console.error('Sync failed', error)) }, QUICK_RETRY_MS)
+  else quickRetry = setTimeout(flushSoon, QUICK_RETRY_MS)
 }
 
 async function watchSlow<T>(work: Promise<T>): Promise<T> {
@@ -117,8 +115,19 @@ async function watchSlow<T>(work: Promise<T>): Promise<T> {
   try { return await work } finally { clearTimeout(timer) }
 }
 
+const flushSoon = () => { flushOutbox().catch(error => console.error('Sync failed', error)) }
+
+/** What the service worker sent while the app was closed only has to be added to the saved copy. */
+async function settleSent() {
+  for (const entry of mine().filter(item => item.status === 'sent')) {
+    await settle(entry)
+    refresh(entry.tripId)
+  }
+}
+
 async function sendAll() {
   await readAll()
+  await settleSent()
   if (!activeEntries(mine()).length) return setDelayed(false)
   if (!navigator.onLine) return
   const { data: { session } } = await watchSlow(supabase.auth.getSession())
@@ -128,22 +137,21 @@ async function sendAll() {
     for (;;) {
       const entry = activeEntries(mine())[0]
       if (!entry) return
-      try {
-        await watchSlow(sendOperation(entry))
-        await settle(entry)
-        touched.add(entry.tripId)
-        setDelayed(false)
-      } catch (error) {
-        const failure = error instanceof SendError ? error : new SendError(error instanceof Error ? error.message : 'The change could not be saved.', 'later', false, true)
-        const attempts = entry.attempts + (failure.offline ? 0 : 1)
-        if (failure.outcome === 'later' && attempts < MAX_SERVER_FAILURES) {
-          if (attempts !== entry.attempts) await save({ ...entry, attempts })
-          return missed()
-        }
-        await save({ ...entry, attempts, status: 'failed', error: failure.message, conflict: failure.conflict })
-        touched.add(entry.tripId)
-        setDelayed(false)
+      // Later changes wait behind one that can still be undone, because they may depend on it.
+      if (isHeld(entry)) {
+        clearTimeout(holdTimer)
+        holdTimer = setTimeout(flushSoon, entry.sendAfter! - Date.now() + 50)
+        return
       }
+      const result = await watchSlow(attempt(entry, supabase))
+      if (result.status === 'pending') {
+        if (result.attempts !== entry.attempts) await save(result)
+        return missed()
+      }
+      if (result.status === 'sent') await settle(entry)
+      else await save(result)
+      touched.add(entry.tripId)
+      setDelayed(false)
     }
   } finally { touched.forEach(refresh) }
 }
@@ -152,22 +160,67 @@ async function sendAll() {
 export async function flushOutbox(): Promise<void> {
   // A change saved during a running pass may have been missed by it, so look once more afterwards.
   while (running) await running.catch(() => undefined)
-  running = (navigator.locks ? navigator.locks.request('splitsync-outbox', sendAll) : sendAll()).then(() => undefined).finally(() => { running = undefined })
+  running = (navigator.locks ? navigator.locks.request(OUTBOX, sendAll) : sendAll()).then(() => undefined).finally(() => { running = undefined })
   return running
+}
+
+const newEntry = (tripId: string, operation: Operation, sendAfter?: number): OutboxEntry => {
+  const userId = lastUserId()
+  if (!userId) throw new Error('Sign in again to save this change.')
+  return {
+    id: crypto.randomUUID(), order: Math.max(Date.now(), (entries.at(-1)?.order ?? 0) + 1), userId, tripId, operation,
+    createdAt: new Date().toISOString(), ...(sendAfter && { sendAfter }), status: 'pending', attempts: 0,
+  }
+}
+
+interface SyncRegistration extends ServiceWorkerRegistration { /** Chrome and Edge only, so TypeScript leaves it out. */ sync?: { register(tag: string): Promise<void> } }
+/** Asks the browser to wake the service worker (src/sw.ts) when there is internet, also after the app is closed. Where that is not possible, changes are sent the next time the app opens. */
+function sendWhenClosed() {
+  if (!storageWorks || !activeEntries(mine()).length) return
+  // Asked at every save, because a page that is closed at once has no time for it anymore. Nothing may be waited for before this call.
+  worker?.sync?.register(OUTBOX).catch(() => { /* Turned off by the person or the browser. */ })
+}
+
+/** The next change takes the place of the Undo button, so what could be undone is sent now and holds up nothing. */
+async function release() {
+  for (const entry of mine().filter(item => isHeld(item))) await save({ ...entry, sendAfter: undefined })
+}
+
+/**
+ * Deletes on this device at once, and on the server a few seconds later. The result takes it back: false means it was too late.
+ * When the app is closed before that, the service worker sends it, or the app does the next time.
+ */
+export async function submitWithUndo(tripId: string, operations: Operation[]): Promise<() => Promise<boolean>> {
+  await release()
+  // Without storage it would be lost when the page closes, so it is sent right away.
+  const sendAfter = storageWorks ? Date.now() + UNDO_MS : undefined
+  const ids: string[] = []
+  for (const operation of operations) {
+    const entry = newEntry(tripId, operation, sendAfter)
+    await save(entry)
+    ids.push(entry.id)
+  }
+  sendWhenClosed()
+  flushSoon()
+  return async () => {
+    const waiting = entries.filter(entry => ids.includes(entry.id) && entry.status !== 'sent')
+    // Offline nothing has left this device yet, however long ago it was.
+    if (waiting.length !== ids.length || (navigator.onLine && !waiting.every(entry => isHeld(entry)))) return false
+    await remove(ids)
+    void flushOutbox()
+    return true
+  }
 }
 
 /**
  * Saves a change on this device, then sends it. The server is far away, so most changes do not keep the person waiting:
- * a refusal shows up in SyncStatus. With `wait` this resolves once the change is sent, or safely waiting after 10 seconds, and throws if it is refused.
+ * a refusal shows up as a message and in the sync button. With `wait` this resolves once the change is sent, or safely waiting after 10 seconds, and throws if it is refused.
  */
 export async function submitOperation(tripId: string, operation: Operation, wait = needsAnswer(operation)): Promise<'sent' | 'waiting'> {
-  const userId = lastUserId()
-  if (!userId) throw new Error('Sign in again to save this change.')
-  const entry: OutboxEntry = {
-    id: crypto.randomUUID(), order: Math.max(Date.now(), (entries.at(-1)?.order ?? 0) + 1), userId, tripId, operation,
-    createdAt: new Date().toISOString(), status: 'pending', attempts: 0,
-  }
+  const entry = newEntry(tripId, operation)
   await save(entry)
+  await release()
+  sendWhenClosed()
   if (!navigator.onLine) return 'waiting'
   const sending = flushOutbox().catch(error => { console.error('Sync failed', error) })
   // Without storage the change lives only in this page, so do not say it is saved too early.
@@ -215,15 +268,17 @@ export const discardAll = (userId: string) => remove(entries.filter(entry => ent
 
 export const discardForTrip = (tripId: string) => remove(entries.filter(entry => entry.tripId === tripId).map(entry => entry.id))
 
-export async function startOutbox(client: QueryClient) {
+/** `restored` is when the saved copy of the events is loaded. Changes that were sent while the app was closed are added to it. */
+export async function startOutbox(client: QueryClient, restored?: Promise<void>) {
   queryClient = client
-  const flush = () => { flushOutbox().catch(error => console.error('Sync failed', error)) }
-  window.addEventListener('online', flush)
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') flush() })
-  channel?.addEventListener('message', () => { void readAll() })
-  setInterval(() => { if (navigator.onLine && activeEntries(mine()).length) flush() }, RETRY_EVERY_MS)
-  supabase.auth.onAuthStateChange((_event, session) => { if (session) setTimeout(flush) })
-  await readAll()
+  void navigator.serviceWorker?.ready.then(registration => { worker = registration })
+  window.addEventListener('online', flushSoon)
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') flushSoon(); else sendWhenClosed() })
+  channel?.addEventListener('message', () => { void readAll().then(() => { if (mine().some(entry => entry.status === 'sent')) flushSoon() }) })
+  setInterval(() => { if (navigator.onLine && activeEntries(mine()).length) flushSoon() }, RETRY_EVERY_MS)
+  await Promise.all([readAll(), restored])
+  await settleSent()
+  supabase.auth.onAuthStateChange((_event, session) => { if (session) setTimeout(flushSoon) })
   ready = true
   show(entries)
 }

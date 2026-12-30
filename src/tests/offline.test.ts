@@ -1,6 +1,7 @@
+import { AuthRetryableFetchError, type SupabaseClient } from '@supabase/supabase-js'
 import { QueryClient } from '@tanstack/react-query'
 import { act, renderHook } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { OutboxEntry, Operation } from '@/lib/offline/operations'
 import type { TripDetails } from '@/types/trip'
 
@@ -24,6 +25,7 @@ vi.mock('@/lib/offline/send', async importOriginal => ({ ...await importOriginal
 const { activeEntries, applyEntries, applyOperation, describeOperation, localTrip } = await import('@/lib/offline/operations')
 const { SendError, toSendError } = await import('@/lib/offline/send')
 const outbox = await import('@/lib/offline/outbox')
+const { sendWhileClosed } = await import('@/lib/offline/send-closed')
 const { saveUser } = await import('@/lib/offline/session')
 
 const online = (value: boolean) => vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(value)
@@ -38,7 +40,7 @@ const trip = {
 const entry = (operation: Operation, values: Partial<OutboxEntry> = {}): OutboxEntry =>
   ({ id: 'request-1', order: 1, userId: 'user-1', tripId: 'trip-1', operation, createdAt: '2026-12-27T10:00:00Z', status: 'pending', attempts: 0, ...values })
 const edit = (title: string, expectedVersion = 3): Operation => ({ kind: 'expense.update', id: 'e1', fields: { ...fields, title }, expectedVersion })
-const queue = () => [...saved.values()] as OutboxEntry[]
+const queue = () => ([...saved.values()] as OutboxEntry[]).sort((a, b) => a.order - b.order)
 
 const client = new QueryClient()
 await outbox.startOutbox(client)
@@ -235,5 +237,128 @@ describe('waiting changes', () => {
     expect(toSendError({ message: 'Unavailable' }, 503)).toMatchObject({ outcome: 'later', offline: false })
     expect(toSendError({ message: 'Changed', code: '40001' }, 500)).toMatchObject({ outcome: 'rejected', conflict: true })
     expect(toSendError({ message: 'Bad split', code: 'P0001' }, 400)).toMatchObject({ outcome: 'rejected', conflict: false })
+  })
+})
+
+describe('taking a deletion back', () => {
+  beforeEach(() => { vi.useFakeTimers() })
+  afterEach(() => { vi.useRealTimers() })
+  const remove = (id = 'e1'): Operation => ({ kind: 'expense.delete', id, title: 'Dinner', expectedVersion: 3 })
+  const later = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+  const kinds = () => send.mock.calls.map(([sent]) => sent.operation.kind)
+
+  it('sends nothing when it is taken back in time', async () => {
+    const undo = await outbox.submitWithUndo('trip-1', [remove(), remove('e2')])
+    expect(queue()).toHaveLength(2)
+    expect(applyEntries(trip, queue()).expenses).toEqual([])
+    await later(5000)
+    expect(await undo()).toBe(true)
+    await later(20_000)
+    expect(queue()).toEqual([])
+    expect(send).not.toHaveBeenCalled()
+  })
+  it('sends it once after that, and then says it is too late', async () => {
+    const undo = await outbox.submitWithUndo('trip-1', [remove()])
+    await later(6500)
+    expect(send).not.toHaveBeenCalled()
+    await later(1000)
+    expect(kinds()).toEqual(['expense.delete'])
+    expect(await undo()).toBe(false)
+    expect(queue()).toEqual([])
+  })
+  it('can be taken back without internet, however long ago it was', async () => {
+    online(false)
+    const undo = await outbox.submitWithUndo('trip-1', [remove()])
+    await later(60_000)
+    expect(await undo()).toBe(true)
+    online(true)
+    await outbox.flushOutbox()
+    expect(send).not.toHaveBeenCalled()
+  })
+  it('is sent at once, and first, when something else is changed', async () => {
+    const undo = await outbox.submitWithUndo('trip-1', [remove()])
+    await outbox.submitOperation('trip-1', { kind: 'member.create', id: 'm2', name: 'Rohan' })
+    await later(0)
+    expect(kinds()).toEqual(['expense.delete', 'member.create'])
+    expect(await undo()).toBe(false)
+  })
+  it('is sent at once when something else is deleted, which can then be taken back', async () => {
+    const first = await outbox.submitWithUndo('trip-1', [remove()])
+    const second = await outbox.submitWithUndo('trip-1', [remove('e2')])
+    await later(0)
+    expect(send.mock.calls.map(([sent]) => sent.operation.id)).toEqual(['e1'])
+    expect([await first(), await second()]).toEqual([false, true])
+  })
+  it('is still sent after the app was closed in between', async () => {
+    saved.set('left', entry(remove(), { id: 'left', sendAfter: Date.now() + 4000 }))
+    await outbox.flushOutbox()
+    expect(send).not.toHaveBeenCalled()
+    await later(4100)
+    expect(kinds()).toEqual(['expense.delete'])
+  })
+  it('is not held for hours when the clock was turned back', async () => {
+    saved.set('left', entry(remove(), { id: 'left', sendAfter: Date.now() + 3_600_000 }))
+    await outbox.flushOutbox()
+    expect(kinds()).toEqual(['expense.delete'])
+  })
+})
+
+describe('sending while the app is closed', () => {
+  const signedIn = (id = 'user-1') => ({ auth: { getSession: async () => ({ data: { session: { user: { id } } }, error: null }) } }) as unknown as SupabaseClient
+  const add = (id: string, order: number, values: Partial<OutboxEntry> = {}) => saved.set(`request-${id}`, entry({ kind: 'expense.create', id, fields }, { id: `request-${id}`, order, ...values }))
+
+  it('sends in order and leaves the changes marked, so the app can add them to its saved copy', async () => {
+    add('e3', 2); add('e2', 1)
+    await sendWhileClosed(signedIn())
+    expect(send.mock.calls.map(([sent]) => sent.operation.id)).toEqual(['e2', 'e3'])
+    expect(queue().map(item => item.status)).toEqual(['sent', 'sent'])
+    // Until then the page shows them like any other change.
+    expect(applyEntries(trip, queue()).expenses.map(expense => expense.id)).toEqual(['e1', 'e2', 'e3'])
+
+    // The app opens without internet: nothing is sent again, and nothing is missing.
+    online(false)
+    send.mockClear()
+    await outbox.flushOutbox()
+    expect(send).not.toHaveBeenCalled()
+    expect(queue()).toEqual([])
+    expect(client.getQueryData<TripDetails>(['trips', 'trip-1'])?.expenses.map(expense => expense.id)).toEqual(['e1', 'e2', 'e3'])
+  })
+  it('sends only what belongs to the person who is signed in', async () => {
+    add('e2', 1, { userId: 'user-2' }); add('e3', 2)
+    await sendWhileClosed(signedIn())
+    expect(queue().map(item => [item.operation.id, item.status])).toEqual([['e2', 'pending'], ['e3', 'sent']])
+  })
+  it('asks to be called again when there is no answer, and keeps the order', async () => {
+    add('e2', 1); add('e3', 2)
+    send.mockRejectedValueOnce(new SendError('Failed to fetch', 'later', false, true))
+    await expect(sendWhileClosed(signedIn())).rejects.toThrow()
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(queue().map(item => item.status)).toEqual(['pending', 'pending'])
+  })
+  it('keeps a refused change for the person to decide, and sends the rest', async () => {
+    add('e2', 1); add('e3', 2)
+    send.mockRejectedValueOnce(new SendError('Category must belong to this trip', 'rejected'))
+    await sendWhileClosed(signedIn())
+    expect(queue()).toMatchObject([{ status: 'failed', error: 'Category must belong to this trip' }, { status: 'sent' }])
+  })
+  it('does nothing after signing out, and tries again later when the login could not be renewed', async () => {
+    add('e2', 1)
+    const answer = (error: unknown) => ({ auth: { getSession: async () => ({ data: { session: null }, error }) } }) as unknown as SupabaseClient
+    await sendWhileClosed(answer(null))
+    await expect(sendWhileClosed(answer(new AuthRetryableFetchError('Failed to fetch', 0)))).rejects.toThrow()
+    expect(send).not.toHaveBeenCalled()
+    expect(queue()).toMatchObject([{ status: 'pending' }])
+  })
+  it('waits until a deletion can no longer be taken back', async () => {
+    vi.useFakeTimers()
+    try {
+      saved.set('left', entry({ kind: 'expense.delete', id: 'e1', title: 'Dinner' }, { id: 'left', sendAfter: Date.now() + 4000 }))
+      const sending = sendWhileClosed(signedIn())
+      await vi.advanceTimersByTimeAsync(3900)
+      expect(send).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(300)
+      await sending
+      expect(send).toHaveBeenCalledOnce()
+    } finally { vi.useRealTimers() }
   })
 })

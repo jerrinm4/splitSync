@@ -11,7 +11,7 @@ import { useToast } from '@/hooks/use-toast'
 
 export default function AddExpensePage() {
   const { tripId } = useParams({ strict: false }) as { tripId: string }
-  const search = useSearch({ strict: false }) as { prefillMemberId?: string; cashMemberId?: string }
+  const search = useSearch({ strict: false }) as { prefillMemberId?: string; cashMemberId?: string; copy?: string }
   const { data: trip, isLoading, refetch } = useTrip(tripId)
   const access = useTripAccess(trip)
   const addExpense = useAddExpense()
@@ -28,5 +28,5 @@ export default function AddExpensePage() {
     toast({ title: 'Expense added successfully' })
     goBack()
   }
-  return <ExpenseForm trip={trip} prefillMemberId={search.prefillMemberId} cashMemberId={search.cashMemberId} onSubmit={save} onCancel={goBack} submitLabel="Save Expense" pageTitle="Add Expense" />
+  return <ExpenseForm key={search.copy} trip={trip} copyFrom={trip.expenses.find(expense => expense.id === search.copy)} prefillMemberId={search.prefillMemberId} cashMemberId={search.cashMemberId} onSubmit={save} onCancel={goBack} submitLabel="Save Expense" pageTitle="Add Expense" />
 }

@@ -6,7 +6,7 @@ import { router } from './router'
 import { BrandMark } from '@/components/layout/BrandMark'
 import { Toaster } from '@/components/ui/toaster'
 import { UpdatePrompt } from '@/components/layout/UpdatePrompt'
-import { persistOptions, queryClient, startOffline } from '@/lib/offline/cache'
+import { persistOptions, queryClient, savedTripsRestored, startOffline } from '@/lib/offline/cache'
 import { useOutboxReady } from '@/lib/offline/outbox'
 
 startOffline()
@@ -21,7 +21,7 @@ function SavedData({ children }: { children: ReactNode }) {
 
 export function Providers() {
   return (
-    <PersistQueryClientProvider client={queryClient} persistOptions={persistOptions}>
+    <PersistQueryClientProvider client={queryClient} persistOptions={persistOptions} onSuccess={savedTripsRestored} onError={savedTripsRestored}>
       <SavedData><RouterProvider router={router} /></SavedData>
       <Toaster />
       <UpdatePrompt />

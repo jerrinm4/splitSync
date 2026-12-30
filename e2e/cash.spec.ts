@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { PRESETS } from '../src/lib/permissions'
 import type { CashHandover } from '../src/types/trip'
 import { ownerId, sampleTrip, tripId } from './fixtures'
-import { setup } from './mock-app'
+import { setup, syncButton } from './mock-app'
 
 const [aarav, maya] = sampleTrip.trip_members.map(member => member.id) as [string, string]
 const funds = `/trips/${tripId}/funds`
@@ -206,15 +206,15 @@ test('giving money and buying work without internet and are sent in order', asyn
   await page.getByLabel('Total Amount').fill('320')
   await page.getByRole('button', { name: 'Save Expense' }).click()
   await expect(person(page)).toContainText('₹6,680left')
-  await expect(page.getByRole('region', { name: 'Sync status' })).toContainText('2 changes are waiting to sync')
-  await page.getByRole('region', { name: 'Sync status' }).getByRole('button').first().click()
+  await expect(syncButton(page)).toHaveAccessibleName('Sync: Offline, 2 changes not sent')
+  await syncButton(page).click()
   await expect(page.getByText('Give ₹7,000 to Maya')).toBeVisible()
   await page.keyboard.press('Escape')
   expect(writes).toEqual([])
 
   await context.setOffline(false)
   await expect.poll(() => writes.length).toBe(2)
-  await expect(page.getByRole('region', { name: 'Sync status' })).toHaveCount(0)
+  await expect(syncButton(page)).toHaveAccessibleName('Sync: All saved')
   // Reading in the background also uses POST, for calls named get_…
   expect(requests.filter(request => !request.includes(' get_'))).toEqual(['POST move_cash', 'POST create_expense'])
   await expect(person(page)).toContainText('₹6,680left')

@@ -16,7 +16,7 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { ConfirmModal } from '@/components/ui/confirm-modal'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { Money } from '@/components/ui/money'
+import { Hero, HeroAmount, HeroFigures, HeroLabel } from '@/components/ui/hero'
 import { PageHeader, SectionTitle } from '@/components/ui/page-header'
 import { Segmented } from '@/components/ui/segmented'
 import { PageSkeleton } from '@/components/ui/skeleton'
@@ -99,7 +99,7 @@ export default function MemberDetailPage() {
   return (
     <div className="space-y-4">
       <PageHeader back={{ label: 'Back to members', to: '/trips/$tripId/members', params: { tripId } }}
-        title={<span className="flex items-center gap-3"><Avatar name={member.name} className="h-11 w-11 text-base" /><span className="min-w-0">{member.name}</span></span>}>
+        title={<span className="flex items-center gap-3"><Avatar name={member.name} className="h-11 w-11 text-base max-[379px]:hidden" /><span className="min-w-0 max-[379px]:text-xl">{member.name}</span></span>}>
         <Button variant="outline" onClick={() => setExporting(true)} aria-label="Export PDF"><Download /> <span className="max-sm:hidden">Export PDF</span></Button>
         {(canEdit || canDelete) && <DropdownMenu>
           <DropdownMenuTrigger asChild><Button variant="outline" size="icon" aria-label="Member actions"><MoreVertical /></Button></DropdownMenuTrigger>
@@ -118,23 +118,19 @@ export default function MemberDetailPage() {
 
       <div className="grid items-start gap-4 lg:grid-cols-[23rem_minmax(0,1fr)] lg:gap-6">
         <div className="min-w-0 space-y-4">
-          <Card className="space-y-4 p-5">
-            <section aria-label="Balance">
-              <p className="text-sm font-medium text-muted-foreground">{label}</p>
-              <p className="mt-1 text-4xl font-extrabold tracking-tight"><Money paise={amount} currency={trip.currency} tone={tone === 'muted' ? 'plain' : tone} /></p>
+          <Hero label="Balance">
+            <div>
+              <HeroLabel>{label}</HeroLabel>
+              <HeroAmount tone={tone === 'muted' ? 'plain' : tone}>{money(amount)}</HeroAmount>
               <ExpectedAmount value={expected} currency={trip.currency} className="mt-2" />
-              <dl className="mt-4 grid grid-cols-3 gap-3 border-t border-border pt-4">
-                <div><dt className="text-xs text-muted-foreground">Paid</dt><dd className="font-bold tabular-nums">{money(balance.totalPaid)}</dd></div>
-                <div><dt className="text-xs text-muted-foreground">In the wallet</dt><dd className="font-bold tabular-nums">{money(balance.walletContribution)}</dd></div>
-                <div><dt className="text-xs text-muted-foreground">Share</dt><dd className="font-bold tabular-nums">{money(balance.totalOwed)}</dd></div>
-              </dl>
-            </section>
+            </div>
+            <HeroFigures figures={[{ label: 'Paid', value: money(balance.totalPaid) }, { label: 'In the wallet', value: money(balance.walletContribution) }, { label: 'Share', value: money(balance.totalOwed) }]} />
             {(canAddMoney || canWithdraw || (canAddExpense && !inactive)) && <div className="flex flex-wrap gap-2 *:flex-[1_1_8rem]">
               {canAddMoney && <Button onClick={() => setMove({ action: 'ADD', memberId })}><Plus /> Add money</Button>}
               {canWithdraw && <Button variant="outline" onClick={() => setMove({ action: 'REMOVE', memberId })}><Minus /> Withdraw</Button>}
               {canAddExpense && !inactive && <Button variant="outline" asChild><Link to="/trips/$tripId/expenses/new" params={{ tripId }} search={{ prefillMemberId: memberId }}><Receipt /> Paid an expense</Link></Button>}
             </div>}
-          </Card>
+          </Hero>
           <CashCard trip={trip} access={access} memberId={memberId} />
           <Card className="p-4 md:p-5">
             <SectionTitle>Wallet history</SectionTitle>

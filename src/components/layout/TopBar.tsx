@@ -1,10 +1,9 @@
 import type { Ref } from 'react'
 import { Link } from '@tanstack/react-router'
-import { Check, ChevronDown, LayoutGrid, Menu, Plus } from 'lucide-react'
+import { Check, ChevronDown, LayoutGrid, Plus } from 'lucide-react'
 import { EventKindIcon } from '@/components/events/EventKindPicker'
 import { BrandMark } from '@/components/layout/BrandMark'
 import { SyncButton } from '@/components/layout/SyncStatus'
-import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import type { Trip } from '@/types/trip'
 
@@ -13,10 +12,12 @@ interface TopBarProps { trips: Trip[] | undefined; trip?: Trip; menuRef: Ref<HTM
 /** Phones only. The name of the event is also the way to another one. */
 export function TopBar({ trips, trip, menuRef, onMenu, onSync }: TopBarProps) {
   return (
-    <header className="z-30 shrink-0 border-b border-border bg-card md:hidden">
+    <header className="z-30 shrink-0 border-b border-border/60 bg-card/50 md:hidden">
       <div aria-hidden="true" className="status-bar-space" />
-      <div className="flex h-14 items-center gap-1 pl-1 pr-2">
-        <Button ref={menuRef} variant="ghost" size="icon" aria-label="Open navigation" onClick={onMenu}><Menu className="!size-5" /></Button>
+      <div className="flex h-14 items-center gap-1 px-2">
+        <button ref={menuRef} type="button" aria-label="Open navigation" onClick={onMenu} className="group grid h-11 w-11 shrink-0 place-items-center rounded-full bg-foreground/5 transition hover:bg-foreground/10 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <span aria-hidden="true" className="flex w-[1.125rem] flex-col gap-[5px]"><span className="h-0.5 rounded-full bg-current" /><span className="h-0.5 w-2/3 rounded-full bg-current transition-[width] duration-300 group-hover:w-full group-active:w-full" /></span>
+        </button>
         <div className="flex min-w-0 flex-1">
           {trip ? (
             <DropdownMenu>

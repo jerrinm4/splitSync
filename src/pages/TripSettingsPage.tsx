@@ -57,7 +57,7 @@ export default function TripSettingsPage() {
       if (updatedExpenses.length) await resyncExpenses.mutateAsync({ tripId, updatedExpenses })
       toast(updatedExpenses.length
         ? { title: 'Leftover paise shared out', description: `${updatedExpenses.length} ${updatedExpenses.length === 1 ? 'expense was' : 'expenses were'} updated.` }
-        : { title: 'Already fair', description: 'No expense needed a change.' })
+        : { title: 'Already fair', description: 'No expense needed a change.', variant: 'info' })
     } catch (error) {
       toast({ title: 'The expenses were not updated', description: error instanceof Error ? error.message : undefined, variant: 'destructive' })
     }

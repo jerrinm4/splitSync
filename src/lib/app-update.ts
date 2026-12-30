@@ -61,6 +61,13 @@ function watchDownload(worker: ServiceWorker | null) {
   worker?.addEventListener('statechange', () => { if (worker.state === 'redundant' && status === 'downloading') setStatus('failed') })
 }
 
+let quietLoads = 0
+/** For parts the page can do without, such as messages. When they cannot be loaded, the page is not reloaded: something may be typed on it. */
+export async function loadQuietly<T>(load: () => Promise<T>): Promise<T> {
+  quietLoads += 1
+  try { return await load() } finally { quietLoads -= 1 }
+}
+
 let started = false
 export function startUpdates() {
   if (started) return
@@ -91,7 +98,7 @@ export function startUpdates() {
 
   // A page file from an older version is gone from the server: reload to get the current one.
   window.addEventListener('vite:preloadError', event => {
-    if (!navigator.onLine || reloadedRecently()) return
+    if (quietLoads || !navigator.onLine || reloadedRecently()) return
     event.preventDefault()
     rememberReload()
     window.location.reload()

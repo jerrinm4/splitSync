@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
 import { useResplitExpenses } from '@/features/expenses/hooks/useExpenses'
 import { useDeleteMember, useUpdateMember } from '@/features/members/hooks/useMembers'
 import { useToast } from '@/hooks/use-toast'
@@ -38,7 +39,7 @@ export function EditMemberDialog({ trip, member, onClose }: Props) {
         </DialogHeader>
         <form onSubmit={save} className="space-y-4">
           <div className="space-y-2"><Label htmlFor="editName">Name</Label><Input id="editName" value={name} onChange={event => setName(event.target.value)} required autoComplete="off" /></div>
-          <div className="space-y-2"><Label htmlFor="editNote">Note (Optional)</Label><Input id="editNote" value={note} onChange={event => setNote(event.target.value)} autoComplete="off" /></div>
+          <div className="space-y-2"><Label htmlFor="editNote">Note (Optional)</Label><Textarea id="editNote" rows={2} value={note} onChange={event => setNote(event.target.value)} autoComplete="off" /></div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
             <Button type="submit" disabled={updateMember.isPending}>{updateMember.isPending ? 'Saving...' : 'Save'}</Button>

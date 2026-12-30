@@ -1,4 +1,4 @@
-import { supabase } from '@/lib/supabase'
+import type { SupabaseClient } from '@supabase/supabase-js'
 import type { OutboxEntry, PendingReceipt } from './operations'
 
 /** `later`: no connection, no valid login or a busy server. `rejected`: the server understood and refused. */
@@ -35,7 +35,7 @@ function check(result: { error: ServerError | null; status?: number }, alreadyDo
   if (result.error && result.error.code !== alreadyDone) throw toSendError(result.error, result.status)
 }
 
-async function uploadReceipt(receipt?: PendingReceipt) {
+async function uploadReceipt(supabase: SupabaseClient, receipt?: PendingReceipt) {
   if (!receipt) return
   const { error } = await supabase.storage.from('receipts').upload(receipt.path, receipt.file, { contentType: receipt.file.type || undefined })
   const failure = error as (ServerError & { error?: string }) | null
@@ -46,13 +46,13 @@ async function uploadReceipt(receipt?: PendingReceipt) {
 const DUPLICATE = '23505'
 
 /** An update that matches no row reports success, so ask which rows changed. */
-async function updateRow(table: string, id: string, changes: object) {
+async function updateRow(supabase: SupabaseClient, table: string, id: string, changes: object) {
   const result = await supabase.from(table).update(changes).eq('id', id).select('id')
   check(result)
   if (!result.data?.length) throw new SendError(NOT_ALLOWED, 'rejected')
 }
 
-async function deleteRow(table: string, id: string, expectedVersion?: number) {
+async function deleteRow(supabase: SupabaseClient, table: string, id: string, expectedVersion?: number) {
   const request = supabase.from(table).delete().eq('id', id)
   const result = await (expectedVersion === undefined ? request : request.eq('version', expectedVersion)).select('id')
   check(result)
@@ -66,8 +66,8 @@ async function deleteRow(table: string, id: string, expectedVersion?: number) {
   }
 }
 
-/** Sends one queued change. Every call is safe to repeat if the reply was lost. */
-export async function sendOperation({ id: requestId, tripId, userId, operation: op }: OutboxEntry): Promise<void> {
+/** Sends one queued change. Every call is safe to repeat if the reply was lost. The service worker has a client of its own, so it is passed in. */
+export async function sendOperation({ id: requestId, tripId, userId, operation: op }: OutboxEntry, supabase: SupabaseClient): Promise<void> {
   switch (op.kind) {
     // The ID is made on the device, so a repeat after a lost reply finds the event that is already there.
     case 'trip.create': return check(await supabase.from('trips').insert({
@@ -75,7 +75,7 @@ export async function sendOperation({ id: requestId, tripId, userId, operation: 
     }), DUPLICATE)
     case 'expense.create':
     case 'expense.update': {
-      await uploadReceipt(op.receipt)
+      await uploadReceipt(supabase, op.receipt)
       const { fields } = op
       const values = {
         p_title: fields.title, p_amount_paise: fields.amount_paise, p_expense_date: fields.expense_date, p_payment_source: fields.payment_source,
@@ -88,7 +88,7 @@ export async function sendOperation({ id: requestId, tripId, userId, operation: 
         ? await supabase.rpc('create_expense', { ...values, p_trip_id: tripId, p_id: op.id, p_idempotency_key: requestId })
         : await supabase.rpc('update_expense', { ...values, p_expense_id: op.id, p_expected_version: op.expectedVersion ?? null, p_mutation_id: requestId }))
     }
-    case 'expense.delete': return deleteRow('expenses', op.id, op.expectedVersion)
+    case 'expense.delete': return deleteRow(supabase, 'expenses', op.id, op.expectedVersion)
     case 'fund': return check(await supabase.rpc(op.action === 'ADD' ? 'add_funds' : 'remove_funds', {
       p_trip_id: tripId, p_member_id: op.memberId, p_amount_paise: op.amountPaise, p_note: op.note, p_idempotency_key: requestId,
     }))
@@ -96,17 +96,17 @@ export async function sendOperation({ id: requestId, tripId, userId, operation: 
       p_trip_id: tripId, p_member_id: op.memberId, p_type: op.action, p_amount_paise: op.amountPaise, p_note: op.note, p_idempotency_key: requestId,
     }))
     case 'member.create': return check(await supabase.from('trip_members').insert({ id: op.id, trip_id: tripId, name: op.name, note: op.note }), DUPLICATE)
-    case 'member.update': return updateRow('trip_members', op.id, op.changes)
-    case 'member.delete': return deleteRow('trip_members', op.id)
+    case 'member.update': return updateRow(supabase, 'trip_members', op.id, op.changes)
+    case 'member.delete': return deleteRow(supabase, 'trip_members', op.id)
     case 'category.create': return check(await supabase.from('expense_categories').insert({
       id: op.id, trip_id: tripId, name: op.name, color: op.color, estimated_amount_paise: op.estimatedAmountPaise,
     }), DUPLICATE)
-    case 'category.update': return updateRow('expense_categories', op.id, op.changes)
-    case 'category.delete': return deleteRow('expense_categories', op.id)
+    case 'category.update': return updateRow(supabase, 'expense_categories', op.id, op.changes)
+    case 'category.delete': return deleteRow(supabase, 'expense_categories', op.id)
     case 'group.create': return check(await supabase.from('trip_member_groups').insert({ id: op.id, trip_id: tripId, name: op.name, member_ids: op.memberIds, amount_paise: op.amountPaise ?? null }), DUPLICATE)
-    case 'group.update': return updateRow('trip_member_groups', op.id, op.changes)
-    case 'group.delete': return deleteRow('trip_member_groups', op.id)
-    case 'trip.update': return updateRow('trips', op.id, op.changes)
+    case 'group.update': return updateRow(supabase, 'trip_member_groups', op.id, op.changes)
+    case 'group.delete': return deleteRow(supabase, 'trip_member_groups', op.id)
+    case 'trip.update': return updateRow(supabase, 'trips', op.id, op.changes)
     case 'upi.save': return check(await supabase.from('trip_upi_settings').upsert({ ...op.values, trip_id: tripId }, { onConflict: 'trip_id' }))
   }
 }

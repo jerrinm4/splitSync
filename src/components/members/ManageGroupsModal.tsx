@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useAddMemberGroup, useUpdateMemberGroup, useDeleteMemberGroup } from '@/features/members/hooks/useMemberGroups'
+import { useAddMemberGroup, useUpdateMemberGroup, deleteMemberGroup } from '@/features/members/hooks/useMemberGroups'
 import { useTripAccess } from '@/features/trips/hooks/useTripAccess'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Users, Pencil, Trash2 } from 'lucide-react'
-import { useToast } from '@/hooks/use-toast'
+import { toastWithUndo, useToast } from '@/hooks/use-toast'
 import { withAllGroup, ALL_GROUP_ID } from '@/lib/groups'
 import { amountGroupOf, moveOutOfOtherGroups } from '@/lib/expected'
 import { amountText, formatMoney, parseOptionalAmount } from '@/lib/money'
@@ -37,7 +37,6 @@ export function ManageGroupsModal({ trip, members, groups }: ManageGroupsModalPr
 
   const addGroup = useAddMemberGroup()
   const updateGroup = useUpdateMemberGroup()
-  const deleteGroup = useDeleteMemberGroup()
   const { toast } = useToast()
 
   const amountPaise = parseOptionalAmount(amount)
@@ -117,8 +116,7 @@ export function ManageGroupsModal({ trip, members, groups }: ManageGroupsModalPr
   }
 
   const handleDelete = async (groupId: string) => {
-    await deleteGroup.mutateAsync({ groupId, tripId })
-    toast({ title: 'Group deleted' })
+    toastWithUndo('Group deleted', groups.find(group => group.id === groupId)?.name, await deleteMemberGroup(tripId, groupId))
     if (editingGroupId === groupId) resetForm()
   }
 

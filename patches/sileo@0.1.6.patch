@@ -1,0 +1,66 @@
+diff --git a/dist/index.mjs b/dist/index.mjs
+index f687f84725d587b4c539fccb2f86568a9c18294d..e8f897b7bb5e5ce49187014dcf00776b3049a63d 100644
+--- a/dist/index.mjs
++++ b/dist/index.mjs
+@@ -51,9 +51,6 @@ const Icon = (_0)=>{
+         strokeLinecap: "round",
+         strokeLinejoin: "round",
+         children: [
+-            /*#__PURE__*/ jsx("title", {
+-                children: title
+-            }),
+             children
+         ]
+     }));
+@@ -494,6 +491,7 @@ const GooeyDefs = /*#__PURE__*/ memo(function GooeyDefs({ filterId, blur, width,
+     ]);
+     /* -------------------------------- Handlers -------------------------------- */ const handleEnter = useCallback((e)=>{
+         onMouseEnter == null ? void 0 : onMouseEnter(e);
++        if (autoCollapseRef.current) clearTimeout(autoCollapseRef.current);
+         if (hasDesc) setIsExpanded(true);
+     }, [
+         hasDesc,
+@@ -580,9 +578,8 @@ const GooeyDefs = /*#__PURE__*/ memo(function GooeyDefs({ filterId, blur, width,
+         exiting,
+         onDismiss
+     ]);
+-    /* --------------------------------- Render --------------------------------- */ return /*#__PURE__*/ jsxs("button", {
++    /* --------------------------------- Render --------------------------------- */ return /*#__PURE__*/ jsxs("div", {
+         ref: buttonRef,
+-        type: "button",
+         "data-sileo-toast": true,
+         "data-ready": ready,
+         "data-expanded": open,
+@@ -594,6 +591,8 @@ const GooeyDefs = /*#__PURE__*/ memo(function GooeyDefs({ filterId, blur, width,
+         style: rootStyle,
+         onMouseEnter: handleEnter,
+         onMouseLeave: handleLeave,
++        onFocus: handleEnter,
++        onBlur: handleLeave,
+         onTransitionEnd: handleTransitionEnd,
+         onPointerDown: handlePointerDown,
+         children: [
+@@ -602,13 +601,11 @@ const GooeyDefs = /*#__PURE__*/ memo(function GooeyDefs({ filterId, blur, width,
+                 "data-edge": expand,
+                 children: /*#__PURE__*/ jsxs("svg", {
+                     "data-sileo-svg": true,
++                    "aria-hidden": "true",
+                     width: WIDTH,
+                     height: svgHeight,
+                     viewBox: viewBox,
+                     children: [
+-                        /*#__PURE__*/ jsx("title", {
+-                            children: "sileo notification"
+-                        }),
+                         /*#__PURE__*/ jsx(GooeyDefs, {
+                             filterId: filterId,
+                             blur: blur,
+@@ -1042,7 +1039,7 @@ function Toaster({ children, position = "top-right", offset, options, theme }) {
+                     "data-sileo-viewport": true,
+                     "data-position": pos,
+                     "data-theme": theme ? resolvedTheme : undefined,
+-                    "aria-live": "polite",
++                    "aria-label": "Notifications",
+                     style: getViewportStyle(pos),
+                     children: items.map((item)=>{
+                         var _item_fill;

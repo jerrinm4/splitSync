@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { sampleTrip, tripId } from './fixtures'
-import { setup } from './mock-app'
+import { messages, messagesReady, setup } from './mock-app'
 
 const phone = { width: 320, height: 640 }
 const url = (path = '') => `/trips/${tripId}${path}`
@@ -11,12 +11,11 @@ test('the sync button always answers whether everything is saved', async ({ page
   await page.setViewportSize(phone)
   await page.goto(url('/funds'))
   const button = page.getByRole('button', { name: /^Sync:/ })
-  const strip = page.getByRole('region', { name: 'Sync status' })
   await expect(button).toHaveAccessibleName('Sync: All saved')
-  await expect(strip).toHaveCount(0)
+  await messagesReady(page)
   await context.setOffline(true)
   await expect(button).toHaveAccessibleName('Sync: Offline')
-  await expect(strip).toContainText('You’re offline. You can keep working.')
+  await expect(messages(page).getByText('You can keep working.')).toBeVisible()
   await page.getByRole('button', { name: 'Add money' }).click()
   await page.getByLabel('Member').selectOption({ label: 'Maya' })
   await page.getByLabel('Amount (₹)').fill('750')
@@ -33,7 +32,6 @@ test('the sync button always answers whether everything is saved', async ({ page
   await expect.poll(() => writes.length).toBe(1)
   await page.keyboard.press('Escape')
   await expect(button).toHaveAccessibleName('Sync: All saved')
-  await expect(strip).toHaveCount(0)
 })
 
 test('a new expense is shared by all active people and saved with one tap', async ({ page }) => {
@@ -74,10 +72,15 @@ for (const [path, content] of [['', /^Expense \d+$/], ['/expenses', /^Expense \d
     await page.goto(url(path))
     await expect(addButton(page)).toBeVisible()
     await expect(page.getByRole('main').getByText(content).first()).toBeVisible()
-    const gap = await page.evaluate(() => {
+    const gap = await page.evaluate(async () => {
       const main = document.querySelector('main')!
       const scroller = [...main.querySelectorAll('div')].find(element => element.scrollHeight > element.clientHeight + 50)!
-      scroller.scrollTo(0, scroller.scrollHeight)
+      // Rows get their real height once they are on the screen, so the end can move a little while scrolling there.
+      for (let height = 0, tries = 0; tries < 20 && scroller.scrollHeight !== height; tries++) {
+        height = scroller.scrollHeight
+        scroller.scrollTo(0, height)
+        await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
+      }
       const last = [...scroller.querySelectorAll('li, a, button')].reduce((bottom, element) => Math.max(bottom, element.getBoundingClientRect().bottom), 0)
       return main.querySelector('[data-fab]')!.getBoundingClientRect().top - last
     })
@@ -101,7 +104,7 @@ test('the round Add button stays away from forms, selecting and people who may n
   await expect(addButton(page)).toHaveCount(0)
   trip.trip_members = []
   await page.goto(url())
-  await expect(page.getByText('Trip · 0 people')).toBeVisible()
+  await expect(page.getByText('No people yet')).toBeVisible()
   await expect(addButton(page)).toHaveCount(0)
 })
 

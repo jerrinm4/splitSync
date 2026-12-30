@@ -4,11 +4,11 @@ This audit combines automated browser checks, keyboard interaction checks, and r
 
 ## Verification status — December 30, 2026
 
-After the redesign of every page:
+After the polish of the redesign (glow cards, animated messages, floating menu, compact form, Undo, sending after the app is closed):
 
-- Unit tests: 164 passed. Database suite: all 35 migrations and access checks passed. Lint and the production build passed.
-- Chromium, Firefox and WebKit: 133 tests passed in each, on the built app; the 4 tests that need source files ran on the development server. The 2 screenshot tests are skipped by design.
-- **Offline, with the built app:** opened once online, then every page opened again from nothing without a connection at 390 and 1440 pixels. An event and a member made offline survived a reload and were each sent once after reconnecting.
+- Unit tests: 182 passed. Database suite: all 35 migrations and access checks passed. Lint and the production build passed.
+- Chromium, Firefox and WebKit: 151 tests passed in each, on the built app; the 4 tests that need source files ran on the development server. The 2 screenshot tests are skipped by design.
+- **Installed app** (`pnpm test:installed`, Chromium only): 8 tests passed, including the update from the version before this one.
 - Firefox is slow with the development server, which sends many separate files: in long runs on this computer some pages took over a minute and a few tests ran out of time. The same tests pass on the built app. CI uses the development server and tries a failed test twice more; its run must pass before a release is approved.
 - Live Supabase, real phones and screen readers remain in the release checklist.
 
@@ -32,14 +32,18 @@ Axe checks use WCAG 2 A/AA, 2.1 A/AA, 2.2 AA and best-practice tags, with no rul
 
 `e2e/ui-states.spec.ts` covers category/group/member/wallet/sharing/export dialogs, edit/delete confirmations, empty views, request failure and retry, login errors and email confirmation, PIN failure/retry, private receipt failure/retry, offline notices, and mobile navigation focus trapping and restoration. Additional checks cover member management, expanded shared summaries and activity entries, long names, mobile submit placement, and receipt preview removal/reselection.
 
-`e2e/offline-event.spec.ts` makes an event without internet, uses it, and checks that everything is sent once and in order; that a refused event holds back only what is inside it; and that it can be tried again, discarded or deleted. `e2e/redesign.spec.ts` covers the sync button and strip, the default split, saving with one tap, the round Add button (never over the last row, and hidden where it does not belong), the home screen shortcut, switching events and following the device theme.
+`e2e/offline-event.spec.ts` makes an event without internet, uses it, and checks that everything is sent once and in order; that a refused event holds back only what is inside it; and that it can be tried again, discarded or deleted. `e2e/redesign.spec.ts` covers the sync button, the default split, saving with one tap, the round Add button (never over the last row, and hidden where it does not belong), the home screen shortcut, switching events and following the device theme.
+
+`e2e/polish.spec.ts` covers the animated messages (above an open pop-up, on the screen from the first moment, one at a time, Undo in time and too late), Settle, adding an expense again, the custom split and the menu. It also opens every page, the selection bar and the pop-ups at 320, 360, 390, 412 and 430 pixels and fails when a button, tab, chip or amount needs a second line.
+
+`e2e-installed/installed.spec.ts` uses the built app with its service worker against a small local server: every page without internet, sending after the app is closed or left, renewing the login meanwhile, no sending after signing out, and updating from an older version.
 
 `e2e/app.spec.ts` covers route protection, editing, search/CSV, JSON backup, all three PDF exports, PDF retry/pagination, shared read-only views and keyboard expansion of expense details.
 
 ## Fixes included
 
 - Redesigned every page for phones first: at least 44-pixel controls and 12-pixel text, pop-ups that rise from the bottom and stay above the keyboard, and an Add button within reach of a thumb.
-- Replaced the yellow offline bar with a calm line, and added a sync button that always answers in words, never with colour alone.
+- Removed the offline bar. A sync button in the top bar always answers in words, never with colour alone, and short messages say what changed. They are read out by screen readers and stay while the mouse or the keyboard is on them.
 - Improved text and status contrast in light/dark themes and opaque enough dialog surfaces.
 - Added names for icon buttons, filters, checkboxes and form fields; corrected heading order and page landmarks.
 - Added visible keyboard focus and a skip link. Mobile navigation now uses a focus-trapped dialog and restores focus when closed.
@@ -54,6 +58,7 @@ Axe checks use WCAG 2 A/AA, 2.1 A/AA, 2.2 AA and best-practice tags, with no rul
 pnpm exec playwright install chromium firefox webkit
 pnpm check
 pnpm test:e2e
+pnpm test:installed
 ```
 
 Run just the UI audit with `pnpm exec playwright test accessibility ui-states`. Set `PLAYWRIGHT_PORT` if port 4173 is occupied. Failures save screenshots and traces under `test-results/`; route audit findings are written under `tmp/audit/`. These folders are ignored by Git. CI uploads failure screenshots/traces.

@@ -26,14 +26,15 @@ export default defineConfig({
       // Registered in src/lib/app-update.ts.
       injectRegister: false,
       includeAssets: ['icons/favicon-196.png', 'icons/apple-icon-180.png'],
-      workbox: {
+      // The service worker is src/sw.ts. The list of files to save is put in while building.
+      strategies: 'injectManifest',
+      srcDir: 'src',
+      filename: 'sw.ts',
+      injectManifest: {
+        rollupFormat: 'iife',
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2,ttf}'],
         // Only the install screen shows these.
         globIgnores: ['screenshots/**', 'icons/mstile-*', 'icons/manifest-*'],
-        navigateFallback: '/index.html',
-        cleanupOutdatedCaches: true,
-        // Pages opened before the first install also need the saved files when the connection drops.
-        clientsClaim: true,
         // Right after publishing, a file that is not there yet can come back as the home page. With a fingerprint
         // the phone refuses it, keeps the version it has and tries again later. HTML is left out because hosts may add to it.
         manifestTransforms: [async entries => ({
