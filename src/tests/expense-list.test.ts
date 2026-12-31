@@ -40,11 +40,11 @@ describe('filtering expenses', () => {
     expect(names({ category: NO_CATEGORY }, [villa, partly])).toEqual(['Sunset dinner'])
   })
 
-  it('finds what someone bought with wallet money, still as paid by the wallet', () => {
+  it('finds what someone bought with wallet money, as paid by that person', () => {
     const bought = { ...dinner, cash_member_id: maya }
     expect(names({ search: 'maya' }, [bought, transfers])).toEqual(['Sunset dinner'])
-    expect(names({ paidBy: WALLET }, [bought, transfers])).toHaveLength(2)
-    expect(names({ paidBy: maya }, [bought, transfers])).toEqual([])
+    expect(names({ paidBy: WALLET }, [bought, transfers])).toEqual(['Airport transfers'])
+    expect(names({ paidBy: maya }, [bought, transfers])).toEqual(['Sunset dinner'])
   })
 
   it('reads the payer of an older expense from the expense itself', () => {

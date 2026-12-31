@@ -1,16 +1,17 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from '@tanstack/react-router'
-import { ArrowRight, ChevronRight, CircleCheck, Clock, Minus, MoreVertical, Pencil, Plus, QrCode, Receipt, Share2, Tag, Trash2, UserPlus, Users, Wallet } from 'lucide-react'
+import { ArrowRight, ChevronRight, CircleCheck, Clock, HandCoins, MoreVertical, Pencil, Plus, QrCode, Receipt, Share2, Tag, Trash2, UserPlus, Users, Wallet } from 'lucide-react'
 import { BalanceCard } from '@/components/events/BalanceCard'
 import { CollectionCard } from '@/components/events/CollectionCard'
 import { EditEventDialog } from '@/components/events/EditEventDialog'
 import { EventKindIcon } from '@/components/events/EventKindPicker'
+import { MoneyBoard } from '@/components/events/MoneyBoard'
 import { ShareDialog } from '@/components/events/ShareDialog'
 import { CategoryLine } from '@/components/expenses/CategoryLine'
 import { ExpenseLine } from '@/components/expenses/ExpenseLine'
 import { ManageCategoriesModal } from '@/components/expenses/ManageCategoriesModal'
+import { CashDialog, type CashMove } from '@/components/funds/CashDialog'
 import { WalletDialog, type WalletMove } from '@/components/funds/WalletDialog'
-import { WalletSplit } from '@/components/funds/WalletSplit'
 import { LoadError } from '@/components/layout/LoadError'
 import { PendingBadge } from '@/components/layout/SyncStatus'
 import { Avatar } from '@/components/ui/avatar'
@@ -24,16 +25,17 @@ import { Hero, HeroAmount, HeroFigures, HeroLabel, type HeroFigure } from '@/com
 import { SectionTitle } from '@/components/ui/page-header'
 import { PageSkeleton } from '@/components/ui/skeleton'
 import { PayLinkDialog } from '@/components/upi/PayLinkDialog'
+import { useMoneyBoard } from '@/features/trips/hooks/useMoneyBoard'
 import { useDeleteTrip, useTrip } from '@/features/trips/hooks/useTrip'
 import { useTripAccess } from '@/features/trips/hooks/useTripAccess'
 import { useOnline } from '@/hooks/use-online'
 import { useToast } from '@/hooks/use-toast'
-import { walletSplit } from '@/lib/cash'
 import { eventKind } from '@/lib/event-kinds'
 import { activeExpenses, NO_FILTERS, saveFilters, savePlace, summarizeExpenses } from '@/lib/expense-list'
 import { expectedCost } from '@/lib/expected'
 import { applyRounding, formatMoney } from '@/lib/money'
 import type { TripAccess } from '@/lib/permissions'
+import { peopleOf, sponsorsOf } from '@/lib/sponsors'
 import { cn } from '@/lib/utils'
 import type { TripDetails } from '@/types/trip'
 
@@ -44,12 +46,13 @@ const FACES = 5
 
 /** Who is in the event, as a row of initials that opens the list of people. */
 function PeopleRow({ trip }: { trip: TripDetails }) {
-  const members = trip.trip_members
+  const members = peopleOf(trip)
+  const sponsors = sponsorsOf(trip).length
   const more = members.length - FACES
   return (
     <Link to="/trips/$tripId/members" params={{ tripId: trip.id }} className="flex min-h-14 items-center gap-3 rounded-2xl border border-border/60 bg-background/40 p-3 transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
       <span aria-hidden="true" className="grid max-[359px]:hidden h-9 w-9 shrink-0 place-items-center rounded-xl bg-primary/15 text-primary"><Users className="h-5 w-5" /></span>
-      <span className="flex-1 whitespace-nowrap text-sm font-bold">{members.length ? `${members.length} ${members.length === 1 ? 'person' : 'people'}` : 'No people yet'}</span>
+      <span className="flex-1 whitespace-nowrap text-sm font-bold">{members.length ? `${members.length} ${members.length === 1 ? 'person' : 'people'}` : 'No people yet'}{sponsors > 0 && <span className="block text-xs font-medium text-muted-foreground">{sponsors} {sponsors === 1 ? 'sponsor' : 'sponsors'}</span>}</span>
       {members.length > 0
         ? <span aria-hidden="true" className="flex -space-x-2.5">
             {members.slice(0, FACES).map(member => <Avatar key={member.id} name={member.name} className="h-9 w-9 max-[359px]:h-8 max-[359px]:w-8 text-xs ring-2 ring-card" />)}
@@ -61,14 +64,13 @@ function PeopleRow({ trip }: { trip: TripDetails }) {
 }
 
 /** The shared money, what the event costs so far, and who is in it. */
-function WalletCard({ trip }: { trip: TripDetails }) {
+function WalletCard({ trip, inWallet }: { trip: TripDetails; inWallet: number }) {
   const money = (amount: number) => formatMoney(amount, trip.currency)
-  const { total, withPeople, toPayBack } = walletSplit(trip)
   const { spent, expected } = useMemo(() => {
     const expenses = activeExpenses(trip.expenses)
     return { spent: summarizeExpenses(expenses, []).spent, expected: expectedCost(expenses, trip.expense_categories) }
   }, [trip])
-  const people = trip.trip_members.length
+  const people = peopleOf(trip).length
   const perPerson = (amount: number) => people ? money(applyRounding(Math.round(amount / people), trip.rounding_mode, 'COLLECT')) : '—'
   const figures: HeroFigure[] = [
     { label: 'Spent', value: money(spent), icon: CircleCheck },
@@ -80,9 +82,8 @@ function WalletCard({ trip }: { trip: TripDetails }) {
   return (
     <Hero label="Wallet and costs">
       <div>
-        <HeroLabel icon={Wallet}>Wallet balance {total < 0 && <Badge variant="negative" className="normal-case tracking-normal">Overdrawn</Badge>}</HeroLabel>
-        <HeroAmount as="h2">{money(total)}</HeroAmount>
-        {(withPeople > 0 || toPayBack > 0) && <Link to="/trips/$tripId/funds" params={{ tripId: trip.id }} className="mt-2 block w-fit rounded underline-offset-4 hover:underline"><WalletSplit trip={trip} /></Link>}
+        <HeroLabel icon={Wallet}>Wallet balance {inWallet < 0 && <Badge variant="negative" className="normal-case tracking-normal">Overdrawn</Badge>}</HeroLabel>
+        <HeroAmount as="h2">{money(inWallet)}</HeroAmount>
       </div>
       <HeroFigures figures={figures} />
       <PeopleRow trip={trip} />
@@ -99,12 +100,12 @@ const BLUE = 'from-[#3f8ef0] to-[#1d58c9] shadow-[#1d58c9]/30'
 const PURPLE = 'from-[#8b67f5] to-[#5528c4] shadow-[#5528c4]/30'
 
 /** What people do most after looking at the balance. Someone who may not change the wallet sees only the last two. */
-function QuickButtons({ trip, access, onMove }: { trip: TripDetails; access: TripAccess; onMove: (move: WalletMove) => void }) {
+function QuickButtons({ trip, access, onAdd, onGive }: { trip: TripDetails; access: TripAccess; onAdd: () => void; onGive: () => void }) {
   const people = trip.trip_members.length > 0
   return (
     <div role="group" aria-label="Quick actions" className="grid auto-cols-fr grid-flow-col gap-2">
-      {people && access.can('wallet.add') && <button type="button" className={QUICK} onClick={() => onMove({ action: 'ADD' })}><span className={cn(QUICK_ICON, GREEN)}><Plus aria-hidden="true" strokeWidth={2.5} /></span>Add money</button>}
-      {people && access.can('wallet.withdraw') && <button type="button" className={QUICK} onClick={() => onMove({ action: 'REMOVE' })}><span className={cn(QUICK_ICON, ORANGE)}><Minus aria-hidden="true" strokeWidth={2.5} /></span>Withdraw</button>}
+      {people && access.can('wallet.add') && <button type="button" className={QUICK} onClick={onAdd}><span className={cn(QUICK_ICON, GREEN)}><Plus aria-hidden="true" strokeWidth={2.5} /></span>Add money</button>}
+      {people && access.can('wallet.withdraw') && <button type="button" className={QUICK} onClick={onGive}><span className={cn(QUICK_ICON, ORANGE)}><HandCoins aria-hidden="true" /></span>Give money</button>}
       <ShareDialog trip={trip}><button type="button" className={QUICK}><span className={cn(QUICK_ICON, BLUE)}><Share2 aria-hidden="true" /></span>Share</button></ShareDialog>
       <PayLinkDialog trip={trip}><button type="button" className={QUICK}><span className={cn(QUICK_ICON, PURPLE)}><QrCode aria-hidden="true" /></span>UPI</button></PayLinkDialog>
     </div>
@@ -165,10 +166,12 @@ export default function TripDashboardPage() {
   const deleteTrip = useDeleteTrip()
   const [editing, setEditing] = useState(false)
   const [deleting, setDeleting] = useState(false)
-  const [move, setMove] = useState<WalletMove | null>(null)
+  const [adding, setAdding] = useState<WalletMove | null>(null)
+  const [giving, setGiving] = useState<CashMove | null>(null)
+  const board = useMoneyBoard(trip)
 
   if (isLoading || deleteTrip.isPending || deleteTrip.isSuccess) return <PageSkeleton hero />
-  if (error || !trip) return <LoadError retry={refetch} />
+  if (error || !trip || !board) return <LoadError retry={refetch} />
 
   const remove = async () => {
     try {
@@ -209,11 +212,13 @@ export default function TripDashboardPage() {
 
       <div className="grid items-start gap-4 lg:grid-cols-3 lg:grid-rows-[auto_1fr]">
         <div className="min-w-0 space-y-4 lg:col-span-2">
-          <WalletCard trip={trip} />
-          <QuickButtons trip={trip} access={access} onMove={setMove} />
+          <WalletCard trip={trip} inWallet={board.inWallet} />
+          <QuickButtons trip={trip} access={access} onAdd={() => setAdding({})} onGive={() => setGiving({ type: 'GIVE' })} />
+          {trip.trip_members.length > 0 && <MoneyBoard trip={trip} board={board} />}
         </div>
         <div className="min-w-0 space-y-4 lg:col-start-3 lg:row-span-2 lg:row-start-1">
-          <BalanceCard trip={trip} onSettle={access.can('wallet.add') ? (memberId, amountPaise) => setMove({ action: 'ADD', memberId, amountPaise }) : undefined} />
+          <BalanceCard trip={trip} board={board} onSettle={access.can('wallet.add') ? (memberId, amountPaise) => setAdding({ memberId, amountPaise }) : undefined}
+            onGiveBack={access.can('wallet.withdraw') ? (memberId, amountPaise) => setGiving({ type: 'GIVE', memberId, amountPaise }) : undefined} />
           <CollectionCard trip={trip} />
         </div>
         <div className="min-w-0 space-y-4 lg:col-span-2">
@@ -222,7 +227,8 @@ export default function TripDashboardPage() {
         </div>
       </div>
 
-      <WalletDialog trip={trip} move={move} onClose={() => setMove(null)} />
+      <WalletDialog trip={trip} move={adding} onClose={() => setAdding(null)} />
+      <CashDialog trip={trip} move={giving} onClose={() => setGiving(null)} />
       <EditEventDialog trip={trip} open={editing} onOpenChange={setEditing} />
       <ConfirmModal
         isOpen={deleting}

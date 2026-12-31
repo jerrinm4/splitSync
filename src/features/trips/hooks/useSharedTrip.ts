@@ -29,7 +29,9 @@ export function useSharedTrip(shareToken: string, sharePin?: string) {
   return useQuery({
     queryKey: ['shared_trip', shareToken, sharePin],
     queryFn: async () => {
-      const { data, error } = await sharedClient(shareHeaders(shareToken, sharePin))
+      const client = sharedClient(shareHeaders(shareToken, sharePin))
+      // The function answers with nothing for a wrong link or PIN, and then the event itself is refused.
+      const [{ data, error }, { data: person_money, error: moneyError }] = await Promise.all([client
         .from('trips')
         .select(`
           *,
@@ -43,10 +45,10 @@ export function useSharedTrip(shareToken: string, sharePin?: string) {
           fund_transactions (*)
         `)
         .eq('share_token', shareToken)
-        .single()
+        .single(), client.rpc('shared_person_money')])
 
-      if (error) throw error
-      return data as TripDetails
+      if (error || moneyError) throw error || moneyError
+      return { ...data, person_money: person_money || [] } as TripDetails
     },
     enabled: !!shareToken
   })

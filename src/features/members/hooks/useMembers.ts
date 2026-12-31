@@ -10,12 +10,12 @@ export function useMembers(tripId: string) {
 }
 
 export function useAddMember() {
-  return useQueuedMutation(({ name, note }: { tripId: string, name: string, note?: string }) => ({ kind: 'member.create', id: crypto.randomUUID(), name, note }))
+  return useQueuedMutation(({ name, note, sponsorLabel }: { tripId: string, name: string, note?: string, sponsorLabel?: string }) => ({ kind: 'member.create', id: crypto.randomUUID(), name, note, sponsorLabel }))
 }
 
 export function useUpdateMember() {
-  return useQueuedMutation(({ memberId, name, note, status }: { tripId: string, memberId: string, name: string, note?: string, status?: 'ACTIVE' | 'INACTIVE' }) => ({
-    kind: 'member.update', id: memberId, changes: { name, note, status },
+  return useQueuedMutation(({ memberId, name, note, status, sponsorLabel }: { tripId: string, memberId: string, name: string, note?: string, status?: 'ACTIVE' | 'INACTIVE', /** Null makes a sponsor a normal member. */ sponsorLabel?: string | null }) => ({
+    kind: 'member.update', id: memberId, changes: { name, note, status, sponsor_label: sponsorLabel },
   }))
 }
 

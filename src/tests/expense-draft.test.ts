@@ -30,6 +30,14 @@ describe('unfinished expenses', () => {
     expect(localStorage.getItem(key)).toBeNull()
   })
 
+  it('from before, with someone\'s given money, is paid by that person now', () => {
+    const key = draftKey('trip-1', '')
+    localStorage.setItem(key, JSON.stringify({ fields: { title: 'Snacks', paymentSource: 'TRIP_WALLET', cashMemberId: 'maya' } }))
+    expect(readDraft(key)).toEqual({ fields: { title: 'Snacks', paymentSource: 'MEMBER', payerMode: 'SINGLE', paidByMemberId: 'maya' } })
+    localStorage.setItem(key, JSON.stringify({ fields: { title: 'Snacks', cashMemberId: null } }))
+    expect(readDraft(key)).toEqual({ fields: { title: 'Snacks' } })
+  })
+
   it('belongs to one person, one event and one way to start', () => {
     const keys = [draftKey('trip-1', ''), draftKey('trip-1', 'expense-1'), draftKey('trip-2', '')]
     localStorage.setItem('splitsync-user', JSON.stringify({ id: 'user-2' }))
@@ -54,7 +62,7 @@ describe('unfinished expenses', () => {
 describe('the form of a new expense', () => {
   const values = {
     title: '', amountString: '', expenseDate: new Date(2026, 11, 30), paymentSource: 'TRIP_WALLET' as const, payerMode: 'SINGLE' as const, paidByMemberId: undefined,
-    splitMethod: 'CUSTOM' as const, note: '', isPaid: true, categoryId: null, cashMemberId: null,
+    splitMethod: 'CUSTOM' as const, note: '', isPaid: true, categoryId: null,
   }
   const untouched = { values, split: equal('a', 'b'), payers: equal() }
   const open = (key: string) => renderHook(() => {

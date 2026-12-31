@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { calculateMemberBalances } from '../lib/balances'
 import { copyCounts, copyMessage, lastCopyChoice, saveCopyChoice, type CopyWho } from '../lib/copy-summary'
+import { moneyBoard, type MoneyView } from '../lib/expected'
 import type { TripDetails } from '../types/trip'
 
 const people = [{ id: 'a', name: 'Asha' }, { id: 'b', name: 'Ben' }, { id: 'c', name: 'Chitra' }, { id: 'd', name: 'Dev' }]
@@ -15,9 +15,8 @@ const event = {
   ],
   fund_transactions: [fund('c', 'REMOVE', 5000, 25), fund('c', 'ADD', 25000, 12), fund('b', 'ADD', 9900, 12, 'VOIDED')],
 } as unknown as TripDetails
-const balances = calculateMemberBalances(people, event.expenses, event.fund_transactions)
 // Money is written with a space that looks normal but is not in some locales.
-const text = (who: CopyWho, detailed = false, values: Partial<TripDetails> = {}) => copyMessage({ event: { ...event, ...values }, people, balances, who, detailed }).replace(/\u00a0/g, ' ')
+const text = (who: CopyWho, detailed = false, values: Partial<TripDetails> = {}, view: MoneyView = 'ACTUAL') => copyMessage({ event: { ...event, ...values }, people, board: moneyBoard({ ...event, ...values }, view), who, detailed }).replace(/\u00a0/g, ' ')
 const LINE = '-----------------------------'
 
 describe('the message about who has paid', () => {
@@ -72,7 +71,7 @@ describe('the message about what is left', () => {
   })
 
   it('lists everyone, also who is settled', () => {
-    const all = copyMessage({ event, people, balances: { ...balances, d: { ...balances.d!, finalBalance: 0 } }, who: 'BALANCES', detailed: false }).replace(/\u00a0/g, ' ')
+    const all = text('BALANCES', false, { fund_transactions: [...event.fund_transactions, fund('d', 'ADD', 40000, 20)] as never })
     expect(all).toBe(['*⚖️ Balances ⚖️*', LINE, '1. Asha - gets back ₹600 ✅', '2. Ben - ₹400 left to pay 🚨', '3. Chitra - gets back ₹400 ✅', '4. Dev - settled ✅', LINE, '*Total left to pay: ₹400*', '*Total to give back: ₹1,000*', LINE].join('\n'))
   })
 
@@ -82,13 +81,55 @@ describe('the message about what is left', () => {
   })
 
   it('rounds like the Members page, and the total is the sum of what is shown', () => {
-    const uneven = { ...balances, b: { ...balances.b!, finalBalance: -40050 }, d: { ...balances.d!, finalBalance: -40050 } }
-    const rounded = (rounding_mode: 'CEIL' | 'FLOOR') => copyMessage({ event: { ...event, rounding_mode }, people, balances: uneven, who: 'OWES', detailed: false })
+    const fund_transactions = [...event.fund_transactions, fund('b', 'REMOVE', 50, 20), fund('d', 'REMOVE', 50, 20)] as never
+    const rounded = (rounding_mode: 'CEIL' | 'FLOOR') => text('OWES', false, { rounding_mode, fund_transactions })
     expect(rounded('FLOOR')).toContain('*Total left to pay: ₹802*')
     expect(rounded('CEIL')).toContain('*Total left to pay: ₹800*')
   })
 
   it('counts the people behind each choice', () => {
-    expect(copyCounts({ event, people, balances })).toEqual({ OWES: 2, GETS_BACK: 2, BALANCES: 4, EVERYONE: 4, PAID: 2, NOT_PAID: 2 })
+    expect(copyCounts({ people, board: moneyBoard(event, 'ACTUAL') })).toEqual({ OWES: 2, GETS_BACK: 2, BALANCES: 4, EVERYONE: 4, PAID: 2, NOT_PAID: 2 })
+  })
+
+  it('follows the amount per head when the board does', () => {
+    const amounts = { per_head_paise: 90000 }
+    expect(text('OWES', true, amounts, 'PER_HEAD')).toBe(['*🚨 Left To Pay 🚨*', LINE, '1. Ben - ₹900 🚨', '    • Paid ₹0, amount per head ₹900', '2. Chitra - ₹100 🚨', '    • Paid ₹800, amount per head ₹900', '3. Dev - ₹900 🚨', '    • Paid ₹0, amount per head ₹900', LINE, '*Total left to pay: ₹1,900*', LINE].join('\n'))
+    expect(text('GETS_BACK', false, amounts, 'PER_HEAD')).toContain('1. Asha - ₹100 ✅\n-')
+    expect(text('OWES', false, amounts, 'ACTUAL')).toBe(text('OWES'))
+  })
+
+  it('does not ask twice for money that is still in someone\'s hand', () => {
+    const cash_handovers = [{ id: 'h', member_id: 'a', type: 'GIVE', amount_paise: 150000, note: null, occurred_at: '2026-12-21T10:00:00Z' }] as never
+    expect(text('GETS_BACK', false, { cash_handovers })).toContain('1. Chitra - ₹400 ✅\n-')
+    // Asha was given ₹1,500 and spent ₹1,000 of it, so nothing of it was Asha's own money.
+    expect(text('OWES', true, { cash_handovers })).toContain('1. Asha - ₹400 🚨\n    • Paid ₹0, share ₹400, has ₹500 in hand')
+    expect(text('EVERYONE', true, { cash_handovers })).toContain(['1. Asha 🚨', '    • 20 Dec: ₹1,000 for Dinner', '    • 21 Dec: ₹1,500 got from wallet', '    • ₹500 of it not used yet', '2. Ben'].join('\n'))
+  })
+})
+
+describe('sponsors in the message', () => {
+  const abc = { id: 's', name: 'ABC Traders', sponsor_label: 'Sponsor' }
+  // The sponsor gave ₹10,000 to the event wallet.
+  const sponsored = {
+    trip_members: [...people, abc],
+    fund_transactions: [...event.fund_transactions, { ...fund('s', 'ADD', 1000000, 21), note: 'Stage banner' }],
+  } as never
+  const named = (who: CopyWho, detailed = false, sponsors = true) => copyMessage({ event: { ...event, ...(sponsored as object) }, people, board: moneyBoard({ ...event, ...(sponsored as object) }, 'ACTUAL'), who, detailed, sponsors }).replace(/\u00a0/g, ' ')
+
+  it('names them with what they gave, and with each note when there are details', () => {
+    expect(named('EVERYONE')).toContain([LINE, '*Sponsors*', '🤝 ABC Traders (Sponsor) - ₹10,000✅', LINE, '*Total: ₹11,800*', '*Total Used: ₹1,600*'].join('\n'))
+    expect(named('EVERYONE', true)).toContain('🤝 ABC Traders (Sponsor) - ₹10,000✅\n    • 21 Dec: ₹10,000 (Stage banner)\n')
+    expect(named('BALANCES')).toContain('🤝 ABC Traders (Sponsor) - ₹10,000✅')
+  })
+
+  it('leaves out their money when they are hidden', () => {
+    expect(named('EVERYONE', false, false)).not.toMatch(/Sponsor|ABC/)
+    expect(named('EVERYONE', true, false)).toContain('*Total Paid: ₹1,800*\n*Total Used: ₹1,600*')
+  })
+
+  it('never asks them for a share or counts them as a person', () => {
+    for (const who of ['OWES', 'GETS_BACK', 'NOT_PAID'] as const) expect(named(who)).not.toMatch(/Sponsor|ABC/)
+    expect(named('OWES')).toContain('1. Ben - ₹400 🚨\n2. Dev - ₹400 🚨')
+    expect(named('NOT_PAID')).toContain('*Paid so far: 2 of 4*')
   })
 })

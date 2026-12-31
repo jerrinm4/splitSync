@@ -3,8 +3,8 @@ import { PendingBadge } from '@/components/layout/SyncStatus'
 import { Avatar } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { Money } from '@/components/ui/money'
-import { describeBalance } from '@/lib/balance-text'
-import type { Balance } from '@/lib/balances'
+import type { PersonWallet } from '@/lib/cash'
+import type { Position } from '@/lib/expected'
 import { applyRounding, formatMoney } from '@/lib/money'
 import { cn } from '@/lib/utils'
 import type { TripDetails, TripMember } from '@/types/trip'
@@ -12,7 +12,8 @@ import type { TripDetails, TripMember } from '@/types/trip'
 interface MemberLineProps {
   trip: Pick<TripDetails, 'currency' | 'rounding_mode'>
   member: TripMember
-  balance: Balance
+  wallet: PersonWallet
+  position: Position
   /** How many of the paid expenses this person shares. */
   included: number
   expenses: number
@@ -20,8 +21,8 @@ interface MemberLineProps {
 }
 
 /** What a person looks like in every list: the balance large, and how it came about in small. */
-export function MemberLine({ trip, member, balance, included, expenses, children }: MemberLineProps) {
-  const { label, tone, amount } = describeBalance(balance.finalBalance, trip.rounding_mode)
+export function MemberLine({ trip, member, wallet, position, included, expenses, children }: MemberLineProps) {
+  const { label, tone, amount } = position
   const money = (paise: number) => formatMoney(applyRounding(paise, trip.rounding_mode, 'COLLECT'), trip.currency)
   const inactive = member.status === 'INACTIVE'
   return (
@@ -39,7 +40,7 @@ export function MemberLine({ trip, member, balance, included, expenses, children
           </span>
         </span>
         <span className="flex flex-wrap gap-x-3 text-xs text-muted-foreground">
-          <span>Paid {money(balance.totalPaid)}</span><span>Share {money(balance.totalOwed)}</span><span>Wallet {money(balance.walletContribution)}</span>
+          <span>Paid {money(wallet.own)}</span><span>Share {money(wallet.share)}</span><span>Wallet {money(wallet.added - wallet.takenOut)}</span>
           {expenses > 0 && <span>In {included} of {expenses} expenses</span>}
         </span>
         {children}

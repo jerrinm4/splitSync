@@ -20,6 +20,7 @@ describe('access presets', () => {
     expect(matchPreset(['settings'])).toBeUndefined()
     expect(describeAccess(['settings'])).toBe('Custom: Event settings')
     expect(describeAccess(['wallet.add', 'expenses.add', 'expenses.edit_own'])).toBe('Custom: Expenses (add, edit own); Shared wallet (add money)')
+    expect(describeAccess(['wallet.withdraw'])).toBe('Custom: Shared wallet (give money)')
   })
 
   it('drops "own" when everything is allowed, and anything unknown', () => {

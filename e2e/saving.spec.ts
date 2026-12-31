@@ -8,7 +8,7 @@ async function holdSaves(page: Page) {
   let answer = () => {}
   const held = new Promise<void>(resolve => { answer = resolve })
   const waiting: string[] = []
-  await page.route(/\/rest\/v1\/(rpc\/(create_expense|update_expense|add_funds|remove_funds)|trip_members|expense_categories)/, async route => {
+  await page.route(/\/rest\/v1\/(rpc\/(create_expense|update_expense|add_funds|move_cash)|trip_members|expense_categories)/, async route => {
     if (route.request().method() === 'GET') { await route.fallback(); return }
     waiting.push(new URL(route.request().url()).pathname.split('/').at(-1)!)
     await held
@@ -17,9 +17,9 @@ async function holdSaves(page: Page) {
   return { answer, waiting }
 }
 
-async function fillWallet(page: Page, amount: string, withdraw = false) {
+async function fillWallet(page: Page, amount: string, give = false) {
   await page.goto(url('/funds'))
-  await page.getByRole('button', { name: withdraw ? 'Withdraw' : 'Add money', exact: true }).first().click()
+  await page.getByRole('button', { name: give ? 'Give money' : 'Add money', exact: true }).first().click()
   const dialog = page.getByRole('dialog')
   await dialog.getByRole('combobox').selectOption({ index: 1 })
   await dialog.getByLabel(/amount/i).fill(amount)
@@ -53,7 +53,7 @@ test('saving an expense, a member or wallet money does not wait for a slow serve
   await expect.poll(() => writes.map(write => write.p_title || write.name)).toEqual(['Sunset dinner by the sea', 'Zoya'])
 })
 
-test('a wallet top-up closes at once, but a withdrawal waits for the answer', async ({ page }) => {
+test('a wallet top-up closes at once, but giving money waits for the answer', async ({ page }) => {
   await setup(page)
   const { answer } = await holdSaves(page)
   await fillWallet(page, '500')
@@ -61,10 +61,10 @@ test('a wallet top-up closes at once, but a withdrawal waits for the answer', as
   await expect(page.getByRole('dialog')).toHaveCount(0)
   answer()
 
-  await page.route('**/rpc/remove_funds', route => route.fulfill({ status: 400, json: { code: 'P0001', message: 'Insufficient funds in trip wallet' } }))
+  await page.route('**/rpc/move_cash', route => route.fulfill({ status: 400, json: { code: 'P0001', message: 'There is not enough money in the wallet' } }))
   await fillWallet(page, '100', true)
-  await expect(page.getByText('Insufficient funds in trip wallet').first()).toBeVisible()
-  await expect(page.getByRole('dialog').getByRole('button', { name: 'Withdraw' })).toBeEnabled()
+  await expect(page.getByText('There is not enough money in the wallet').first()).toBeVisible()
+  await expect(page.getByRole('dialog').getByRole('button', { name: 'Give money' })).toBeEnabled()
   await expect(page.getByText('1 change needs you')).toHaveCount(0)
 })
 

@@ -130,7 +130,7 @@ test('PDF handles long names, multi-page rows and filtered totals', async ({ pag
     const filtered = await buildExpensesPDF(trip, [trip.expenses[1]!])
     // Include an expense paid by this member even when none of its cost is assigned to them.
     const payerOnly = { ...trip.expenses[0]!, expense_splits: trip.expenses[0]!.expense_splits.slice(1) }
-    const statement = await buildMemberPDF({ ...trip, expenses: [payerOnly], fund_transactions: [] }, trip.trip_members[0]!)
+    const statement = await buildMemberPDF({ ...trip, expenses: [payerOnly], fund_transactions: [] }, trip.trip_members[0]!, 'ACTUAL')
     return {
       pages: doc.getNumberOfPages(), report: doc.output('datauristring').split(',')[1],
       rows: filtered.lastAutoTable.body.map((row: { cells: Record<string, { text: string[] }> }) => row.cells[1]!.text.join(' ')),

@@ -6,12 +6,13 @@ import { Label } from '@/components/ui/label'
 import { Segmented } from '@/components/ui/segmented'
 import { Switch } from '@/components/ui/switch'
 import { useToast } from '@/hooks/use-toast'
-import type { Balance } from '@/lib/balances'
-import { COPY_TOPICS, copyCounts, copyMessage, copyTopicOf, lastCopyChoice, saveCopyChoice, type CopyWho } from '@/lib/copy-summary'
+import { COPY_TOPICS, copyCounts, copyMessage, copyTopicOf, lastCopyChoice, lastSponsorChoice, namesSponsors, saveCopyChoice, saveSponsorChoice, type CopyWho } from '@/lib/copy-summary'
+import type { MoneyBoard } from '@/lib/expected'
 import { copyText, shareText } from '@/lib/share'
+import { sponsorsOf } from '@/lib/sponsors'
 import type { TripDetails, TripMember } from '@/types/trip'
 
-interface CopyDialogProps { trip: TripDetails; members: TripMember[]; balances: Record<string, Balance> }
+interface CopyDialogProps { trip: TripDetails; /** Without the sponsors. */ members: TripMember[]; board: MoneyBoard }
 
 /** The message as a chat shows it: what is between stars is bold. */
 function Preview({ text }: { text: string }) {
@@ -27,16 +28,17 @@ function Preview({ text }: { text: string }) {
   )
 }
 
-function CopyBody({ trip, members, balances, onDone }: CopyDialogProps & { onDone: () => void }) {
+function CopyBody({ trip, members, board, onDone }: CopyDialogProps & { onDone: () => void }) {
   const { toast } = useToast()
   const [who, setWho] = useState(lastCopyChoice)
   const [details, setDetails] = useState(false)
+  const [sponsors, setSponsors] = useState(lastSponsorChoice)
   const topic = copyTopicOf(who)
   const choice = topic.choices.find(({ id }) => id === who)!
-  const counts = copyCounts({ event: trip, people: members, balances })
+  const counts = copyCounts({ people: members, board })
   // A reminder has no payments to list.
   const canDetail = who !== 'NOT_PAID'
-  const text = copyMessage({ event: trip, people: members, balances, who, detailed: details && canDetail })
+  const text = copyMessage({ event: trip, people: members, board, who, detailed: details && canDetail, sponsors })
 
   const choose = (next: CopyWho) => { setWho(next); saveCopyChoice(next) }
   const copy = async () => {
@@ -63,6 +65,10 @@ function CopyBody({ trip, members, balances, onDone }: CopyDialogProps & { onDon
             {canDetail && <div className="flex items-center justify-between gap-4">
               <Label htmlFor="copy-details" className="font-medium">{topic.id === 'BALANCES' ? 'Show paid and share' : 'Show every payment'}</Label>
               <Switch id="copy-details" checked={details} onCheckedChange={setDetails} />
+            </div>}
+            {namesSponsors(who) && sponsorsOf(trip).length > 0 && <div className="flex items-center justify-between gap-4">
+              <Label htmlFor="copy-sponsors" className="font-medium">Show sponsors</Label>
+              <Switch id="copy-sponsors" checked={sponsors} onCheckedChange={shown => { setSponsors(shown); saveSponsorChoice(shown) }} />
             </div>}
             <div className="flex gap-2">
               <Button type="button" className="flex-1" onClick={() => { void copy() }}><Copy /> Copy</Button>

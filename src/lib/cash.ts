@@ -1,89 +1,73 @@
-import { format } from 'date-fns'
-import { calculateWalletBalance } from './balances'
-import { fromDateOnly } from './dates'
-import { formatMoney } from './money'
-import type { CashHandover, Expense, TripDetails, TripMember } from '@/types/trip'
-
-/** Shared wallet money one person was given to buy things. `left` is below zero when they spent more than they had. */
-export interface HeldCash { given: number; spent: number; returned: number; left: number }
-
-type Event = Pick<TripDetails, 'expenses' | 'cash_handovers'>
-type HeldExpense = Pick<Expense, 'payment_source' | 'cash_member_id'>
-
-/** The person whose held money pays this expense. Nobody when it comes straight from the wallet or from a member. */
-export const cashHolderOf = (expense: HeldExpense): string | undefined =>
-  (expense.payment_source === 'TRIP_WALLET' && expense.cash_member_id) || undefined
-
-/** "Shared wallet", or "Shared wallet (Rahul)" when Rahul was holding the money. */
-export function walletLabel(expense: HeldExpense, members: Pick<TripMember, 'id' | 'name'>[]): string {
-  const name = members.find(member => member.id === cashHolderOf(expense))?.name
-  return name ? `Shared wallet (${name})` : 'Shared wallet'
-}
-
-/** Estimates do not use money yet. */
-const isBought = (expense: Expense) => expense.is_paid !== false && expense.status !== 'VOIDED'
-
-/** Only people who were given money or bought something with it are listed. */
-export function cashByMember(event: Event): Record<string, HeldCash> {
-  const result: Record<string, HeldCash> = {}
-  const add = (memberId: string, key: 'given' | 'spent' | 'returned', amount: number) => {
-    const held = result[memberId] ??= { given: 0, spent: 0, returned: 0, left: 0 }
-    held[key] += amount
-    held.left += key === 'given' ? amount : -amount
-  }
-  for (const handover of event.cash_handovers || []) add(handover.member_id, handover.type === 'GIVE' ? 'given' : 'returned', handover.amount_paise)
-  for (const expense of event.expenses) {
-    const holder = cashHolderOf(expense)
-    if (holder && isBought(expense)) add(holder, 'spent', expense.amount_paise)
-  }
-  return result
-}
+import { activeExpenses, buyersOf, holderOf, isEstimated, totalOf } from './expense-list'
+import type { TripDetails } from '@/types/trip'
 
 /**
- * Where the shared money is. `total` is the wallet balance shown everywhere else; giving money to someone never changes it.
- * `inWallet` is what can still be given or withdrawn. Keep it the same as wallet_in_hand() in the database.
+ * One wallet per person: everything between them and the event, in one place.
+ * What they pay for uses the money they were given first, whichever came first. Only what is above that is their own money.
  */
-export function walletSplit(event: Event & Pick<TripDetails, 'fund_transactions'>) {
-  const total = calculateWalletBalance(event.expenses, event.fund_transactions)
-  const lefts = Object.values(cashByMember(event)).map(held => held.left)
-  const withPeople = lefts.reduce((sum, left) => sum + Math.max(left, 0), 0)
-  const toPayBack = lefts.reduce((sum, left) => sum + Math.max(-left, 0), 0)
-  return { total, inWallet: total - withPeople + toPayBack, withPeople, toPayBack }
+export interface PersonWallet {
+  /** Put in the shared wallet. */
+  added: number
+  /** Taken out of the shared wallet again. Only older versions of the app recorded this apart from money that is given. */
+  takenOut: number
+  given: number
+  returned: number
+  /** Every expense they paid for, with whatever money. */
+  bought: number
+  /** Given money that is not spent. */
+  inHand: number
+  /** What they paid for with their own money. */
+  own: number
+  /** Their own money in the event, however it came in. */
+  putIn: number
+  share: number
+  /** Put in, without their share. Money in hand is not part of it. */
+  balance: number
 }
 
-export interface CashEntry { id: string; kind: CashHandover['type'] | 'BUY'; day: Date; amount: number; text: string; pending?: boolean; expenseId?: string }
+type Event = Pick<TripDetails, 'trip_members' | 'expenses' | 'fund_transactions' | 'cash_handovers' | 'person_money'>
 
-/** Everything that happened to the money one person was holding, oldest first. The amounts add up to what is left. */
-export function cashHistory(event: Event, memberId: string): CashEntry[] {
-  const startOfDay = (time: Date) => new Date(time.getFullYear(), time.getMonth(), time.getDate())
-  const entries: (CashEntry & { recorded: string })[] = [
-    ...(event.cash_handovers || []).filter(handover => handover.member_id === memberId).map(handover => ({
-      id: handover.id, kind: handover.type, day: startOfDay(new Date(handover.occurred_at)), amount: handover.amount_paise,
-      text: handover.note || '', pending: handover.pending, recorded: handover.occurred_at,
-    })),
-    ...event.expenses.filter(expense => cashHolderOf(expense) === memberId && isBought(expense)).map(expense => ({
-      id: expense.id, kind: 'BUY' as const, day: fromDateOnly(expense.expense_date), amount: expense.amount_paise,
-      text: expense.title, pending: expense.pending, expenseId: expense.id, recorded: expense.created_at,
-    })),
-  ]
-  // A purchase has a date but no time, so within one day the order is when each was added.
-  return entries.sort((a, b) => a.day.getTime() - b.day.getTime() || new Date(a.recorded).getTime() - new Date(b.recorded).getTime())
-    .map(({ recorded: _recorded, ...entry }) => entry)
+export const NO_MONEY: PersonWallet = { added: 0, takenOut: 0, given: 0, returned: 0, bought: 0, inHand: 0, own: 0, putIn: 0, share: 0, balance: 0 }
+
+/** The one place where balances are worked out. Every page, file and message uses it. Keep it the same as shared_person_money() in the database. */
+export function personWallets(event: Event): Record<string, PersonWallet> {
+  const wallets: Record<string, PersonWallet> = Object.fromEntries(event.trip_members.map(({ id }) => [id, { ...NO_MONEY }]))
+  const add = (memberId: string, key: 'added' | 'takenOut' | 'given' | 'returned' | 'bought' | 'share', amount: number) => {
+    const wallet = wallets[memberId]
+    if (wallet) wallet[key] += amount
+  }
+  for (const fund of event.fund_transactions) if (fund.status !== 'VOIDED') add(fund.member_id, fund.transaction_type === 'ADD' ? 'added' : 'takenOut', fund.amount_paise)
+  for (const handover of event.cash_handovers || []) add(handover.member_id, handover.type === 'GIVE' ? 'given' : 'returned', handover.amount_paise)
+  for (const expense of activeExpenses(event.expenses)) {
+    // Estimates do not use money yet.
+    if (isEstimated(expense)) continue
+    for (const payer of buyersOf(expense)) add(payer.member_id, 'bought', payer.amount_paise)
+    for (const share of expense.expense_splits || []) add(share.member_id, 'share', share.amount_paise)
+  }
+  // The shared page may not see who was given money, only what that means for a balance.
+  const known = new Map((event.person_money || []).map(item => [item.member_id, item]))
+  for (const [id, wallet] of Object.entries(wallets)) {
+    const given = wallet.given - wallet.returned
+    wallet.own = known.get(id)?.own_paid_paise ?? Math.max(wallet.bought - given, 0)
+    wallet.inHand = known.get(id)?.kept_paise ?? Math.max(given - wallet.bought, 0)
+    wallet.putIn = wallet.own + wallet.added - wallet.takenOut
+    wallet.balance = wallet.putIn - wallet.share
+  }
+  return wallets
 }
 
-const LINE = '-----------------------------'
-
-/** The same list as a message for a chat. Stars make it bold in WhatsApp. */
-export function cashMessage(event: Event & Pick<TripDetails, 'currency'>, member: Pick<TripMember, 'id' | 'name'>): string {
-  const money = (amount: number) => formatMoney(amount, event.currency)
-  const { given, spent, returned, left } = cashByMember(event)[member.id] || { given: 0, spent: 0, returned: 0, left: 0 }
-  const lines = cashHistory(event, member.id).map(({ kind, day, amount, text }) => {
-    const what = kind === 'BUY' ? `for ${text}` : `${kind === 'GIVE' ? 'given' : 'taken back'}${text ? ` (${text})` : ''}`
-    return `• ${format(day, 'd MMM')}: ${money(amount)} ${what}`
-  })
-  return [
-    `*💵 Money with ${member.name}*`, LINE, ...lines, LINE,
-    `Given: ${money(given)}`, `Spent: ${money(spent)}`, ...(returned > 0 ? [`Taken back: ${money(returned)}`] : []),
-    left < 0 ? `*To pay back to ${member.name}: ${money(-left)}*` : left > 0 ? `*Left with ${member.name}: ${money(left)}*` : '*All settled ✅*',
-  ].join('\n')
+/** What is really in the shared wallet, without what people have in hand. Keep it the same as wallet_in_hand() in the database. */
+export function inWallet(event: Omit<Event, 'trip_members'>): number {
+  const added = event.fund_transactions.reduce((sum, fund) => fund.status === 'VOIDED' ? sum : sum + (fund.transaction_type === 'ADD' ? fund.amount_paise : -fund.amount_paise), 0)
+  const given = (event.cash_handovers || []).reduce((sum, handover) => sum + (handover.type === 'GIVE' ? handover.amount_paise : -handover.amount_paise), 0)
+  const spent = totalOf(activeExpenses(event.expenses).filter(expense => !isEstimated(expense) && !buyersOf(expense).length))
+  return added - given - spent
 }
+
+/** All money of the event that is not used yet, wherever it is. For the shared page, which may not see how much of it people have in hand. */
+export const moneyLeft = (wallets: Record<string, PersonWallet>) => Object.values(wallets).reduce((sum, wallet) => sum + wallet.balance - wallet.inHand, 0)
+
+/** The most that can be taken back from someone. Keep it the same as cash_left() in the database. */
+export const returnable = (event: Pick<Event, 'expenses' | 'cash_handovers'>, memberId: string) =>
+  (event.cash_handovers || []).reduce((sum, handover) => handover.member_id !== memberId ? sum : sum + (handover.type === 'GIVE' ? handover.amount_paise : -handover.amount_paise), 0)
+  - totalOf(activeExpenses(event.expenses).filter(expense => !isEstimated(expense) && holderOf(expense) === memberId))

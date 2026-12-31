@@ -81,6 +81,12 @@ describe('activity descriptions', () => {
       .toEqual([{ label: 'Paid by', from: 'Shared wallet', to: 'Shared wallet (Maya)' }])
   })
 
+  it('says when someone becomes a sponsor, or is called something else', () => {
+    const member = (before: string | null, after: string | null) => describeActivity(log({ entity_type: 'MEMBER', entity_id: 'm', before_data: { name: 'Maya', sponsor_label: before }, after_data: { name: 'Maya', sponsor_label: after } }), trip).changes
+    expect(member(null, 'Sponsor')).toEqual([{ label: 'Sponsor', from: 'None', to: 'Sponsor' }])
+    expect(member('Sponsor', 'Food partner')).toEqual([{ label: 'Sponsor', from: 'Sponsor', to: 'Food partner' }])
+  })
+
   it('names the person and finds entries by changed values', () => {
     const entry = log({ before_data: snapshot(), after_data: snapshot({ amount_paise: 45000 }) })
     expect(activityActor(entry, 'u1')).toBe('You')

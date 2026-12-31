@@ -8,7 +8,7 @@ import { readDraft, sameSplit, type ExpenseDraft, type SplitState } from '@/lib/
 import type { createExpenseSchema } from '@/lib/validation'
 
 type Values = z.infer<typeof createExpenseSchema>
-const FIELDS = ['title', 'amountString', 'paymentSource', 'payerMode', 'paidByMemberId', 'note', 'isPaid', 'categoryId', 'cashMemberId'] as const
+const FIELDS = ['title', 'amountString', 'paymentSource', 'payerMode', 'paidByMemberId', 'note', 'isPaid', 'categoryId'] as const
 
 /** The form as it opens by itself. Only what is different from this is kept. */
 export interface UntouchedExpense { values: Values; split: SplitState; payers: SplitState }

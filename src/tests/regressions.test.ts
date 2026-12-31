@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { calculateEqualSplits, parseMoneyToPaise, recalculateAllTripSplits } from '../lib/money'
 import { fromDateOnly, toDateOnly } from '../lib/dates'
-import { calculateMemberBalances, calculateWalletBalance } from '../lib/balances'
+import { inWallet, personWallets } from '../lib/cash'
 import { createExpenseSchema } from '../lib/validation'
 import { createTripBackup, expensesToCsv } from '../lib/export'
 import { sampleTrip } from '../../e2e/fixtures'
@@ -36,10 +36,10 @@ describe('expense regressions', () => {
     expect(createExpenseSchema.safeParse({ ...values, title: '   ' }).success).toBe(false)
   })
   it('subtracts refunds and paid wallet expenses while excluding estimates', () => {
-    expect(calculateWalletBalance(sampleTrip.expenses, sampleTrip.fund_transactions)).toBe(430000)
-    const balances = calculateMemberBalances(sampleTrip.trip_members, sampleTrip.expenses, sampleTrip.fund_transactions)
-    expect(balances[sampleTrip.trip_members[0]!.id]?.totalPaid).toBe(600000)
-    expect(Object.values(balances).reduce((sum, balance) => sum + balance.totalOwed, 0)).toBe(1560000)
+    expect(inWallet(sampleTrip)).toBe(430000)
+    const wallets = personWallets(sampleTrip)
+    expect(wallets[sampleTrip.trip_members[0]!.id]?.own).toBe(600000)
+    expect(Object.values(wallets).reduce((sum, wallet) => sum + wallet.share, 0)).toBe(1560000)
   })
   it('exports only selected rows with safe CSV cells and exact decimals', () => {
     const expense = { ...sampleTrip.expenses[0]!, title: '=SUM(1,2)', note: 'A "quoted"\nnote', amount_paise: 101 }

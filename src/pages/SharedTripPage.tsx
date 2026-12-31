@@ -13,18 +13,18 @@ import { Hero, HeroAmount, HeroFigures, HeroLabel, type HeroFigure } from '@/com
 import { Segmented } from '@/components/ui/segmented'
 import { useSharedLink } from '@/features/trips/hooks/useSharedLink'
 import { useSharedTrip } from '@/features/trips/hooks/useSharedTrip'
-import { calculateMemberBalances, calculateWalletBalance, type Balance } from '@/lib/balances'
+import { moneyLeft } from '@/lib/cash'
 import { fromDateOnly } from '@/lib/dates'
-import { expectedCost } from '@/lib/expected'
+import { expectedCost, moneyBoard } from '@/lib/expected'
 import { activeExpenses, dayLabel, groupExpenses, isEstimated, NO_CATEGORY, payersOf, sortExpenses, summarizeExpenses, totalOf } from '@/lib/expense-list'
 import { applyRounding, formatMoney } from '@/lib/money'
+import { peopleOf, sponsorGave, sponsorsOf } from '@/lib/sponsors'
 import { useTheme } from '@/lib/theme'
 import { cn } from '@/lib/utils'
 import type { Expense, TripDetails, TripMember } from '@/types/trip'
 
 const LIST = 'divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card'
 const ROW = 'flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring'
-const NOTHING: Balance = { totalPaid: 0, totalOwed: 0, walletContribution: 0, finalBalance: 0 }
 
 const Chevron = ({ open }: { open: boolean }) => <ChevronDown aria-hidden="true" className={cn('h-4 w-4 shrink-0 text-muted-foreground transition-transform', open && 'rotate-180')} />
 
@@ -66,7 +66,7 @@ function MemberParts({ title, parts, currency }: { title: string; parts: { expen
 
 function Members({ trip, members, expenses }: { trip: TripDetails; members: TripMember[]; expenses: Expense[] }) {
   const [open, setOpen] = useState<string | null>(null)
-  const balances = useMemo(() => calculateMemberBalances(trip.trip_members, trip.expenses, trip.fund_transactions), [trip])
+  const board = useMemo(() => moneyBoard(trip, 'ACTUAL'), [trip])
   const paid = expenses.filter(expense => !isEstimated(expense))
   const amountsOf = (list: Expense[], memberId: string, shares: (expense: Expense) => { member_id: string; amount_paise: number }[]) => list.flatMap(expense => {
     const share = shares(expense).find(item => item.member_id === memberId)
@@ -77,15 +77,17 @@ function Members({ trip, members, expenses }: { trip: TripDetails; members: Trip
     <ul className={LIST}>
       {members.map(member => {
         const isOpen = open === member.id
+        const paidFor = amountsOf(paid, member.id, payersOf)
+        const fromWallet = paidFor.reduce((sum, { amount }) => sum + amount, 0) - board.wallets[member.id]!.own
         return (
           <li key={member.id} className={cn(isOpen && 'bg-muted/40')}>
             <button type="button" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : member.id)} className={ROW}>
-              <MemberLine trip={trip} member={member} balance={balances[member.id] || NOTHING} expenses={paid.length} included={amountsOf(paid, member.id, sharesOf).length} /><Chevron open={isOpen} />
+              <MemberLine trip={trip} member={member} wallet={board.wallets[member.id]!} position={board.positions[member.id]!} expenses={paid.length} included={amountsOf(paid, member.id, sharesOf).length} /><Chevron open={isOpen} />
             </button>
             {isOpen && <div className="grid gap-4 border-t border-border px-4 pb-4 pt-3 sm:grid-cols-2">
               <MemberParts title="Their share" parts={amountsOf(expenses, member.id, sharesOf)} currency={trip.currency} />
-              <MemberParts title="Paid" parts={amountsOf(paid, member.id, payersOf)} currency={trip.currency} />
-              {!amountsOf(expenses, member.id, sharesOf).length && !amountsOf(paid, member.id, payersOf).length && <p className="text-sm text-muted-foreground">Not in any expense yet.</p>}
+              <div><MemberParts title="Paid" parts={paidFor} currency={trip.currency} />{fromWallet > 0 && <p className="mt-1 text-xs text-muted-foreground">{formatMoney(fromWallet, trip.currency)} of this was money from the shared wallet.</p>}</div>
+              {!amountsOf(expenses, member.id, sharesOf).length && !paidFor.length && <p className="text-sm text-muted-foreground">Not in any expense yet.</p>}
             </div>}
           </li>
         )
@@ -106,7 +108,7 @@ function Categories({ trip, expenses, perPerson }: { trip: TripDetails; expenses
             <CategoryLine category={category} currency={trip.currency} />
             <p className="flex flex-wrap gap-x-3 text-xs text-muted-foreground">
               <span>{count} {count === 1 ? 'expense' : 'expenses'}</span>
-              {trip.trip_members.length > 0 && <><span>{perPerson(category.spent)} per person</span>{expected !== category.spent && <span>{perPerson(expected)} per person expected</span>}</>}
+              {peopleOf(trip).length > 0 && <><span>{perPerson(category.spent)} per person</span>{expected !== category.spent && <span>{perPerson(expected)} per person expected</span>}</>}
             </p>
           </li>
         )
@@ -127,7 +129,8 @@ export default function SharedTripPage() {
   if (status !== 'ready' || !trip) return <SharedLinkStatus status={status === 'ready' ? 'loading' : status} onPin={link.setPin} onRetry={() => link.retry(tripQuery)} />
 
   const round = (amount: number) => formatMoney(applyRounding(amount, trip.rounding_mode, 'COLLECT'), trip.currency)
-  const members = [...trip.trip_members].sort((a, b) => a.name.localeCompare(b.name))
+  const members = peopleOf(trip).sort((a, b) => a.name.localeCompare(b.name))
+  const sponsors = sponsorsOf(trip).sort((a, b) => a.name.localeCompare(b.name))
   const perPerson = (amount: number) => members.length ? round(Math.round(amount / members.length)) : '—'
   const expenses = activeExpenses(trip.expenses)
   const paid = expenses.filter(expense => !isEstimated(expense))
@@ -135,14 +138,15 @@ export default function SharedTripPage() {
   const estimated = totalOf(expenses) - spent
   const cost = expectedCost(expenses, trip.expense_categories)
   // Everything people put in: through the wallet, or by paying an expense themselves.
-  const collected = trip.fund_transactions.filter(fund => fund.transaction_type === 'ADD').reduce((sum, fund) => sum + fund.amount_paise, 0)
-    + totalOf(paid.filter(expense => expense.payment_source !== 'TRIP_WALLET'))
+  const { wallets } = moneyBoard(trip, 'ACTUAL')
+  const collected = Object.values(wallets).reduce((sum, wallet) => sum + wallet.putIn, 0)
   const figures: HeroFigure[] = [
     { label: 'Per person', value: perPerson(spent) },
     ...(trip.show_estimated_per_head !== false && cost > 0 ? [{ label: 'Expected each', value: perPerson(cost) }] : []),
     ...(estimated > 0 ? [{ label: 'Estimated', value: round(estimated) }] : []),
     { label: 'Collected', value: round(collected) },
-    { label: 'In the wallet', value: round(calculateWalletBalance(trip.expenses, trip.fund_transactions)) },
+    // Part of it can be with people who buy for the event. This page is not told how much.
+    { label: trip.person_money?.length ? 'Money left' : 'In the wallet', value: round(moneyLeft(wallets)) },
   ]
   const dates = trip.start_date && [trip.start_date, trip.end_date].filter(day => !!day).map(day => format(fromDateOnly(day!), 'd MMM yyyy')).join(' – ')
 
@@ -170,7 +174,14 @@ export default function SharedTripPage() {
         ...(trip.expense_categories.length ? [{ value: 'CATEGORIES' as const, label: 'Categories' }] : []),
       ]} />
       {view === 'EXPENSES' && <Expenses trip={trip} expenses={expenses} />}
-      {view === 'MEMBERS' && <section aria-label="Members"><h2 className="sr-only">Members</h2><Members trip={trip} members={members} expenses={expenses} /></section>}
+      {view === 'MEMBERS' && <section aria-label="Members"><h2 className="sr-only">Members</h2><Members trip={trip} members={members} expenses={expenses} />
+        {sponsors.length > 0 && <div className="mt-4"><h3 className="mb-2 px-1 text-sm font-semibold text-muted-foreground">Sponsors</h3>
+          <ul className={LIST}>{sponsors.map(({ id, name, sponsor_label }) => (
+            <li key={id} className="flex items-start justify-between gap-3 px-4 py-3 text-sm">
+              <span className="min-w-0"><span className="block break-words font-semibold">{name}</span><span className="text-xs text-muted-foreground">{sponsor_label}</span></span>
+              <span className="shrink-0 font-bold tabular-nums">{round(sponsorGave(wallets[id]!))}</span>
+            </li>))}</ul></div>}
+      </section>}
       {view === 'CATEGORIES' && <section aria-label="Categories"><h2 className="sr-only">Categories</h2><Categories trip={trip} expenses={expenses} perPerson={perPerson} /></section>}
     </div>
   )

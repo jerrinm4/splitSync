@@ -78,10 +78,10 @@ test('expenses only: any expense, but not members, wallet, settings or sharing',
   await page.goto(`/trips/${tripId}/members/${sampleTrip.trip_members[0]!.id}`)
   await expect(page.getByRole('button', { name: 'Export PDF' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Member actions' })).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Withdraw' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Give money' })).toHaveCount(0)
   await page.goto(`/trips/${tripId}/funds`)
   await expect(page.getByRole('heading', { name: 'Shared wallet' })).toBeVisible()
-  await expect(page.getByRole('button', { name: /Add|Withdraw/ })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /Add|Give/ })).toHaveCount(0)
 
   await page.goto(`/trips/${tripId}/settings`)
   await expect(page.getByText('Some settings are locked for you.')).toBeVisible()

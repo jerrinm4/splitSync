@@ -74,7 +74,7 @@ for (const width of [320, 360, 390, 412, 430]) {
     await page.getByRole('checkbox', { name: /Island boat trip/ }).check()
     expect.soft(await brokenText(page, typed), 'selecting an estimate').toEqual([])
     await page.getByRole('button', { name: 'Done' }).click()
-    for (const [path, names] of [['/expenses', [/^Filters/, 'Export expenses', 'Manage Categories']], ['/funds', ['Add money', 'Withdraw', 'Give money']], ['/members', ['Manage member groups', 'Add member', 'Copy message']], ['/settings', ['Add admin']], ['', ['Share', 'UPI', /^Sync:/]]] as const) {
+    for (const [path, names] of [['/expenses', [/^Filters/, 'Export expenses', 'Manage Categories']], ['/funds', ['Add money', 'Give money']], ['/members', ['Manage member groups', 'Add member', 'Copy message']], ['/settings', ['Add admin']], ['', ['Share', 'UPI', /^Sync:/]]] as const) {
       await page.goto(url(path))
       const popup = page.getByRole('dialog').or(page.getByRole('menu'))
       for (const name of names) {
@@ -285,7 +285,7 @@ test('Settle and the quick buttons are only for people who may use them', async 
   await page.setViewportSize(phone)
   await page.goto(url())
   await expect(page.getByRole('heading', { name: 'Who owes what' })).toBeVisible()
-  await expect(page.getByRole('button', { name: /^Settle|^Add money|^Withdraw/ })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /^Settle|^Add money|^Give/ })).toHaveCount(0)
 })
 
 test('an expense can be added again with the same details and today’s date', async ({ page }) => {

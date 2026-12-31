@@ -26,8 +26,8 @@ Supabase provides authentication, PostgreSQL and receipt storage. The browser us
 | `expense_splits` | Each member's share of an expense |
 | `expense_payers` | Contributions from one or more paying members |
 | `fund_transactions` | Money added to or refunded from the trip wallet |
-| `cash_handovers` | Shared wallet money given to a member who buys for the event, or taken back |
-| `expense_cash` | The member whose held wallet money paid an expense |
+| `cash_handovers` | Shared wallet money given to a person, or taken back |
+| `expense_cash` | From older versions: the person who bought something with given money |
 | `expense_categories` | Category labels, colors and estimated budgets |
 | `audit_logs` | Who added, changed or deleted what, with values before and after |
 | `trip_upi_settings` | One optional UPI request per trip: payee, amount, note and display switches |
@@ -36,15 +36,30 @@ Supabase provides authentication, PostgreSQL and receipt storage. The browser us
 
 The app supports INR. All stored amounts use integer paise; formatting divides by 100 only at the display boundary. Equal splitting distributes remainder paise deterministically. Custom shares stay unchanged during editing and rounding resync.
 
-`calculateMemberBalances` uses paid, active expenses. A member's balance is their direct payments plus net wallet contributions minus their expense shares. Positive means money to receive; negative means money owed. This is a balance summary, not a peer-to-peer settlement ledger.
+Everyone has one wallet. `personWallets` in `src/lib/cash.ts` works it out from paid, active expenses, and every page, PDF and message uses it. What a person pays for uses the money they were given first, whichever came first:
 
-Wallet balance is additions minus refunds minus paid wallet expenses. Estimates appear in planning summaries and do not change actual balances. Display rounding does not change stored financial records.
+| Amount | Meaning |
+| --- | --- |
+| Given | Given from the shared wallet minus taken back |
+| Bought | Every paid expense they paid for, also with given money |
+| In hand | Given minus bought, never below zero |
+| Own money | Bought minus given, never below zero |
+| Put in | Own money plus net additions to the shared wallet |
+| Balance | Put in minus their expense shares |
 
-Money given to a member (`cash_handovers`) only moves inside the wallet, so it never changes the wallet balance or anyone's balance. A purchase with it is a normal wallet expense that also has an `expense_cash` row. `src/lib/cash.ts` works out what each person was given, spent, returned and has left, and how much is really in the wallet; `wallet_in_hand` and `cash_left` in the database must give the same answers. `move_cash` and `remove_funds` refuse to use more than is in the wallet, or to take back more than someone has. Spending more than was given is allowed, because it already happened: the amount left goes below zero, and giving the difference settles it. Handovers cannot be edited or deleted; the opposite entry corrects a mistake.
+A positive balance means money to receive; a negative one means money owed. Someone who paid ₹3,550 for a share of ₹2,500 and is then given ₹1,050 has put in ₹2,500 and is settled. Nothing of this is stored, so a wrong entry is corrected by the opposite one. All balances together always equal the money in the wallet plus what people have in hand. This is a balance summary, not a peer-to-peer settlement ledger.
 
-`expense_cash` is a separate table and not a column on `expenses`, because shared-link visitors can read every expense column. They can read neither of these tables. CSV and PDF files leave the person out too, since they are often sent to others; the JSON backup includes it. `update_expense` keeps the saved person when `p_cash_member_id` is not sent, which is how older app versions behave, and clears it when NULL is sent.
+The money in the wallet is additions minus refunds, paid wallet expenses and money given to people, plus what was taken back. Estimates appear in planning summaries and do not change actual balances. Display rounding does not change stored financial records.
 
-Expected amounts (`trip_member_groups.amount_paise` and `trips.per_head_paise`) are targets. `src/lib/expected.ts` compares them with what each active member has put in: direct payments plus net wallet contributions. They never change balances, splits or the wallet. A person has one amount: saving a group with an amount takes its people out of other groups with an amount. The app does this, not the database, because offline changes arrive one at a time. If two co-admins still put someone in two such groups, the older group counts. Groups without an amount only pick people for a split and may overlap.
+`inWallet` and `returnable` must give the same answers as `wallet_in_hand` and `cash_left` in the database. `move_cash` and `remove_funds` refuse to use more than is in the wallet, or to take back more than someone was given. The app no longer uses `remove_funds`: giving money back is the same as giving money. It stays for older app versions and changes that still wait on a device. Giving more than a person gets back shows a warning and can be saved.
+
+`moneyBoard` in `src/lib/expected.ts` compares what each person put in with what they should pay. **Per head** uses the larger of their expected amount and their share, so money paid in advance is not shown as money to return. **Actual cost** uses only their share. The choice is kept for each event on the device; events without expected amounts always use the actual cost. *To give back* leaves out what the person already has in hand. The tiles, member cards, filters and messages all use this one result.
+
+New expenses bought with given money are saved as paid by that person. Older versions saved them as wallet expenses with an `expense_cash` row; `buyersOf` treats both the same, and editing one saves it the new way. `update_expense` keeps the row when `p_cash_member_id` is not sent, which is how older app versions behave, and clears it when NULL is sent. Shared-link visitors can read neither `cash_handovers` nor `expense_cash`. Their balances would be wrong without them, so `shared_person_money()` checks the link and PIN and returns only what each person paid with their own money and what they already got back.
+
+A sponsor is a row in `trip_members` with a `sponsor_label`. They only add money to the event wallet: they are in no expense, have no expected amount and are not counted as people. Use `peopleOf` from `src/lib/sponsors.ts` wherever people are counted or chosen. Their money does not lower anyone's share. Someone who is already in an expense cannot be made a sponsor in the app. If two devices still cause that, the sponsor's card says so, because nobody would pay that share.
+
+Expected amounts (`trip_member_groups.amount_paise` and `trips.per_head_paise`) are targets. `src/lib/expected.ts` compares them with what each active member has put in. They never change splits or the wallet, and change what a person owes only in the **Per head** view. A person has one amount: saving a group with an amount takes its people out of other groups with an amount. The app does this, not the database, because offline changes arrive one at a time. If two co-admins still put someone in two such groups, the older group counts. Groups without an amount only pick people for a split and may overlap.
 
 Expense dates are calendar dates. `toDateOnly` and `fromDateOnly` avoid conversion through UTC, which would shift local midnight in some time zones.
 

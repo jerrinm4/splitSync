@@ -1,5 +1,4 @@
 import { format } from 'date-fns'
-import { walletLabel } from './cash'
 import { fromDateOnly, toDateOnly } from './dates'
 import type { Category, Expense, ExpenseShare, TripDetails } from '@/types/trip'
 
@@ -38,19 +37,29 @@ export const totalOf = (expenses: Pick<Expense, 'amount_paise'>[]) => expenses.r
 /** Every expense that counts. Older versions could void one instead of deleting it. */
 export const activeExpenses = (expenses: Expense[]) => expenses.filter(expense => expense.status !== 'VOIDED')
 
-/** The people who paid, or nobody when the shared wallet did. Older expenses name one payer on the expense itself. */
+/** The people who are saved as payers, or nobody when the shared wallet paid. To show or count who paid, use `buyersOf`. Older expenses name one payer on the expense itself. */
 export function payersOf(expense: Pick<Expense, 'payment_source' | 'expense_payers' | 'paid_by_member_id' | 'amount_paise'>): ExpenseShare[] {
   if (expense.payment_source === 'TRIP_WALLET') return []
   if (expense.expense_payers?.length) return expense.expense_payers
   return expense.paid_by_member_id ? [{ member_id: expense.paid_by_member_id, amount_paise: expense.amount_paise }] : []
 }
 
+/** The person who bought a wallet expense with money they were given. Newer versions of the app save them as the payer. */
+export const holderOf = (expense: Pick<Expense, 'payment_source' | 'cash_member_id'>): string | undefined =>
+  (expense.payment_source === 'TRIP_WALLET' && expense.cash_member_id) || undefined
+
+/** Everyone who paid, also with wallet money they were given. Nobody when it came straight from the shared wallet. */
+export function buyersOf(expense: Pick<Expense, 'payment_source' | 'expense_payers' | 'paid_by_member_id' | 'amount_paise' | 'cash_member_id'>): ExpenseShare[] {
+  const holder = holderOf(expense)
+  return holder ? [{ member_id: holder, amount_paise: expense.amount_paise }] : payersOf(expense)
+}
+
 export function filterExpenses(expenses: Expense[], filters: ExpenseFilters, event: Event): Expense[] {
   const search = filters.search.trim().toLowerCase()
   return expenses.filter(expense => {
     const day = expense.expense_date.slice(0, 10)
-    const payers = payersOf(expense)
-    const byWallet = expense.payment_source === 'TRIP_WALLET'
+    const payers = buyersOf(expense)
+    const byWallet = !payers.length
     if (filters.status !== 'ALL' && isEstimated(expense) !== (filters.status === 'ESTIMATED')) return false
     if (filters.category && (expense.category_id || NO_CATEGORY) !== filters.category) return false
     if (filters.paidBy && !(filters.paidBy === WALLET ? byWallet : payers.some(payer => payer.member_id === filters.paidBy))) return false
@@ -58,7 +67,7 @@ export function filterExpenses(expenses: Expense[], filters: ExpenseFilters, eve
     if ((filters.from && day < filters.from) || (filters.to && day > filters.to)) return false
     if (!search) return true
     return [
-      expense.title, expense.note, byWallet && walletLabel(expense, event.trip_members), expense.amount_paise / 100,
+      expense.title, expense.note, byWallet && 'Shared wallet', expense.amount_paise / 100,
       event.expense_categories.find(category => category.id === expense.category_id)?.name,
       ...payers.map(payer => event.trip_members.find(member => member.id === payer.member_id)?.name),
     ].filter(Boolean).join(' ').toLowerCase().includes(search)

@@ -62,7 +62,6 @@ export const createExpenseSchema = z.object({
   payers: z.array(expenseSplitSchema).optional(),
   isPaid: z.boolean(),
   categoryId: z.string().uuid().optional().nullable(),
-  cashMemberId: z.string().uuid().optional().nullable(),
 }).refine(
   (data) => {
     if (data.paymentSource === 'MEMBER') {

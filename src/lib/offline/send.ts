@@ -95,7 +95,7 @@ export async function sendOperation({ id: requestId, tripId, userId, operation: 
     case 'cash': return check(await supabase.rpc('move_cash', {
       p_trip_id: tripId, p_member_id: op.memberId, p_type: op.action, p_amount_paise: op.amountPaise, p_note: op.note, p_idempotency_key: requestId,
     }))
-    case 'member.create': return check(await supabase.from('trip_members').insert({ id: op.id, trip_id: tripId, name: op.name, note: op.note }), DUPLICATE)
+    case 'member.create': return check(await supabase.from('trip_members').insert({ id: op.id, trip_id: tripId, name: op.name, note: op.note, ...(op.sponsorLabel ? { sponsor_label: op.sponsorLabel } : {}) }), DUPLICATE)
     case 'member.update': return updateRow(supabase, 'trip_members', op.id, op.changes)
     case 'member.delete': return deleteRow(supabase, 'trip_members', op.id)
     case 'category.create': return check(await supabase.from('expense_categories').insert({

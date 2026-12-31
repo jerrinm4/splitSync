@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import type { Page } from '@playwright/test'
+import { personWallets } from '../src/lib/cash'
 import { ownerId, sampleTrip } from './fixtures'
 import type { TripDetails, UpiSettings } from '../src/types/trip'
 
@@ -99,6 +100,10 @@ export async function setup(page: Page, signedIn = true, options: { theme?: stri
       created_at: '2026-09-25T10:00:00Z',
     }))
     else if (url.pathname.endsWith('/rpc/get_trip_admins')) result = admins
+    // Like the real server: only the people who were given money, and not how much they still have to spend or return.
+    else if (url.pathname.endsWith('/rpc/shared_person_money')) result = Object.entries(personWallets(trip))
+      .filter(([id]) => trip.cash_handovers!.some(handover => handover.member_id === id) || trip.expenses.some(expense => expense.cash_member_id === id))
+      .map(([member_id, wallet]) => ({ member_id, own_paid_paise: wallet.own, kept_paise: Math.min(wallet.inHand, Math.max(wallet.balance, 0)) }))
     else if (url.pathname.endsWith('/rpc/add_trip_admin_by_email')) {
       const input = route.request().postDataJSON()
       writes.push(input)
@@ -133,7 +138,7 @@ export async function setup(page: Page, signedIn = true, options: { theme?: stri
     } else if (url.pathname.endsWith('/rpc/add_funds')) {
       const input = route.request().postDataJSON()
       writes.push(input)
-      eventOf(input.p_trip_id).fund_transactions.push({ ...sampleTrip.fund_transactions[0]!, id: crypto.randomUUID(), member_id: input.p_member_id, amount_paise: input.p_amount_paise, idempotency_key: input.p_idempotency_key })
+      eventOf(input.p_trip_id).fund_transactions.push({ ...sampleTrip.fund_transactions[0]!, id: crypto.randomUUID(), member_id: input.p_member_id, amount_paise: input.p_amount_paise, note: input.p_note, occurred_at: new Date().toISOString(), idempotency_key: input.p_idempotency_key })
     } else if (url.pathname.endsWith('/rpc/move_cash')) {
       const input = route.request().postDataJSON()
       writes.push(input)
@@ -193,7 +198,10 @@ export async function setup(page: Page, signedIn = true, options: { theme?: stri
     // Whose money paid is a table of its own, next to each expense.
     if (result === trip || created.includes(result as TripDetails)) {
       const event = result as TripDetails
-      result = { ...event, expenses: event.expenses.map(({ cash_member_id, ...expense }) => ({ ...expense, expense_cash: cash_member_id ? { member_id: cash_member_id } : null })) }
+      // The shared page does not ask for it, and would not get it.
+      result = url.searchParams.has('share_token')
+        ? { ...event, cash_handovers: undefined, expenses: event.expenses.map(({ cash_member_id: _hidden, ...expense }) => expense) }
+        : { ...event, expenses: event.expenses.map(({ cash_member_id, ...expense }) => ({ ...expense, expense_cash: cash_member_id ? { member_id: cash_member_id } : null })) }
     }
     await route.fulfill({ json: result })
   })

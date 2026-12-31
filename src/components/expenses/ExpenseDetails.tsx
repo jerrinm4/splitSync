@@ -1,5 +1,4 @@
-import { walletLabel } from '@/lib/cash'
-import { isEstimated, payersOf } from '@/lib/expense-list'
+import { buyersOf, isEstimated } from '@/lib/expense-list'
 import { formatMoney } from '@/lib/money'
 import type { Expense, ExpenseShare, TripDetails } from '@/types/trip'
 
@@ -21,7 +20,8 @@ function Shares({ title, shares, currency }: { title: string; shares: { name: st
 /** Who paid an expense, what each person's share is, and its note. */
 export function ExpenseDetails({ trip, expense }: { trip: Event; expense: Expense }) {
   const named = (shares: ExpenseShare[]) => shares.map(share => ({ name: trip.trip_members.find(member => member.id === share.member_id)?.name || 'Unknown', amount: share.amount_paise }))
-  const payers = expense.payment_source === 'TRIP_WALLET' ? [{ name: walletLabel(expense, trip.trip_members), amount: expense.amount_paise }] : named(payersOf(expense))
+  const buyers = named(buyersOf(expense))
+  const payers = !buyers.length && expense.payment_source === 'TRIP_WALLET' ? [{ name: 'Shared wallet', amount: expense.amount_paise }] : buyers
   const splits = named(expense.expense_splits || []).sort((a, b) => a.name.localeCompare(b.name))
   return (
     <>

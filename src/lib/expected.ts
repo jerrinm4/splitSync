@@ -1,8 +1,17 @@
-import type { Balance } from './balances'
+import { describeAmount, type BalanceText } from './balance-text'
+import { inWallet, NO_MONEY, personWallets, type PersonWallet } from './cash'
+import { isSponsor } from './sponsors'
 import type { Category, Expense, MemberGroup, TripDetails } from '@/types/trip'
 
 /** What one person should pay, and how far they are. A target only: it never changes a balance. */
-export interface Expected { group?: MemberGroup; expected: number; paid: number; left: number }
+export interface Expected {
+  group?: MemberGroup
+  expected: number
+  paid: number
+  left: number
+  /** Paid above the expected amount and their share of the costs. */
+  extra: number
+}
 
 type Event = Pick<TripDetails, 'trip_members' | 'trip_member_groups'> & { per_head_paise?: number | null }
 
@@ -16,20 +25,21 @@ export const groupsWithAmount = (groups: MemberGroup[] | undefined) =>
 export const amountGroupOf = (groups: MemberGroup[] | undefined, memberId: string) =>
   groupsWithAmount(groups).find(group => group.member_ids.includes(memberId))
 
-/** Money this person has put in, through the wallet or by paying an expense. */
-export const paidBy = (balance: Balance | undefined) => (balance?.totalPaid || 0) + (balance?.walletContribution || 0)
+/** True when people have an amount to pay that was set, for everyone or for a group. */
+export const hasPerHead = (event: Pick<Event, 'trip_member_groups' | 'per_head_paise'>) => !!event.per_head_paise || groupsWithAmount(event.trip_member_groups).length > 0
 
-/** Only people who have an amount to pay are listed. Disabled members are not asked to pay. */
-export function expectedByMember(event: Event, balances: Record<string, Balance>): Record<string, Expected> {
+/** Only people who have an amount to pay are listed. Disabled members and sponsors are not asked to pay. */
+export function expectedByMember(event: Event, wallets: Record<string, PersonWallet>): Record<string, Expected> {
   const groups = groupsWithAmount(event.trip_member_groups)
   const result: Record<string, Expected> = {}
-  for (const { id, status } of event.trip_members) {
-    if (status === 'INACTIVE') continue
+  for (const member of event.trip_members) {
+    const { id, status } = member
+    if (status === 'INACTIVE' || isSponsor(member)) continue
     const group = groups.find(item => item.member_ids.includes(id))
     const expected = group?.amount_paise || event.per_head_paise || 0
     if (expected <= 0) continue
-    const paid = paidBy(balances[id])
-    result[id] = { group, expected, paid, left: Math.max(expected - paid, 0) }
+    const { putIn: paid, share } = wallets[id] || NO_MONEY
+    result[id] = { group, expected, paid, left: Math.max(expected - paid, 0), extra: Math.max(paid - Math.max(expected, share), 0) }
   }
   return result
 }
@@ -37,8 +47,8 @@ export function expectedByMember(event: Event, balances: Record<string, Balance>
 export interface CollectionLine { id: string; name: string; amount: number; people: number; expected: number; left: number }
 
 /** Totals for the event. Money above the expected amount does not cover for someone else. */
-export function collectionTotals(event: Event, balances: Record<string, Balance>) {
-  const all = Object.values(expectedByMember(event, balances))
+export function collectionTotals(event: Event, wallets: Record<string, PersonWallet>) {
+  const all = Object.values(expectedByMember(event, wallets))
   const line = (id: string, name: string, amount: number, list: Expected[]): CollectionLine => ({
     id, name, amount, people: list.length, expected: list.reduce((sum, item) => sum + item.expected, 0), left: list.reduce((sum, item) => sum + item.left, 0),
   })
@@ -47,6 +57,70 @@ export function collectionTotals(event: Event, balances: Record<string, Balance>
   if (event.per_head_paise) lines.push(line('others', groups.length ? 'Everyone else' : 'Everyone', event.per_head_paise, all.filter(item => !item.group)))
   const { expected, left } = line('', '', 0, all)
   return { expected, left, collected: expected - left, lines }
+}
+
+/**
+ * What each person should have put in by now.
+ * PER_HEAD: the amount that was set for them, or their share when the costs are higher. For during the event, so money paid in advance is not money to give back.
+ * ACTUAL: only their share of what was really spent. For the end, to give back what is left over.
+ */
+export type MoneyView = 'PER_HEAD' | 'ACTUAL'
+
+export interface Position extends BalanceText {
+  /** What they should have put in. */
+  needed: number
+  toPay: number
+  /** Still to give them. Money they already have in hand is not given twice. */
+  toGive: number
+  /** Of the money in hand, what is not theirs to keep: to spend for the event, or to return. */
+  toReturn: number
+  /** Everything in hand of someone who still has money to spend or return. Zero for someone who only got their own money back. */
+  holding: number
+}
+
+/** Which people a tile of the board is about. */
+export type BoardFilter = 'COLLECT' | 'GIVE' | 'HOLDING'
+export const FILTERS: Record<BoardFilter, (position: Position) => boolean> = {
+  COLLECT: ({ label }) => label === 'Owes', GIVE: ({ label }) => label === 'Gets back', HOLDING: ({ holding }) => holding > 0,
+}
+
+export interface Tile { people: number; amount: number }
+export interface MoneyBoard {
+  view: MoneyView
+  wallets: Record<string, PersonWallet>
+  expected: Record<string, Expected>
+  /** Also for sponsors, who can have wallet money in hand like anyone else. */
+  positions: Record<string, Position>
+  toCollect: Tile
+  toGive: Tile
+  settled: number
+  inWallet: number
+  withPeople: Tile
+}
+
+/** Who still has to pay, who gets money, and where the money is. The amounts are rounded like they are shown, so the totals add up on the screen. */
+export function moneyBoard(event: Event & Pick<TripDetails, 'expenses' | 'fund_transactions' | 'cash_handovers' | 'person_money' | 'rounding_mode'>, view: MoneyView): MoneyBoard {
+  const wallets = personWallets(event)
+  const expected = expectedByMember(event, wallets)
+  const board: MoneyBoard = {
+    view, wallets, expected, positions: {}, settled: 0, inWallet: inWallet(event),
+    toCollect: { people: 0, amount: 0 }, toGive: { people: 0, amount: 0 }, withPeople: { people: 0, amount: 0 },
+  }
+  const count = (tile: Tile, amount: number) => { tile.people += 1; tile.amount += amount }
+  for (const member of event.trip_members) {
+    const { putIn, share, inHand } = wallets[member.id]!
+    const needed = Math.max(share, view === 'PER_HEAD' ? expected[member.id]?.expected || 0 : 0)
+    const above = Math.max(putIn - needed, 0)
+    const [toPay, toGive, toReturn] = [Math.max(needed - putIn, 0), Math.max(above - inHand, 0), Math.max(inHand - above, 0)]
+    const text = describeAmount(toPay, toGive, event.rounding_mode)
+    const holding = toReturn > 0 ? inHand : 0
+    board.positions[member.id] = { needed, toPay, toGive, toReturn, holding, ...text }
+    if (holding > 0) count(board.withPeople, holding)
+    if (isSponsor(member)) continue
+    if (text.label === 'Settled') board.settled += 1
+    else count(text.label === 'Owes' ? board.toCollect : board.toGive, text.amount)
+  }
+  return board
 }
 
 /** What the event will probably cost: for each category its budget, or what is spent and planned when that is more, plus everything without a category. */

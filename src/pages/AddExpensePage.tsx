@@ -13,10 +13,11 @@ import { draftKey } from '@/lib/draft-storage'
 
 export default function AddExpensePage() {
   const { tripId } = useParams({ strict: false }) as { tripId: string }
-  const search = useSearch({ strict: false }) as { prefillMemberId?: string; cashMemberId?: string; copy?: string }
+  const search = useSearch({ strict: false }) as { prefillMemberId?: string; copy?: string }
   const [round, setRound] = useState(0)
   // An expense for one person, or a copy of another one, does not take the place of the expense someone began by themselves.
-  const from = [search.copy, search.prefillMemberId, search.cashMemberId].join()
+  // The empty last part keeps the name drafts had before, so an expense begun before an update is still found.
+  const from = [search.copy, search.prefillMemberId, ''].join()
   const key = useMemo(() => draftKey(tripId, from), [tripId, from])
   const { data: trip, isLoading, refetch } = useTrip(tripId)
   const access = useTripAccess(trip)
@@ -34,5 +35,5 @@ export default function AddExpensePage() {
     toast({ title: 'Expense added successfully' })
     goBack()
   }
-  return <ExpenseForm key={`${key}#${round}`} draft={{ key, open: () => setRound(count => count + 1) }} trip={trip} copyFrom={trip.expenses.find(expense => expense.id === search.copy)} prefillMemberId={search.prefillMemberId} cashMemberId={search.cashMemberId} onSubmit={save} onCancel={goBack} submitLabel="Save Expense" pageTitle="Add Expense" />
+  return <ExpenseForm key={`${key}#${round}`} draft={{ key, open: () => setRound(count => count + 1) }} trip={trip} copyFrom={trip.expenses.find(expense => expense.id === search.copy)} prefillMemberId={search.prefillMemberId} onSubmit={save} onCancel={goBack} submitLabel="Save Expense" pageTitle="Add Expense" />
 }

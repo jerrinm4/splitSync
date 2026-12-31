@@ -107,7 +107,7 @@ const OTHER_FIELDS: Record<string, Record<string, [string, (value: any, context:
     member_name: ['Member', text], amount_paise: ['Amount', (value, context) => formatMoney(value, context.currency)], note: ['Note', text],
   },
   CASH: { amount_paise: ['Amount', (value, context) => formatMoney(value, context.currency)] },
-  MEMBER: { name: ['Name', text], note: ['Note', text], status: ['Status', value => value === 'INACTIVE' ? 'Disabled' : 'Active'] },
+  MEMBER: { name: ['Name', text], sponsor_label: ['Sponsor', text], note: ['Note', text], status: ['Status', value => value === 'INACTIVE' ? 'Disabled' : 'Active'] },
   CATEGORY: {
     name: ['Name', text], color: ['Colour', text],
     estimated_amount_paise: ['Budget', (value, context) => value ? formatMoney(value, context.currency) : EMPTY],

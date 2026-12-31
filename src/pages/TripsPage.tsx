@@ -10,18 +10,19 @@ import { EmptyState } from '@/components/ui/empty-state'
 import { PageHeader } from '@/components/ui/page-header'
 import { PageSkeleton } from '@/components/ui/skeleton'
 import { useSavedTrips, useTrips } from '@/features/trips/hooks/useTrips'
-import { calculateWalletBalance } from '@/lib/balances'
+import { inWallet } from '@/lib/cash'
 import { eventKind } from '@/lib/event-kinds'
 import { activeExpenses, isEstimated, totalOf } from '@/lib/expense-list'
 import { formatMoney } from '@/lib/money'
+import { peopleOf } from '@/lib/sponsors'
 import type { Trip, TripDetails } from '@/types/trip'
 
 /** The amounts come from the copy saved on this device. They are left out until there is one. */
 function EventCard({ trip, details }: { trip: Trip; details?: TripDetails }) {
-  const people = details?.trip_members.length
+  const people = details && peopleOf(details).length
   const figures = details && [
     { label: 'Spent', amount: totalOf(activeExpenses(details.expenses).filter(expense => !isEstimated(expense))) },
-    { label: 'In the wallet', amount: calculateWalletBalance(details.expenses, details.fund_transactions) },
+    { label: 'In the wallet', amount: inWallet(details) },
   ]
   return (
     <Link to="/trips/$tripId" params={{ tripId: trip.id }} className="flex h-full flex-col gap-4 rounded-2xl border border-border bg-card p-4 transition-colors hover:border-primary/60 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">

@@ -223,3 +223,21 @@ test('an unfinished expense forgets people and categories that are gone, and goe
   await reloaded
   expect(await kept(page)).toBe(0)
 })
+
+test('an expense begun before the last update is still there, with the person whose given money paid', async ({ page }) => {
+  await setup(page)
+  await page.setViewportSize(phone)
+  await page.goto(url('/expenses/new'))
+  await page.getByLabel('Description').fill('Snacks')
+  const maya = sampleTrip.trip_members[1]!.id
+  // Older versions named it like this. Changing the name would lose what people have not saved yet.
+  const names = await page.evaluate(person => Object.keys(localStorage).filter(key => key.startsWith('splitsync-draft/')).map(key => {
+    localStorage.setItem(key, JSON.stringify({ fields: { title: 'Snacks', amountString: '320', cashMemberId: person } }))
+    return key.split('/').at(-1)
+  }), maya)
+  expect(names).toEqual([',,'])
+  await page.reload()
+  await expect(page.getByLabel('Description')).toHaveValue('Snacks')
+  await expect(page.getByLabel('Total Amount')).toHaveValue('320')
+  await expect(page.getByLabel('Who paid?')).toHaveValue(maya)
+})

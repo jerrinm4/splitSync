@@ -115,10 +115,9 @@ const tripExpensesRoute = createRoute({
 const addExpenseRoute = createRoute({
   getParentRoute: () => tripDetailRoute,
   path: '/expenses/new',
-  validateSearch: (search: Record<string, unknown>): { prefillMemberId?: string; cashMemberId?: string; copy?: string } => {
+  validateSearch: (search: Record<string, unknown>): { prefillMemberId?: string; copy?: string } => {
     return {
       prefillMemberId: search.prefillMemberId as string | undefined,
-      cashMemberId: search.cashMemberId as string | undefined,
       copy: search.copy as string | undefined,
     }
   },

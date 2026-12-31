@@ -1,11 +1,13 @@
 import { useId, useState } from 'react'
 import { Search, SlidersHorizontal, X } from 'lucide-react'
+import { MemberOptions } from '@/components/members/MemberOptions'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select } from '@/components/ui/select'
 import { filterChips, NO_CATEGORY, NO_FILTERS, SORTS, WALLET, type ExpenseFilters as Filters, type ExpenseSort } from '@/lib/expense-list'
+import { peopleOf } from '@/lib/sponsors'
 import type { TripDetails } from '@/types/trip'
 
 const STATUSES = [{ id: 'ALL', label: 'All' }, { id: 'PAID', label: 'Paid' }, { id: 'ESTIMATED', label: 'Estimated' }] as const
@@ -38,7 +40,6 @@ export function ExpenseFilters({ trip, filters, sort, count, showStatus, onFilte
   const set = (values: Partial<Filters>) => onFilters({ ...filters, ...values })
   // The status has its own buttons on the page.
   const chips = filterChips(filters, trip).filter(({ key }) => key !== 'status')
-  const people = [...trip.trip_members].sort((a, b) => a.name.localeCompare(b.name))
 
   return (
     <div className="space-y-3">
@@ -68,11 +69,11 @@ export function ExpenseFilters({ trip, filters, sort, count, showStatus, onFilte
               <Choice label="Paid by" value={filters.paidBy} onChange={paidBy => set({ paidBy })}>
                 <option value="">Anyone</option>
                 <option value={WALLET}>Shared wallet</option>
-                {people.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+                <MemberOptions members={peopleOf(trip)} />
               </Choice>
               <Choice label="Person included" value={filters.includes} onChange={includes => set({ includes })}>
                 <option value="">Anyone</option>
-                {people.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+                <MemberOptions members={peopleOf(trip)} />
               </Choice>
               <div className="grid gap-3 min-[360px]:grid-cols-2">
                 <div className="min-w-0 space-y-1.5">

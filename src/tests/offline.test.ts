@@ -92,6 +92,14 @@ describe('changes shown on top of the saved trip', () => {
     const cash = (action: 'GIVE' | 'RETURN') => entry({ kind: 'cash', id: 'c1', action, memberId: 'm1', amountPaise: 700000, note: '' })
     expect([describeOperation(cash('GIVE'), trip), describeOperation(cash('RETURN'), trip)]).toEqual(['Give ₹7,000 to Maya', 'Take back ₹7,000 from Maya'])
   })
+  it('shows a sponsor who was added, renamed and made a normal member without internet', () => {
+    const add: Operation = { kind: 'member.create', id: 'm2', name: 'ABC Traders', sponsorLabel: 'Sponsor' }
+    const added = applyOperation(trip, entry(add))
+    expect([describeOperation(entry(add), trip), added.trip_members[1]]).toEqual(['Add sponsor ABC Traders', expect.objectContaining({ name: 'ABC Traders', sponsor_label: 'Sponsor', pending: true })])
+    const change = (sponsor_label: string | null) => applyOperation(added, entry({ kind: 'member.update', id: 'm2', changes: { name: 'ABC', sponsor_label } })).trip_members[1]
+    expect([change('Food partner'), change(null)]).toEqual([expect.objectContaining({ name: 'ABC', sponsor_label: 'Food partner' }), expect.objectContaining({ sponsor_label: null })])
+    expect(applyOperation(trip, entry({ kind: 'member.create', id: 'm3', name: 'Asha' })).trip_members[1]!.sponsor_label).toBeNull()
+  })
   it('builds later edits on earlier ones and hides a change that needs attention', () => {
     const first = entry(edit('First')); const second = entry(edit('Second', 4), { id: 'request-2', order: 2 })
     expect(applyEntries(trip, [first, second]).expenses[0]).toMatchObject({ title: 'Second', version: 5, pending: true })

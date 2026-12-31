@@ -3,7 +3,7 @@
 ## Configure Supabase
 
 1. Create a project for development or staging.
-2. Apply every file in `supabase/migrations` in filename order. With the Supabase CLI, use `supabase link --project-ref <project-ref>` and review `supabase db push --dry-run` before `supabase db push`.
+2. Apply every file in `supabase/migrations` in filename order. With the Supabase CLI, use `supabase link --project-ref <project-ref>` and review `supabase db push --dry-run` before `supabase db push`. Version 3 of the CLI uses a local database unless you add `--remote` to both.
 3. Enable email authentication. Optionally configure Google OAuth in Supabase; the OAuth secret belongs in Supabase, never in the frontend repository.
 4. In Auth URL Configuration, set the site URL and allow `<origin>/trips` for each environment, including `http://localhost:5173/trips` during development.
 5. Copy `.env.example` to `.env`. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` from the project settings.
@@ -26,6 +26,7 @@ Back up the database first and validate the upgrade on staging. Apply these migr
 9. `20261228000001_separate_pay_link.sql`
 10. `20261229000001_group_amounts.sql`
 11. `20261229000002_money_with_people.sql`
+12. `20261230000001_person_wallets_and_sponsors.sql`
 
 These migrations replace old expense RPC overloads, restrict payer and receipt mutations, remove shared-link delete access, validate trip membership, add display settings, prevent deletion of members with financial history, and correct wallet refund checks. The new edit form sends `p_expected_version` to detect concurrent edits.
 
@@ -40,6 +41,8 @@ The event kinds migration adds `trips.kind`, and existing trips stay trips. The 
 The group amounts migration adds two empty columns, `trip_member_groups.amount_paise` and `trips.per_head_paise`. The previous frontend keeps working after it, but this frontend cannot create events or groups without it, so apply it first.
 
 The money with people migration adds the `cash_handovers` and `expense_cash` tables and an optional parameter on the expense RPCs. The previous frontend keeps working after it, and its edits keep the person saved on an expense, but this frontend cannot open events without it, so apply it first.
+
+The person wallets and sponsors migration adds the empty column `trip_members.sponsor_label` and the function `shared_person_money()`. It changes no saved amounts. The previous frontend keeps working after it, but in this frontend shared links do not open and sponsors cannot be added without it, so apply it first. Some balances change with this frontend: money given to a person now counts against what they paid for, which older versions kept apart.
 
 The permissions migration gives existing co-admins full access, so nothing changes for them until the owner chooses otherwise. The previous frontend keeps working after it, but it still shows every button; the database refuses what a co-admin may not do. Before the migration, this frontend opens events normally but cannot add co-admins or change their access.
 

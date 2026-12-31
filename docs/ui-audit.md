@@ -2,12 +2,14 @@
 
 This audit combines automated browser checks, keyboard interaction checks, and review of screenshots captured from the running app. Test data is fictional.
 
-## Verification status — December 30, 2026
+## Verification status — December 31, 2026
 
-After the new Members page, page and refresh animations, clearer Home buttons, faster disabling, the new window for copying a message, and a QR code for each amount:
+After one wallet per person, the number board and sponsors:
 
-- Unit tests: 217 passed. Database suite: all 35 migrations and access checks passed. Lint and the production build passed.
-- Chromium: 168 tests passed; Firefox and WebKit: 167 each, on the built app. The 4 tests that need source files passed on the development server in all three. The 2 screenshot tests are skipped by design, and pulling down to refresh is tested in Chromium only.
+- Unit tests: 242 passed. Database suite: all 36 migrations and access checks passed. Lint and the production build passed.
+- Chromium, Firefox and WebKit: every test passed, on the built app. The 4 tests that need source files passed on the development server in all three. One Firefox test ran out of time while other tests were running, and then passed three times by itself. The 2 screenshot tests are skipped by design, and pulling down to refresh is tested in Chromium only.
+- On the built app, WebKit needs `serviceWorkers: 'block'` in the Playwright settings. Otherwise the service worker sends the requests and the stand-in server never sees them.
+- `e2e/drafts.spec.ts:106` needs the built app: after a reload, the development server cannot open another page without internet.
 - **Installed app** (`pnpm test:installed`, Chromium only): 8 tests passed, including the update from the version before this one.
 - Firefox is slow with the development server, which sends many separate files: in long runs on this computer some pages took over a minute and a few tests ran out of time. The same tests pass on the built app. CI uses the development server and tries a failed test twice more; its run must pass before a release is approved.
 - Live Supabase, real phones and screen readers remain in the release checklist.

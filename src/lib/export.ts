@@ -1,5 +1,6 @@
 import type { Expense, TripDetails } from '@/types/trip'
 import { toDateOnly } from './dates'
+import { buyersOf } from './expense-list'
 
 function csvCell(value: string | number): string {
   let text = String(value)
@@ -12,14 +13,12 @@ export function expensesToCsv(trip: TripDetails, expenses: Expense[]): string {
   const memberName = (id: string | null) => trip.trip_members.find(member => member.id === id)?.name || 'Unknown member'
   const rows: (string | number)[][] = [['Date', 'Description', 'Amount', 'Currency', 'Status', 'Category', 'Paid by', 'Shares', 'Note']]
   for (const expense of expenses) {
-    const payers = expense.expense_payers?.length
-      ? expense.expense_payers.map(payer => `${memberName(payer.member_id)}: ${(payer.amount_paise / 100).toFixed(2)}`).join('; ')
-      : memberName(expense.paid_by_member_id)
+    const payers = buyersOf(expense).map(payer => `${memberName(payer.member_id)}: ${(payer.amount_paise / 100).toFixed(2)}`).join('; ')
     rows.push([
       expense.expense_date.slice(0, 10), expense.title, (expense.amount_paise / 100).toFixed(2), trip.currency,
       expense.is_paid === false ? 'Estimated' : 'Paid',
       trip.expense_categories.find(category => category.id === expense.category_id)?.name || 'Uncategorized',
-      expense.payment_source === 'TRIP_WALLET' ? 'Shared wallet' : payers,
+      payers || (expense.payment_source === 'TRIP_WALLET' ? 'Shared wallet' : 'Unknown member'),
       (expense.expense_splits || []).map(split => `${memberName(split.member_id)}: ${(split.amount_paise / 100).toFixed(2)}`).join('; '),
       expense.note || '',
     ])
@@ -35,7 +34,7 @@ export function createTripBackup(trip: TripDetails) {
       id: trip.id, name: trip.name, note: trip.note, currency: trip.currency,
       start_date: trip.start_date, end_date: trip.end_date, status: trip.status,
       rounding_mode: trip.rounding_mode || 'PAISE', per_head_paise: trip.per_head_paise ?? null,
-      members: trip.trip_members.map(({ id, name, note, status }) => ({ id, name, note, status })),
+      members: trip.trip_members.map(({ id, name, note, status, sponsor_label }) => ({ id, name, note, status, sponsor_label: sponsor_label ?? null })),
       groups: (trip.trip_member_groups || []).map(({ id, name, member_ids, amount_paise }) => ({ id, name, member_ids, amount_paise: amount_paise ?? null })),
       categories: trip.expense_categories.map(({ id, name, color, estimated_amount_paise }) => ({ id, name, color, estimated_amount_paise })),
       expenses: trip.expenses.map(({ id, title, note, amount_paise, expense_date, payment_source, paid_by_member_id, split_method, is_paid, category_id, status, receipt_url, cash_member_id, expense_splits, expense_payers }) => ({

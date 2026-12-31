@@ -17,7 +17,9 @@ const draftSchema = z.object({
   /** Only what is different from an untouched form. An untouched date is left out, so it is always today. */
   fields: z.object({
     title: z.string(), amountString: z.string(), expenseDate: z.iso.date(), paymentSource: z.enum(['TRIP_WALLET', 'MEMBER']), payerMode: z.enum(['SINGLE', 'MULTIPLE']),
-    paidByMemberId: z.string().nullable(), note: z.string(), isPaid: z.boolean(), categoryId: z.string().nullable(), cashMemberId: z.string().nullable(),
+    paidByMemberId: z.string().nullable(), note: z.string(), isPaid: z.boolean(), categoryId: z.string().nullable(),
+    /** Only in drafts from before: whose given money paid. That person is the payer now. */
+    cashMemberId: z.string().nullable(),
   }).partial(),
   split: splitSchema.optional(),
   payers: splitSchema.optional(),
@@ -50,5 +52,8 @@ export function splitForNow(state: SplitState, ids: string[]): SplitState {
 }
 
 export function readDraft(key: string): ExpenseDraft | undefined {
-  try { return draftSchema.parse(JSON.parse(readDraftText(key) ?? '')) } catch { return undefined }
+  try {
+    const { fields: { cashMemberId, ...fields }, ...draft } = draftSchema.parse(JSON.parse(readDraftText(key) ?? ''))
+    return { ...draft, fields: cashMemberId ? { ...fields, paymentSource: 'MEMBER', payerMode: 'SINGLE', paidByMemberId: cashMemberId } : fields }
+  } catch { return undefined }
 }

@@ -427,6 +427,48 @@ try {
   for (const call of ['wallet_in_hand($1::uuid)', 'cash_left($1::uuid, $1::uuid)']) await assert.rejects(db.query(`SELECT ${call}`, [event]), /permission denied/)
   await assert.rejects(moveCash('GIVE', 1), /permission denied/)
 
+  // The shared link gets correct balances without being told who still has wallet money. Asha was given 1000 and paid for 2100.
+  const visitor = async (headers = { 'x-share-token': 'preset-token' }) => {
+    await login('', 'anon', headers)
+    return (await db.query('SELECT * FROM shared_person_money()')).rows.map(item => [item.member_id, Number(item.own_paid_paise), Number(item.kept_paise)]).sort()
+  }
+  assert.deepEqual(await visitor(), [[asha, 1100, 0]], 'only what is above the given money is own money, and only people who were given money are listed')
+  /** Gives money, or changes the event, only for this one look at the shared page. */
+  const visitorAfter = async (change, headers) => {
+    await db.exec('BEGIN')
+    try {
+      await db.exec('RESET ROLE')
+      for (const [text, ...values] of change) await db.query(text, values)
+      return await visitor(headers)
+    } finally { await db.exec('ROLLBACK') }
+  }
+  const handOver = (member, type, amount) => ['INSERT INTO cash_handovers (trip_id, member_id, type, amount_paise, idempotency_key, created_by) VALUES ($1, $2, $3, $4, gen_random_uuid(), $5)', event, member, type, amount, owner]
+  assert.deepEqual(await visitorAfter([handOver(ravi, 'GIVE', 4000)]), [[asha, 1100, 0], [ravi, 0, 0]], 'money that still has to be spent or returned is not shown')
+  // Asha put 5000 in the wallet and has a share of 1000, so 1900 in hand is money Asha gets back anyway.
+  assert.deepEqual(await visitorAfter([handOver(asha, 'GIVE', 3000)]), [[asha, 0, 1900]])
+  assert.deepEqual(await visitorAfter([handOver(asha, 'GIVE', 3000), handOver(asha, 'RETURN', 3500)]), [[asha, 1600, 0]], 'money that was taken back does not count')
+  assert.deepEqual(await visitorAfter([['UPDATE expenses SET is_paid = false WHERE trip_id = $1', event]]), [[asha, 0, 1000]], 'estimates do not use money')
+  assert.deepEqual(await visitorAfter([['UPDATE fund_transactions SET status = \'VOIDED\' WHERE trip_id = $1', event], handOver(asha, 'GIVE', 3000)]), [[asha, 0, 0]], 'without money put in, nothing of it is theirs to keep')
+  assert.deepEqual(await visitor({ 'x-share-token': 'wrong' }), [], 'a wrong link gets nothing')
+  assert.deepEqual(await visitor({}), [], 'no link gets nothing')
+  assert.deepEqual(await visitorAfter([['UPDATE trips SET share_enabled = false WHERE id = $1', event]]), [], 'sharing that is off gets nothing')
+  const withPin = [["UPDATE trips SET share_pin = '1234' WHERE id = $1", event]]
+  assert.deepEqual(await visitorAfter(withPin), [], 'a missing PIN gets nothing')
+  assert.deepEqual(await visitorAfter(withPin, { 'x-share-token': 'preset-token', 'x-share-pin': '9999' }), [], 'a wrong PIN gets nothing')
+  assert.deepEqual(await visitorAfter(withPin, { 'x-share-token': 'preset-token', 'x-share-pin': '1234' }), [[asha, 1100, 0]])
+
+  // Sponsors: a person with a label.
+  await login(owner)
+  for (const label of ['', '   ', 'x'.repeat(31)]) await assert.rejects(db.query("INSERT INTO trip_members (trip_id, name, sponsor_label) VALUES ($1, 'ABC Traders', $2)", [event, label]), /sponsor_label/)
+  const sponsor = (await db.query("INSERT INTO trip_members (trip_id, name, sponsor_label) VALUES ($1, 'ABC Traders', 'Sponsor') RETURNING id", [event])).rows[0].id
+  await db.query("UPDATE trip_members SET sponsor_label = 'Gold sponsor' WHERE id = $1", [sponsor])
+  const labels = (await db.query('SELECT * FROM get_trip_audit_logs($1::uuid, $2::uuid)', [event, sponsor])).rows.map(entry => [entry.action, entry.before_data?.sponsor_label, entry.after_data.sponsor_label])
+  assert.deepEqual(labels, [['UPDATE', 'Sponsor', 'Gold sponsor'], ['CREATE', undefined, 'Sponsor']], 'the label is in the history')
+  await login('', 'anon', { 'x-share-token': 'preset-token' })
+  assert.deepEqual((await db.query('SELECT name, sponsor_label FROM trip_members WHERE sponsor_label IS NOT NULL')).rows, [{ name: 'ABC Traders', sponsor_label: 'Gold sponsor' }], 'the shared link shows sponsors')
+  await login(owner)
+  await db.query('DELETE FROM trip_members WHERE id = $1', [sponsor])
+
   // Wallet money given to a buyer. Starts with 5000 in the wallet, 1000 given to Asha and 100 of that spent.
   await login(owner)
   const held = async (member = asha) => {

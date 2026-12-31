@@ -3,9 +3,9 @@ import { Clock, Receipt } from 'lucide-react'
 import { PendingBadge } from '@/components/layout/SyncStatus'
 import { Badge } from '@/components/ui/badge'
 import { Money } from '@/components/ui/money'
-import { walletLabel } from '@/lib/cash'
 import { fromDateOnly } from '@/lib/dates'
-import { isEstimated, payersOf } from '@/lib/expense-list'
+import { buyersOf, isEstimated } from '@/lib/expense-list'
+import { peopleOf } from '@/lib/sponsors'
 import { cn } from '@/lib/utils'
 import type { Expense, TripDetails } from '@/types/trip'
 
@@ -29,10 +29,10 @@ const shortDay = (day: string) => {
 export function ExpenseLine({ trip, expense, showDay = false, share }: ExpenseLineProps) {
   const estimated = isEstimated(expense)
   const category = trip.expense_categories.find(item => item.id === expense.category_id)
-  const payers = payersOf(expense)
-  const people = trip.trip_members.length
+  const payers = buyersOf(expense)
+  const people = peopleOf(trip).length
   const split = expense.expense_splits?.length || 0
-  const paidBy = expense.payment_source === 'TRIP_WALLET' ? walletLabel(expense, trip.trip_members)
+  const paidBy = !payers.length && expense.payment_source === 'TRIP_WALLET' ? 'Shared wallet'
     : `Paid by ${trip.trip_members.find(member => member.id === payers[0]?.member_id)?.name || 'Unknown'}${payers.length > 1 ? ` ${together(`+ ${payers.length - 1} more`)}` : ''}`
   const Icon = estimated ? Clock : Receipt
   return (

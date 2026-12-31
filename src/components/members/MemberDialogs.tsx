@@ -1,14 +1,18 @@
 import { useState } from 'react'
 import { ExpensePicker } from '@/components/expenses/ExpensePicker'
+import { SponsorLabelField } from '@/components/members/SponsorLabelField'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { useResplitExpenses } from '@/features/expenses/hooks/useExpenses'
 import { useDeleteMember, useUpdateMember } from '@/features/members/hooks/useMembers'
 import { useToast } from '@/hooks/use-toast'
+import { activeExpenses, buyersOf } from '@/lib/expense-list'
 import type { TripAccess } from '@/lib/permissions'
+import { isSponsor, SPONSOR } from '@/lib/sponsors'
 import type { TripDetails, TripMember } from '@/types/trip'
 
 interface Props { trip: TripDetails; member: TripMember; onClose: () => void }
@@ -17,13 +21,18 @@ const reason = (error: unknown) => error instanceof Error ? error.message : 'Ple
 export function EditMemberDialog({ trip, member, onClose }: Props) {
   const [name, setName] = useState(member.name)
   const [note, setNote] = useState(member.note || '')
+  const [sponsor, setSponsor] = useState(isSponsor(member))
+  const [label, setLabel] = useState(member.sponsor_label || SPONSOR)
+  // A sponsor is in no expense. Someone who is would leave a share behind that nobody pays.
+  const expenses = activeExpenses(trip.expenses).filter(expense => [...expense.expense_splits, ...buyersOf(expense)].some(share => share.member_id === member.id)).length
+  const canSponsor = sponsor || expenses === 0
   const updateMember = useUpdateMember()
   const { toast } = useToast()
   const save = async (event: React.FormEvent) => {
     event.preventDefault()
     if (!name.trim()) return
     try {
-      await updateMember.mutateAsync({ tripId: trip.id, memberId: member.id, name: name.trim(), note: note.trim() || undefined })
+      await updateMember.mutateAsync({ tripId: trip.id, memberId: member.id, name: name.trim(), note: note.trim() || undefined, ...(sponsor || isSponsor(member) ? { sponsorLabel: sponsor ? label.trim() || SPONSOR : null } : {}) })
       toast({ title: 'Member updated successfully' })
       onClose()
     } catch (error) {
@@ -35,11 +44,17 @@ export function EditMemberDialog({ trip, member, onClose }: Props) {
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Edit Details</DialogTitle>
-          <DialogDescription>Update this member's name and note.</DialogDescription>
+          <DialogDescription>Change the name and note, or make this person a sponsor.</DialogDescription>
         </DialogHeader>
         <form onSubmit={save} className="space-y-4">
           <div className="space-y-2"><Label htmlFor="editName">Name</Label><Input id="editName" value={name} onChange={event => setName(event.target.value)} required autoComplete="off" /></div>
           <div className="space-y-2"><Label htmlFor="editNote">Note (Optional)</Label><Textarea id="editNote" rows={2} value={note} onChange={event => setNote(event.target.value)} autoComplete="off" /></div>
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-4"><Label htmlFor="editSponsor" className="font-medium">Sponsor</Label><Switch id="editSponsor" checked={sponsor} disabled={!canSponsor} onCheckedChange={setSponsor} aria-describedby="editSponsorHelp" /></div>
+            <p id="editSponsorHelp" className="text-xs text-muted-foreground">{canSponsor ? 'Gives money to the event wallet, and is in no expense.'
+              : `Only for someone who is in no expense. ${member.name} is in ${expenses === 1 ? '1 expense' : `${expenses} expenses`}: take them out of ${expenses === 1 ? 'it' : 'those'} first.`}</p>
+          </div>
+          {sponsor && <SponsorLabelField value={label} onChange={setLabel} />}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
             <Button type="submit" disabled={updateMember.isPending}>{updateMember.isPending ? 'Saving...' : 'Save'}</Button>
@@ -84,8 +99,8 @@ export function MemberStatusDialog({ trip, member, access, onClose }: Props & { 
           <DialogTitle>{disabling ? 'Disable Member?' : 'Enable Member?'}</DialogTitle>
           <DialogDescription>{disabling ? 'They are left out of new expenses. Everything so far stays, and you can enable them again at any time.' : 'They can be chosen in new expenses again.'}</DialogDescription>
         </DialogHeader>
-        <ExpensePicker title={disabling ? 'Also take out of earlier expenses?' : 'Also put back in earlier expenses?'} help="Only expenses that are split equally."
-          expenses={expenses} chosen={chosen} onChosen={setChosen} currency={trip.currency} people={now => disabling ? now - 1 : now + 1} />
+        {!isSponsor(member) && <ExpensePicker title={disabling ? 'Also take out of earlier expenses?' : 'Also put back in earlier expenses?'} help="Only expenses that are split equally."
+          expenses={expenses} chosen={chosen} onChosen={setChosen} currency={trip.currency} people={now => disabling ? now - 1 : now + 1} />}
         <DialogFooter>
           <Button type="button" variant="outline" disabled={saving} onClick={onClose}>Cancel</Button>
           <Button type="button" variant={disabling ? 'destructive' : 'default'} disabled={saving} onClick={() => { void save() }}>{saving ? 'Saving...' : disabling ? 'Disable' : 'Enable'}</Button>

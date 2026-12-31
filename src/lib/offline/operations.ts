@@ -15,8 +15,8 @@ export type Operation =
   | { kind: 'expense.delete'; id: string; title: string; expectedVersion?: number }
   | { kind: 'fund'; id: string; action: 'ADD' | 'REMOVE'; memberId: string; amountPaise: number; note: string }
   | { kind: 'cash'; id: string; action: CashHandover['type']; memberId: string; amountPaise: number; note: string }
-  | { kind: 'member.create'; id: string; name: string; note?: string }
-  | { kind: 'member.update'; id: string; changes: Partial<Pick<TripMember, 'name' | 'note' | 'status'>> }
+  | { kind: 'member.create'; id: string; name: string; note?: string; /** Only for a sponsor. */ sponsorLabel?: string }
+  | { kind: 'member.update'; id: string; changes: Partial<Pick<TripMember, 'name' | 'note' | 'status' | 'sponsor_label'>> }
   | { kind: 'member.delete'; id: string }
   | { kind: 'category.create'; id: string; name: string; color: string; estimatedAmountPaise: number }
   | { kind: 'category.update'; id: string; changes: Pick<Category, 'name' | 'color' | 'estimated_amount_paise'> }
@@ -107,7 +107,7 @@ export function applyOperation(trip: TripDetails, entry: OutboxEntry, pending = 
       return { ...trip, cash_handovers: [...handovers, handover] }
     }
     case 'member.create': {
-      const member = { id: op.id, trip_id: trip.id, name: op.name, note: op.note ?? null, status: 'ACTIVE', created_at: createdAt, updated_at: createdAt, ...mark } as TripMember
+      const member = { id: op.id, trip_id: trip.id, name: op.name, note: op.note ?? null, sponsor_label: op.sponsorLabel ?? null, status: 'ACTIVE', created_at: createdAt, updated_at: createdAt, ...mark } as TripMember
       return trip.trip_members.some(item => item.id === op.id) ? trip : { ...trip, trip_members: [...trip.trip_members, member] }
     }
     case 'member.update': return { ...trip, trip_members: change(trip.trip_members, op.id, { ...defined(op.changes), ...mark }) }
@@ -173,7 +173,7 @@ export function describeOperation(entry: OutboxEntry, trip?: TripDetails): strin
       const person = name(trip?.trip_members, op.memberId, 'a member')
       return op.action === 'GIVE' ? `Give ${formatMoney(op.amountPaise)} to ${person}` : `Take back ${formatMoney(op.amountPaise)} from ${person}`
     }
-    case 'member.create': return `Add member ${op.name}`
+    case 'member.create': return `Add ${op.sponsorLabel ? 'sponsor' : 'member'} ${op.name}`
     case 'member.update': return `Change member ${op.changes.name || name(trip?.trip_members, op.id, '')}`
     case 'member.delete': return `Delete member ${name(trip?.trip_members, op.id, '')}`
     case 'category.create': return `Add category ${op.name}`

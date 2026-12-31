@@ -20,7 +20,7 @@ const dialogs = [
   { name: 'groups', route: 'members', button: 'Manage member groups', title: 'Manage Member Groups' },
   { name: 'new member', route: 'members', button: 'Add member', title: 'Add members' },
   { name: 'wallet deposit', route: 'funds', button: 'Add money', title: 'Add money to the wallet' },
-  { name: 'wallet refund', route: 'funds', button: 'Withdraw', title: 'Withdraw money' },
+  { name: 'giving money', route: 'funds', button: 'Give money', title: 'Give money' },
   { name: 'share', route: '', button: 'Share', title: 'Share event' },
   { name: 'export', route: 'expenses', button: 'Export expenses', item: 'PDF report', title: 'Export as PDF' },
 ]

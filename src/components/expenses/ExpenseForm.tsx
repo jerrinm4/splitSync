@@ -7,6 +7,7 @@ import type { z } from 'zod'
 import { ManageCategoriesModal } from '@/components/expenses/ManageCategoriesModal'
 import { ReceiptViewer } from '@/components/expenses/ReceiptViewer'
 import { SplitSelector, type SplitSelectorRef, type SplitSummary } from '@/components/expenses/SplitSelector'
+import { MemberOptions } from '@/components/members/MemberOptions'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { EmptyState } from '@/components/ui/empty-state'
@@ -20,16 +21,17 @@ import { Textarea } from '@/components/ui/textarea'
 import { useExpenseDraft, type UntouchedExpense } from '@/features/expenses/hooks/useExpenseDraft'
 import type { ExpenseInput } from '@/features/expenses/hooks/useExpenses'
 import { useToast } from '@/hooks/use-toast'
-import { cashByMember, walletSplit } from '@/lib/cash'
+import { inWallet as walletAmount, personWallets } from '@/lib/cash'
 import { fromDateOnly, toDateOnly } from '@/lib/dates'
 import { readDraftPhoto, writeDraftPhoto } from '@/lib/draft-storage'
 import { readDraft, splitForNow, startingSplit, type SplitState } from '@/lib/expense-draft'
-import { payersOf } from '@/lib/expense-list'
+import { buyersOf } from '@/lib/expense-list'
 import { formatMoney, isEqualSplit, parseMoneyToPaise } from '@/lib/money'
 import { shrinkPhoto } from '@/lib/photo'
+import { isSponsor } from '@/lib/sponsors'
 import { cn } from '@/lib/utils'
 import { createExpenseSchema } from '@/lib/validation'
-import type { Expense, TripDetails } from '@/types/trip'
+import type { Expense, TripDetails, TripMember } from '@/types/trip'
 
 type ExpenseFormValues = z.infer<typeof createExpenseSchema>
 /** `version`: the version of the expense that was opened, to notice when someone else changed it meanwhile. */
@@ -41,8 +43,6 @@ interface ExpenseFormProps {
   /** A new expense that starts with the same details, except for the date and the photo. */
   copyFrom?: Expense
   prefillMemberId?: string
-  /** Starts with this person's held wallet money chosen. */
-  cashMemberId?: string
   /** What is filled in stays on this device under this name, until it is saved or cleared. `open` opens the form again. */
   draft?: { key: string; open: () => void }
   onSubmit: (data: ExpenseFormData) => Promise<void>
@@ -55,8 +55,11 @@ interface ExpenseFormProps {
 const ONE_LINE = 'flex flex-wrap items-center gap-x-3 gap-y-1 space-y-0 [&>span]:w-0 [&>span]:flex-1'
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name)
 
+/** Who a new expense can be for. */
+const canJoin = (member: TripMember) => member.status !== 'INACTIVE' && !isSponsor(member)
+
 /** Adds and changes expenses. The bar at the bottom always says what saving will do, so there is no second question afterwards. */
-export function ExpenseForm({ trip, initialData, copyFrom, prefillMemberId, cashMemberId, draft, onSubmit, onCancel, submitLabel, pageTitle }: ExpenseFormProps) {
+export function ExpenseForm({ trip, initialData, copyFrom, prefillMemberId, draft, onSubmit, onCancel, submitLabel, pageTitle }: ExpenseFormProps) {
   const { toast } = useToast()
   const receiptInputRef = useRef<HTMLInputElement>(null)
   const payersRef = useRef<SplitSelectorRef>(null)
@@ -78,33 +81,33 @@ export function ExpenseForm({ trip, initialData, copyFrom, prefillMemberId, cash
 
   useEffect(() => () => { if (previewUrl) URL.revokeObjectURL(previewUrl) }, [previewUrl])
 
-  // A disabled person is listed only when this expense already includes them.
+  // A disabled person or a sponsor is listed only when this expense already includes them.
   const { payerOptions, splitMembers } = useMemo(() => {
     const members = [...trip.trip_members].sort(byName)
-    const listed = (ids: (string | null | undefined)[]) => members.filter(member => member.status !== 'INACTIVE' || ids.includes(member.id))
+    const listed = (ids: (string | null | undefined)[]) => members.filter(member => canJoin(member) || ids.includes(member.id))
     return {
-      payerOptions: listed([initialData?.paid_by_member_id, ...(initialData?.expense_payers || []).map(payer => payer.member_id)]),
+      payerOptions: listed(initialData ? buyersOf(initialData).map(payer => payer.member_id) : []),
       splitMembers: listed((initialData?.expense_splits || []).map(share => share.member_id)),
     }
   }, [trip.trip_members, initialData])
   // A new expense is for everyone until someone is unticked.
   const [initialSplits] = useState(() => start?.expense_splits?.filter(share => splitMembers.some(member => member.id === share.member_id)) || splitMembers.map(member => ({ member_id: member.id, amount_paise: 0 })))
-  const [initialPayers] = useState(() => (start?.expense_payers || []).filter(share => payerOptions.some(member => member.id === share.member_id)))
+  const [initialPayers] = useState(() => (start ? buyersOf(start) : []).filter(share => payerOptions.some(member => member.id === share.member_id)))
 
   const [untouched] = useState((): UntouchedExpense => ({
     values: {
       title: start?.title || '',
       amountString: start ? (start.amount_paise / 100).toFixed(2) : '',
       expenseDate: initialData ? fromDateOnly(initialData.expense_date) : new Date(),
-      paymentSource: start ? (start.payment_source === 'MEMBER' ? 'MEMBER' : 'TRIP_WALLET') : prefillMemberId ? 'MEMBER' : 'TRIP_WALLET',
+      // Older versions saved what someone bought with given money as paid by the wallet. It is their purchase, and is saved like that from now on.
+      paymentSource: start ? (start.payment_source === 'MEMBER' || buyersOf(start).length ? 'MEMBER' : 'TRIP_WALLET') : prefillMemberId ? 'MEMBER' : 'TRIP_WALLET',
       payerMode: (start?.expense_payers?.length || 0) > 1 ? 'MULTIPLE' : 'SINGLE',
-      // Someone who is disabled by now cannot pay for a copy.
-      paidByMemberId: start ? trip.trip_members.find(member => member.id === payersOf(start)[0]?.member_id && (initialData || member.status !== 'INACTIVE'))?.id : prefillMemberId,
+      // Someone who is disabled or a sponsor by now cannot pay for a copy.
+      paidByMemberId: start ? trip.trip_members.find(member => member.id === buyersOf(start)[0]?.member_id && (initialData || canJoin(member)))?.id : prefillMemberId,
       splitMethod: 'CUSTOM',
       note: start?.note || '',
       isPaid: start?.is_paid !== false,
       categoryId: start?.category_id || null,
-      cashMemberId: start?.cash_member_id || trip.trip_members.find(member => member.id === cashMemberId)?.id || null,
     },
     split: startingSplit(initialSplits, start?.split_method === 'CUSTOM' ? 'CUSTOM' : 'EQUAL'),
     payers: startingSplit(initialPayers, isEqualSplit(initialPayers) ? 'EQUAL' : 'CUSTOM'),
@@ -124,37 +127,38 @@ export function ExpenseForm({ trip, initialData, copyFrom, prefillMemberId, cash
   const keepPayers = useCallback((state: SplitState) => keep({ payers: state }), [keep])
   // A person or category can be gone by now, or go while this is open. A list would then show another name than the one that is saved.
   useEffect(() => {
-    const lists = { paidByMemberId: payerOptions, categoryId: trip.expense_categories, cashMemberId: trip.trip_members }
+    const lists = { paidByMemberId: payerOptions, categoryId: trip.expense_categories }
     for (const [name, list] of Object.entries(lists) as [keyof typeof lists, { id: string }[]][]) {
       const chosen = form.getValues(name)
       if (chosen && !list.some(({ id }) => id === chosen)) form.setValue(name, null)
     }
-  }, [form, payerOptions, trip.expense_categories, trip.trip_members])
+  }, [form, payerOptions, trip.expense_categories])
   const paymentSource = useWatch({ control: form.control, name: 'paymentSource' })
   const payerMode = useWatch({ control: form.control, name: 'payerMode' })
   const amountPaise = parseMoneyToPaise(useWatch({ control: form.control, name: 'amountString' }) || '0')
-  const holderId = useWatch({ control: form.control, name: 'cashMemberId' })
+  const payerId = useWatch({ control: form.control, name: 'paidByMemberId' })
   const isPaid = useWatch({ control: form.control, name: 'isPaid' })
 
   // What is in the wallet and with each person without this expense, so editing it does not count it twice.
-  const { held, inWallet } = useMemo(() => {
+  const { wallets, inWallet } = useMemo(() => {
     const others = { ...trip, expenses: trip.expenses.filter(expense => expense.id !== initialData?.id) }
-    return { held: cashByMember(others), inWallet: walletSplit(others).inWallet }
+    return { wallets: personWallets(others), inWallet: walletAmount(others) }
   }, [trip, initialData])
-  const holders = trip.trip_members.filter(({ id }) => id === holderId || id === initialData?.cash_member_id || id === cashMemberId || held[id]?.left)
 
-  /** What paying from the wallet will leave, or a warning when there is not enough. */
-  const walletNote = (): { text: string; warn?: boolean } | null => {
-    if (paymentSource !== 'TRIP_WALLET') return null
-    const name = trip.trip_members.find(member => member.id === holderId)?.name
-    if (!isPaid) return name ? { text: `An estimate does not use ${name}'s money until it is marked paid.` } : null
-    if (!amountPaise) return null
-    if (!name) return amountPaise <= inWallet ? { text: `${money(inWallet - amountPaise)} will be left in the wallet.` } : { text: `This is more than the wallet has (${money(inWallet)}).`, warn: true }
-    const left = held[holderId!]?.left || 0
-    return amountPaise <= left ? { text: `${name} will have ${money(left - amountPaise)} left.` }
-      : { text: `This is more than ${name} has. You can save it, and then pay ${name} back ${money(amountPaise - left)} from the wallet.`, warn: true }
+  /** What paying will leave in the wallet, or of the money this person was given. A warning when there is not enough. */
+  const moneyNote = (): { text: string; warn?: boolean } | null => {
+    if (paymentSource === 'TRIP_WALLET') {
+      if (!isPaid || !amountPaise) return null
+      return amountPaise <= inWallet ? { text: `${money(inWallet - amountPaise)} will be left in the wallet.` } : { text: `This is more than the wallet has (${money(inWallet)}).`, warn: true }
+    }
+    const name = trip.trip_members.find(member => member.id === payerId)?.name
+    const left = (payerId && wallets[payerId]?.inHand) || 0
+    if (payerMode !== 'SINGLE' || !name || !left) return null
+    if (!isPaid) return { text: `An estimate does not use the ${money(left)} ${name} was given until it is marked paid.` }
+    if (amountPaise > left) return { text: `${money(amountPaise - left)} more than ${name} was given. It is added to what ${name} paid.`, warn: true }
+    return { text: amountPaise ? `This uses money ${name} was given. ${money(left - amountPaise)} of it will be left.` : `${money(left)} of given money left.` }
   }
-  const note = walletNote()
+  const note = moneyNote()
 
   const save = async (data: ExpenseFormValues) => {
     if (busy.current) return
@@ -184,8 +188,8 @@ export function ExpenseForm({ trip, initialData, copyFrom, prefillMemberId, cash
         splits: splitsRef.current?.getSplits() || [],
         isPaid: data.isPaid,
         categoryId: data.categoryId,
-        // A copy saved before money could be given to people does not say who paid. Then nothing is sent, and the server keeps what it has.
-        cashMemberId: data.paymentSource !== 'TRIP_WALLET' ? null : data.cashMemberId ?? (initialData && initialData.cash_member_id === undefined ? undefined : null),
+        // A copy saved before money could be given to people does not say who bought it. Then nothing is sent, and the server keeps what it has.
+        cashMemberId: data.paymentSource === 'TRIP_WALLET' && initialData?.payment_source === 'TRIP_WALLET' && initialData.cash_member_id === undefined ? undefined : null,
         receiptUrl: receiptFile ? `${trip.id}/${crypto.randomUUID()}.jpg` : removeExistingReceipt ? null : initialData?.receipt_url,
         receiptFile: receiptFile ?? undefined,
       })
@@ -340,20 +344,6 @@ export function ExpenseForm({ trip, initialData, copyFrom, prefillMemberId, cash
                   </div>
                 )} />
 
-                {paymentSource === 'TRIP_WALLET' && holders.length > 0 && <FormField control={form.control} name="cashMemberId" render={({ field }) => (
-                  <FormItem className={ONE_LINE}>
-                    <FormLabel className="shrink-0">Whose money</FormLabel>
-                    <FormControl><Select {...field} value={field.value || ''} onChange={event => field.onChange(event.target.value || null)}>
-                      <option value="">Wallet</option>
-                      {holders.map(({ id, name }) => {
-                        const left = held[id]?.left || 0
-                        return <option key={id} value={id}>{name} ({money(Math.abs(left))} {left < 0 ? 'to pay back' : 'left'})</option>
-                      })}
-                    </Select></FormControl>
-                  </FormItem>
-                )} />}
-                {note && <p role="status" className={cn('text-xs', note.warn ? 'font-medium text-warning' : 'text-muted-foreground')}>{note.text}</p>}
-
                 {paymentSource === 'MEMBER' && <>
                   <FormField control={form.control} name="payerMode" render={({ field }) => (
                     <Segmented label="How many people paid" value={field.value} onChange={field.onChange} options={[{ value: 'SINGLE', label: 'One person' }, { value: 'MULTIPLE', label: 'Several people' }]} />
@@ -364,7 +354,7 @@ export function ExpenseForm({ trip, initialData, copyFrom, prefillMemberId, cash
                         <FormLabel className="shrink-0">Who paid?</FormLabel>
                         <FormControl><Select {...field} value={field.value || ''}>
                           <option value="" disabled>Choose a person</option>
-                          {payerOptions.map(({ id, name, status }) => <option key={id} value={id}>{name}{status === 'INACTIVE' ? ' (Inactive)' : ''}</option>)}
+                          <MemberOptions members={payerOptions} />
                         </Select></FormControl>
                         <FormMessage className="basis-full" />
                       </FormItem>
@@ -373,6 +363,7 @@ export function ExpenseForm({ trip, initialData, copyFrom, prefillMemberId, cash
                     <SplitSelector ref={payersRef} title="Who Paid" amountPaise={amountPaise} currency={trip.currency} members={payerOptions} start={opened.payers} onChange={keepPayers} onSummary={clearProblem} />
                   )}
                 </>}
+                {note && <p role="status" className={cn('text-xs', note.warn ? 'font-medium text-warning' : 'text-muted-foreground')}>{note.text}</p>}
               </Card>
 
               <Card className="p-4 md:p-5">

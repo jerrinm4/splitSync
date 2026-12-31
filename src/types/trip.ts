@@ -5,14 +5,14 @@ import type { Database } from './database'
 type Pending = { pending?: boolean }
 type Row<T extends keyof Database['public']['Tables']> = Database['public']['Tables'][T]['Row']
 
-export type TripMember = Row<'trip_members'> & Pending
+export type TripMember = Row<'trip_members'> & { /** What a sponsor is called. Empty for everyone who shares the costs, and missing on copies saved before there were sponsors. */ sponsor_label?: string | null } & Pending
 export type Category = Row<'expense_categories'>
 export type FundTransaction = Row<'fund_transactions'> & Pending
 export type ExpenseShare = { member_id: string; amount_paise: number }
 export type Expense = Row<'expenses'> & {
   expense_splits: ExpenseShare[]
   expense_payers: ExpenseShare[]
-  /** The member whose held wallet money paid this. Missing on copies saved before money could be given to people. */
+  /** The member who bought this with wallet money they were given. Older versions of the app saved it like this; now that member is the payer. */
   cash_member_id?: string | null
 } & Pending
 /** Shared wallet money given to a member to buy things, or taken back. */
@@ -32,6 +32,8 @@ export type TripDetails = Trip & {
   fund_transactions: FundTransaction[]
   /** Missing on the shared page, and on copies saved before money could be given to people. */
   cash_handovers?: CashHandover[]
+  /** Only on the shared page, for the people who were given money. See shared_person_money() in the database. */
+  person_money?: { member_id: string; own_paid_paise: number; kept_paise: number }[]
 }
 export interface UpiSettings {
   trip_id: string

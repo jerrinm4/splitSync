@@ -9,9 +9,11 @@ SplitSync is a shared expense tracker for trips, parties, weddings, gifts and ho
 ## Features
 
 - **Events and members:** any number of events of any kind, people suggested from earlier events, member groups, a list that filters by who owes or gets back, letters to jump through many names, and inactive members with preserved history.
-- **Expected amounts:** set what each person should pay, for everyone or for groups such as "With alcohol" and "Without alcohol", when creating an event or later. See what is expected, paid and left for each person, group and event. These are targets and never change a balance.
+- **Expected amounts:** set what each person should pay, for everyone or for groups such as "With alcohol" and "Without alcohol", when creating an event or later. See what is expected, paid and left for each person, group and event. Switch between **Per head** and **Actual cost** to see who still has to pay and who gets money back.
 - **Messages for a group chat:** copy or send who has something left to pay, who gets money back, or who has paid. The message is shown first, with details if wanted.
-- **Money with people:** give shared wallet money to a member who buys for the event. See what each person was given, spent, gave back and still has, and what to pay back when they spent more. Only the owner and co-admins see it, never the shared link.
+- **One wallet per person:** give shared wallet money to someone, for buying or to give back what they paid too much. What they pay for uses that money first, and only the rest counts as their own. Their page shows every amount that led to the result. Who has money to spend is only shown to the owner and co-admins, never on the shared link.
+- **Number board:** what to collect, what to give back, what is really in the wallet, and what is still with people.
+- **Sponsors:** someone who gives money to the event wallet, as often as they like and with a note each time, and is in no expense. Choose what they are called, and name them in the group message or leave them out.
 - **Co-admin access:** choose what each co-admin may add, edit or delete, from presets such as Expenses only, Own expenses only or View only.
 - **Flexible expenses:** equal or custom shares, one or multiple payers, wallet payments, private receipt images (JPEG/PNG/WebP, up to 10 MB before compression), categories, and paid or estimated costs.
 - **Accurate balances:** integer paise, deterministic remainder handling, separate actual and estimated spending, and wallet refunds. **Settle** beside a person who owes money fills in who pays and how much.
@@ -76,7 +78,7 @@ Open [localhost:5173](http://localhost:5173). Follow the [database setup and dep
 
 1. Sign in and create an event. Add groups and an amount per person if people pay in advance.
 2. Add members, choose their group, and add optional categories/budgets.
-3. Add funds if the group uses a shared wallet.
+3. Add money if the group uses a shared wallet, and add sponsors if there are any.
 4. Record an expense, choose the payer(s), and select each member's share.
 5. Review member balances, filter expenses, or export a report.
 6. Use **Share** to let others view the event and **UPI** to collect money. Download a backup from **Event settings**.

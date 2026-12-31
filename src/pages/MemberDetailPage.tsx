@@ -1,15 +1,15 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from '@tanstack/react-router'
 import { format } from 'date-fns'
-import { ChevronRight, Download, Minus, MoreVertical, Pencil, Plus, Receipt, Trash2, UserCheck, UserMinus, Wallet } from 'lucide-react'
+import { ChevronRight, Download, HandCoins, MoreVertical, Pencil, Plus, Receipt, Trash2, UserCheck, UserMinus } from 'lucide-react'
 import { ExpenseLine } from '@/components/expenses/ExpenseLine'
-import { CashCard } from '@/components/funds/CashCard'
+import { CashDialog, type CashMove } from '@/components/funds/CashDialog'
 import { WalletDialog, type WalletMove } from '@/components/funds/WalletDialog'
-import { WalletHistory } from '@/components/funds/WalletHistory'
 import { LoadError } from '@/components/layout/LoadError'
 import { PendingBadge } from '@/components/layout/SyncStatus'
 import { ExpectedAmount } from '@/components/members/ExpectedAmount'
 import { DeleteMemberDialog, EditMemberDialog, MemberStatusDialog } from '@/components/members/MemberDialogs'
+import { PersonWallet } from '@/components/members/PersonWallet'
 import { Avatar } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -20,14 +20,13 @@ import { Hero, HeroAmount, HeroFigures, HeroLabel } from '@/components/ui/hero'
 import { PageHeader, SectionTitle } from '@/components/ui/page-header'
 import { Segmented } from '@/components/ui/segmented'
 import { PageSkeleton } from '@/components/ui/skeleton'
+import { useMoneyBoard } from '@/features/trips/hooks/useMoneyBoard'
 import { useTrip } from '@/features/trips/hooks/useTrip'
 import { useTripAccess } from '@/features/trips/hooks/useTripAccess'
-import { describeBalance } from '@/lib/balance-text'
-import { calculateMemberBalances } from '@/lib/balances'
 import { activeExpenses, NO_FILTERS, saveFilters, savePlace, sortExpenses } from '@/lib/expense-list'
-import { expectedByMember } from '@/lib/expected'
 import { formatMoney } from '@/lib/money'
 import type { TripAccess } from '@/lib/permissions'
+import { isSponsor, sponsorGave } from '@/lib/sponsors'
 import type { TripDetails, TripMember } from '@/types/trip'
 
 const FIRST_SHOWN = 10
@@ -73,28 +72,28 @@ export default function MemberDetailPage() {
   const navigate = useNavigate()
   const { data: trip, isLoading, refetch } = useTrip(tripId)
   const access = useTripAccess(trip)
-  const [move, setMove] = useState<WalletMove | null>(null)
+  const [adding, setAdding] = useState<WalletMove | null>(null)
+  const [moving, setMoving] = useState<CashMove | null>(null)
   const [exporting, setExporting] = useState(false)
   const [dialog, setDialog] = useState<'EDIT' | 'STATUS' | 'DELETE' | null>(null)
-  const { balance, expected } = useMemo(() => {
-    if (!trip) return {}
-    const balances = calculateMemberBalances(trip.trip_members, trip.expenses, trip.fund_transactions)
-    return { balance: balances[memberId], expected: expectedByMember(trip, balances)[memberId] }
-  }, [trip, memberId])
+  const board = useMoneyBoard(trip)
   const member = trip?.trip_members.find(item => item.id === memberId)
 
   if (isLoading) return <PageSkeleton hero />
-  if (!trip || !member || !balance) return <LoadError retry={refetch} />
+  const wallet = board?.wallets[memberId]
+  const position = board?.positions[memberId]
+  if (!trip || !board || !member || !wallet || !position) return <LoadError retry={refetch} />
 
   const money = (paise: number) => formatMoney(paise, trip.currency)
-  const { label, tone, amount } = describeBalance(balance.finalBalance, trip.rounding_mode)
+  const sponsor = isSponsor(member)
+  // What a sponsor gave is for the event, so it is not money they get back.
+  const { label, tone, amount } = sponsor ? { label: 'Gave to the event wallet', tone: 'muted' as const, amount: sponsorGave(wallet) } : position
   const inactive = member.status === 'INACTIVE'
   const canEdit = access.can('members.edit')
   const canDelete = access.can('members.delete')
   const canAddMoney = access.can('wallet.add')
   const canWithdraw = access.can('wallet.withdraw')
-  const canAddExpense = access.can('expenses.add')
-  const funds = trip.fund_transactions.filter(fund => fund.member_id === memberId)
+  const canAddExpense = access.can('expenses.add') && !sponsor
 
   return (
     <div className="space-y-4">
@@ -112,7 +111,7 @@ export default function MemberDetailPage() {
         </DropdownMenu>}
       </PageHeader>
       <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-        Joined {format(new Date(member.created_at), 'MMM yyyy')}{member.note && ` · ${member.note}`}
+        {sponsor ? <Badge variant="outline">{member.sponsor_label}</Badge> : <>Joined {format(new Date(member.created_at), 'MMM yyyy')}</>}{member.note && ` · ${member.note}`}
         {inactive && <Badge variant="secondary">Inactive</Badge>}<PendingBadge show={member.pending} />
       </p>
 
@@ -122,34 +121,31 @@ export default function MemberDetailPage() {
             <div>
               <HeroLabel>{label}</HeroLabel>
               <HeroAmount tone={tone === 'muted' ? 'plain' : tone}>{money(amount)}</HeroAmount>
-              <ExpectedAmount value={expected} currency={trip.currency} className="mt-2" />
+              <ExpectedAmount value={board.expected[memberId]} currency={trip.currency} className="mt-2" />
             </div>
-            <HeroFigures figures={[{ label: 'Paid', value: money(balance.totalPaid) }, { label: 'In the wallet', value: money(balance.walletContribution) }, { label: 'Share', value: money(balance.totalOwed) }]} />
+            {!sponsor && <HeroFigures figures={[
+              { label: 'Put in', value: money(wallet.putIn) }, { label: 'Share', value: money(wallet.share) },
+              ...(position.holding > 0 ? [{ label: 'In hand', value: money(position.holding) }] : []),
+            ]} />}
             {(canAddMoney || canWithdraw || (canAddExpense && !inactive)) && <div className="flex flex-wrap gap-2 *:flex-[1_1_8rem]">
-              {canAddMoney && <Button onClick={() => setMove({ action: 'ADD', memberId })}><Plus /> Add money</Button>}
-              {canWithdraw && <Button variant="outline" onClick={() => setMove({ action: 'REMOVE', memberId })}><Minus /> Withdraw</Button>}
+              {canAddMoney && <Button onClick={() => setAdding({ memberId })}><Plus /> Add money</Button>}
+              {canWithdraw && <Button variant="outline" onClick={() => setMoving({ type: 'GIVE', memberId })}><HandCoins /> Give money</Button>}
               {canAddExpense && !inactive && <Button variant="outline" asChild><Link to="/trips/$tripId/expenses/new" params={{ tripId }} search={{ prefillMemberId: memberId }}><Receipt /> Paid an expense</Link></Button>}
             </div>}
           </Hero>
-          <CashCard trip={trip} access={access} memberId={memberId} />
-          <Card className="p-4 md:p-5">
-            <SectionTitle>Wallet history</SectionTitle>
-            {funds.length === 0
-              ? <p className="flex items-center gap-2 py-3 text-sm text-muted-foreground"><Wallet aria-hidden="true" className="h-5 w-5" /> No money put in or taken out yet.</p>
-              : <WalletHistory currency={trip.currency} entries={funds.map(({ id, transaction_type, amount_paise, note, occurred_at, pending }) =>
-                  ({ id, title: transaction_type === 'ADD' ? 'Put in' : 'Taken out', type: transaction_type === 'ADD' ? 'ADD' : 'REMOVE', amount_paise, note, occurred_at, pending }))} />}
-          </Card>
+          <PersonWallet trip={trip} member={member} wallet={wallet} position={position} onTakeBack={canAddMoney ? () => setMoving({ type: 'RETURN', memberId }) : undefined} />
         </div>
-        <MemberExpenses trip={trip} member={member} access={access} />
+        {(!sponsor || wallet.share > 0) && <MemberExpenses trip={trip} member={member} access={access} />}
       </div>
 
-      <WalletDialog trip={trip} move={move} onClose={() => setMove(null)} />
+      <WalletDialog trip={trip} move={adding} onClose={() => setAdding(null)} />
+      <CashDialog trip={trip} move={moving} onClose={() => setMoving(null)} />
       {dialog === 'EDIT' && <EditMemberDialog trip={trip} member={member} onClose={() => setDialog(null)} />}
       {dialog === 'STATUS' && <MemberStatusDialog trip={trip} member={member} access={access} onClose={() => setDialog(null)} />}
       {dialog === 'DELETE' && <DeleteMemberDialog trip={trip} member={member} onClose={() => setDialog(null)} onDeleted={() => { void navigate({ to: '/trips/$tripId/members', params: { tripId } }) }} />}
       <ConfirmModal isOpen={exporting} onClose={() => setExporting(false)} title="Export member statement" confirmLabel="Download PDF" isDestructive={false}
-        description="Includes this member's expense shares, direct payments, wallet deposits and refunds."
-        onConfirm={async () => { const { exportUserReportPDF } = await import('@/lib/pdf'); await exportUserReportPDF(trip, member) }} />
+        description="Every amount this person put in, was given and paid for, and their share of each expense."
+        onConfirm={async () => { const { exportUserReportPDF } = await import('@/lib/pdf'); await exportUserReportPDF(trip, member, board.view) }} />
     </div>
   )
 }

@@ -14,5 +14,10 @@ describe('people from other events', () => {
   it('still offers someone who is only inactive in one event', () => {
     expect(pastPeople([event(['Sam', 'INACTIVE']), event('Sam')])).toEqual(['Sam'])
   })
+  it('does not offer the sponsor of another event', () => {
+    const sponsored = event('ABC Traders', 'Dev')
+    sponsored.trip_members[0]!.sponsor_label = 'Sponsor'
+    expect(pastPeople([sponsored])).toEqual(['Dev'])
+  })
   it('compares names without case or extra spaces', () => expect(sameName('  Asha   RAO ')).toBe('asha rao'))
 })
