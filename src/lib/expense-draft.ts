@@ -23,6 +23,8 @@ const draftSchema = z.object({
   }).partial(),
   split: splitSchema.optional(),
   payers: splitSchema.optional(),
+  /** Given money or their own pocket, for each person where it was chosen. */
+  paidWith: z.record(z.string(), z.object({ mode: z.enum(['GIVEN', 'OWN', 'SPLIT']), field: z.enum(['GIVEN', 'OWN']).optional(), text: z.string().optional() })).optional(),
   /** A photo is kept too, in IndexedDB. */
   photo: z.boolean().optional(),
 })

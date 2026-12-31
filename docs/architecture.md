@@ -27,7 +27,7 @@ Supabase provides authentication, PostgreSQL and receipt storage. The browser us
 | `expense_payers` | Contributions from one or more paying members |
 | `fund_transactions` | Money added to or refunded from the trip wallet |
 | `cash_handovers` | Shared wallet money given to a person, or taken back |
-| `expense_cash` | From older versions: the person who bought something with given money |
+| `expense_cash` | Which part of an expense was paid with given money, and by whom |
 | `expense_categories` | Category labels, colors and estimated budgets |
 | `audit_logs` | Who added, changed or deleted what, with values before and after |
 | `trip_upi_settings` | One optional UPI request per trip: payee, amount, note and display switches |
@@ -36,26 +36,37 @@ Supabase provides authentication, PostgreSQL and receipt storage. The browser us
 
 The app supports INR. All stored amounts use integer paise; formatting divides by 100 only at the display boundary. Equal splitting distributes remainder paise deterministically. Custom shares stay unchanged during editing and rounding resync.
 
-Everyone has one wallet. `personWallets` in `src/lib/cash.ts` works it out from paid, active expenses, and every page, PDF and message uses it. What a person pays for uses the money they were given first, whichever came first:
+A person's **own money** and wallet money they were **given** to buy for the event are kept apart. `personWallets` in `src/lib/cash.ts` works both out from paid, active expenses, and every page, PDF and message uses it. Each expense says which money paid:
 
 | Amount | Meaning |
 | --- | --- |
-| Given | Given from the shared wallet minus taken back |
-| Bought | Every paid expense they paid for, also with given money |
-| In hand | Given minus bought, never below zero |
-| Own money | Bought minus given, never below zero |
+| Spent | The parts of expenses that were paid with given money |
+| Given money left | Given minus taken back minus spent, never below zero |
+| Own money | The parts paid from their own pocket, plus anything spent above the given money |
 | Put in | Own money plus net additions to the shared wallet |
 | Balance | Put in minus their expense shares |
 
-A positive balance means money to receive; a negative one means money owed. Someone who paid ₹3,550 for a share of ₹2,500 and is then given ₹1,050 has put in ₹2,500 and is settled. Nothing of this is stored, so a wrong entry is corrected by the opposite one. All balances together always equal the money in the wallet plus what people have in hand. This is a balance summary, not a peer-to-peer settlement ledger.
+A positive balance means money to receive; a negative one means money owed. To settle, someone hands over the given money that is left, plus what they still owe or less what they paid extra (`Position.settle` in `src/lib/expected.ts`). Someone who paid ₹3,550 of their own for ₹2,500 per head and has ₹7,250 of given money left hands over ₹6,200. Nothing of this is stored, so a wrong entry is corrected by the opposite one. All balances together always equal the money in the wallet plus what people have in hand. This is a balance summary, not a peer-to-peer settlement ledger.
 
 The money in the wallet is additions minus refunds, paid wallet expenses and money given to people, plus what was taken back. Estimates appear in planning summaries and do not change actual balances. Display rounding does not change stored financial records.
 
-`inWallet` and `returnable` must give the same answers as `wallet_in_hand` and `cash_left` in the database. `move_cash` and `remove_funds` refuse to use more than is in the wallet, or to take back more than someone was given. The app no longer uses `remove_funds`: giving money back is the same as giving money. It stays for older app versions and changes that still wait on a device. Giving more than a person gets back shows a warning and can be saved.
+`personWallets` and `inWallet` must give the same answers as `cash_left`, `shared_person_money` and `wallet_in_hand` in the database. `move_cash` and `remove_funds` refuse to use more than is in the wallet, or to take back more than a person has left.
 
-`moneyBoard` in `src/lib/expected.ts` compares what each person put in with what they should pay. **Per head** uses the larger of their expected amount and their share, so money paid in advance is not shown as money to return. **Actual cost** uses only their share. The choice is kept for each event on the device; events without expected amounts always use the actual cost. *To give back* leaves out what the person already has in hand. The tiles, member cards, filters and messages all use this one result.
+| Button | Saved as |
+| --- | --- |
+| Add money | `fund_transactions` ADD. When another person received it, also `cash_handovers` GIVE to them |
+| Give money | GIVE: wallet money to spend for the event |
+| Give back | `fund_transactions` REMOVE: a person's own money, returned to them |
+| Take back | RETURN: given money that is left |
+| Settle | RETURN of all given money, then ADD or REMOVE for their own money |
 
-New expenses bought with given money are saved as paid by that person. Older versions saved them as wallet expenses with an `expense_cash` row; `buyersOf` treats both the same, and editing one saves it the new way. `update_expense` keeps the row when `p_cash_member_id` is not sent, which is how older app versions behave, and clears it when NULL is sent. Shared-link visitors can read neither `cash_handovers` nor `expense_cash`. Their balances would be wrong without them, so `shared_person_money()` checks the link and PIN and returns only what each person paid with their own money and what they already got back.
+The two records of one button are queued together and sent in order. If the server refuses one, the app says which one was not saved.
+
+`moneyBoard` in `src/lib/expected.ts` compares what each person put in with what they should pay. **Per head** uses the larger of their expected amount and their share, so money paid in advance is not shown as money to return. **Actual cost** uses only their share. The choice is kept for each event on the device; events without expected amounts always use the actual cost. *To give back* leaves out what the person already has in hand. The line below the tiles is what the event has when everyone has settled. The tiles, member cards, filters and messages all use this one result.
+
+`spendLimit` in `src/lib/spend-limit.ts` makes the *Spend limit* card on the event page. The limit is every amount per head, paid or not, plus what sponsors gave. *Actual money now* is the wallet and what people have, the same as *Remaining Balance* in the group message. Without what people paid extra, it is what can be spent now. It always uses the amounts per head, whatever view is chosen, and is hidden for events without them. Estimates are not counted.
+
+An expense that one person paid completely with given money is a wallet expense with an `expense_cash` row and an empty `amount_paise`. Every other mix is a member expense, with one `expense_cash` row for each payer who used given money, holding that part. The app sends the part as `given_paise` in `p_payers`; `buyersOf` gives both parts of each payer, however it was saved. The form asks which money it was only for someone with given money left (`src/lib/paid-with.ts`). `update_expense` keeps the part when `given_paise` is not sent, and the person when `p_cash_member_id` is not sent, which is how older app versions behave. The group message shows only own money. Shared-link visitors can read neither `cash_handovers` nor `expense_cash`. Their balances would be wrong without them, so `shared_person_money()` checks the link and PIN and returns only what each person paid with their own money and what they already got back.
 
 A sponsor is a row in `trip_members` with a `sponsor_label`. They only add money to the event wallet: they are in no expense, have no expected amount and are not counted as people. Use `peopleOf` from `src/lib/sponsors.ts` wherever people are counted or chosen. Their money does not lower anyone's share. Someone who is already in an expense cannot be made a sponsor in the app. If two devices still cause that, the sponsor's card says so, because nobody would pay that share.
 

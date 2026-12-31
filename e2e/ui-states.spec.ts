@@ -19,7 +19,7 @@ const dialogs = [
   { name: 'categories', route: 'expenses', button: 'Manage Categories', title: 'Manage Categories' },
   { name: 'groups', route: 'members', button: 'Manage member groups', title: 'Manage Member Groups' },
   { name: 'new member', route: 'members', button: 'Add member', title: 'Add members' },
-  { name: 'wallet deposit', route: 'funds', button: 'Add money', title: 'Add money to the wallet' },
+  { name: 'wallet deposit', route: 'funds', button: 'Add money', title: 'Add money' },
   { name: 'giving money', route: 'funds', button: 'Give money', title: 'Give money' },
   { name: 'share', route: '', button: 'Share', title: 'Share event' },
   { name: 'export', route: 'expenses', button: 'Export expenses', item: 'PDF report', title: 'Export as PDF' },

@@ -11,8 +11,9 @@ SplitSync is a shared expense tracker for trips, parties, weddings, gifts and ho
 - **Events and members:** any number of events of any kind, people suggested from earlier events, member groups, a list that filters by who owes or gets back, letters to jump through many names, and inactive members with preserved history.
 - **Expected amounts:** set what each person should pay, for everyone or for groups such as "With alcohol" and "Without alcohol", when creating an event or later. See what is expected, paid and left for each person, group and event. Switch between **Per head** and **Actual cost** to see who still has to pay and who gets money back.
 - **Messages for a group chat:** copy or send who has something left to pay, who gets money back, or who has paid. The message is shown first, with details if wanted.
-- **One wallet per person:** give shared wallet money to someone, for buying or to give back what they paid too much. What they pay for uses that money first, and only the rest counts as their own. Their page shows every amount that led to the result. Who has money to spend is only shown to the owner and co-admins, never on the shared link.
-- **Number board:** what to collect, what to give back, what is really in the wallet, and what is still with people.
+- **Given money and own money:** give shared wallet money to someone who buys for the event. On each expense, choose whether that money or their own pocket paid, or split it. Their page shows both apart, with what was left after every entry, and one result. **Settle** clears it in one step. Who has money to spend is only shown to the owner and co-admins, never on the shared link.
+- **Number board:** what to collect, what to give back, what is really in the wallet, what is still with people, and what is left when everyone has settled.
+- **Spend limit:** on the event page, the amounts per head plus what sponsors gave, less what is spent, is what the event may still spend. Below it is the money that is really there, less what people paid extra: what can be spent now.
 - **Sponsors:** someone who gives money to the event wallet, as often as they like and with a note each time, and is in no expense. Choose what they are called, and name them in the group message or leave them out.
 - **Co-admin access:** choose what each co-admin may add, edit or delete, from presets such as Expenses only, Own expenses only or View only.
 - **Flexible expenses:** equal or custom shares, one or multiple payers, wallet payments, private receipt images (JPEG/PNG/WebP, up to 10 MB before compression), categories, and paid or estimated costs.
@@ -112,7 +113,7 @@ CI runs the checks and browser tests for pushes and pull requests. The automated
 
 - **Expenses → Export → PDF report:** exports the current search/filter selection and sort order, or only the selected expenses. Landscape A4 pages include paid/estimated totals, categories, notes, every payer's contribution and every member's share.
 - **Members → Export:** exports all members with direct payments, net wallet deposits, paid expense shares and the amount each member owes or gets back.
-- **Member profile → Export PDF:** creates an individual statement, including expenses they paid for, their shares, wallet deposits and refunds.
+- **Member profile → Export PDF:** creates an individual statement, with their own money, the wallet money they were given and what was left after each entry, and their share of each expense.
 
 Reports include exact two-decimal amounts, INR symbols, generation time in UTC, repeating table headers and page numbers. Estimates are clearly labeled and excluded from current balances. Export errors can be retried from the dialog. PDFs are generated in your browser; no external PDF service receives the trip data.
 

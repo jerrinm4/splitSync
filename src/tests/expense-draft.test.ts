@@ -61,10 +61,10 @@ describe('unfinished expenses', () => {
 
 describe('the form of a new expense', () => {
   const values = {
-    title: '', amountString: '', expenseDate: new Date(2026, 11, 30), paymentSource: 'TRIP_WALLET' as const, payerMode: 'SINGLE' as const, paidByMemberId: undefined,
+    title: '', amountString: '', expenseDate: new Date(2026, 11, 30), paymentSource: 'TRIP_WALLET' as 'TRIP_WALLET' | 'MEMBER', payerMode: 'SINGLE' as const, paidByMemberId: undefined,
     splitMethod: 'CUSTOM' as const, note: '', isPaid: true, categoryId: null,
   }
-  const untouched = { values, split: equal('a', 'b'), payers: equal() }
+  const untouched = { values, split: equal('a', 'b'), payers: equal(), paidWith: { a: { mode: 'OWN' as const } } }
   const open = (key: string) => renderHook(() => {
     const form = useForm({ defaultValues: values })
     return { form, ...useExpenseDraft(key, readDraft(key), form as never, untouched) }
@@ -77,6 +77,13 @@ describe('the form of a new expense', () => {
     expect([readDraft(key), form.current.filled]).toEqual([{ fields: { title: 'Dinner' } }, true])
     act(() => form.current.keep({ split: equal('a'), payers: equal('b') }))
     expect(readDraft(key)).toEqual({ fields: { title: 'Dinner' }, split: equal('a') })
+    // Which money someone paid with only matters while a member pays.
+    const paidWith = { a: { mode: 'SPLIT' as const, field: 'GIVEN' as const, text: '500' } }
+    act(() => form.current.keep({ paidWith }))
+    expect(readDraft(key)).not.toHaveProperty('paidWith')
+    act(() => form.current.form.setValue('paymentSource', 'MEMBER'))
+    expect(readDraft(key)).toMatchObject({ paidWith })
+    act(() => { form.current.form.setValue('paymentSource', 'TRIP_WALLET'); form.current.keep({ paidWith: untouched.paidWith }) })
     act(() => { form.current.form.setValue('title', ''); form.current.keep({ split: equal('b', 'a') }) })
     expect([readDraft(key), form.current.filled]).toEqual([undefined, false])
   })

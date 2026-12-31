@@ -2,7 +2,7 @@ import { useCallback, useMemo, useRef, useState } from 'react'
 import { useParams } from '@tanstack/react-router'
 import { ArrowUpDown, Download, Search, SearchX, UserPlus, Users } from 'lucide-react'
 import { MoneyBoard } from '@/components/events/MoneyBoard'
-import { CashDialog, type CashMove } from '@/components/funds/CashDialog'
+import { SettleDialog } from '@/components/funds/SettleDialog'
 import { WalletDialog, type WalletMove } from '@/components/funds/WalletDialog'
 import { LoadError } from '@/components/layout/LoadError'
 import { AddMembersDialog } from '@/components/members/AddMembersDialog'
@@ -19,7 +19,7 @@ import { PageSkeleton } from '@/components/ui/skeleton'
 import { useMoneyBoard } from '@/features/trips/hooks/useMoneyBoard'
 import { useTrip } from '@/features/trips/hooks/useTrip'
 import { useTripAccess } from '@/features/trips/hooks/useTripAccess'
-import { FILTERS, type BoardFilter, type MoneyBoard as Board } from '@/lib/expected'
+import { FILTERS, isSettled, settleStep, type BoardFilter, type MoneyBoard as Board, type SettleStep } from '@/lib/expected'
 import { letterOf } from '@/lib/letters'
 import { peopleOf, sponsorsOf } from '@/lib/sponsors'
 import { cn } from '@/lib/utils'
@@ -27,8 +27,8 @@ import type { TripMember } from '@/types/trip'
 
 const byName = (a: TripMember, b: TripMember) => a.name.localeCompare(b.name)
 type Compare = (a: TripMember, b: TripMember) => number
-/** Below zero for someone who still has to pay. */
-const balanceOf = (board: Board, { id }: TripMember) => (board.positions[id]?.toGive || 0) - (board.positions[id]?.toPay || 0)
+/** Below zero for someone who still has to hand over money. */
+const balanceOf = (board: Board, { id }: TripMember) => -(board.positions[id]?.settle.net || 0)
 const shareOf = (board: Board, { id }: TripMember) => board.wallets[id]?.share || 0
 const SORTS: { id: string; label: string; compare: (board: Board) => Compare }[] = [
   { id: 'NAME_ASC', label: 'Name, A to Z', compare: () => byName },
@@ -56,7 +56,7 @@ export default function MembersPage() {
   const [letter, setLetter] = useState<string>()
   const [exporting, setExporting] = useState(false)
   const [adding, setAdding] = useState<WalletMove | null>(null)
-  const [giving, setGiving] = useState<CashMove | null>(null)
+  const [settling, setSettling] = useState<string | null>(null)
 
   const board = useMoneyBoard(trip)
   const everyone = useMemo(() => trip ? peopleOf(trip) : [], [trip])
@@ -65,7 +65,7 @@ export default function MembersPage() {
   const { active, disabled, sponsors } = useMemo(() => {
     const text = search.trim().toLowerCase()
     const position = (member: TripMember) => board?.positions[member.id]
-    const isWanted = (member: TripMember) => (!state || (!!position(member) && (state === 'SETTLED' ? position(member)!.label === 'Settled' : FILTERS[state](position(member)!)))) && (!group || group.member_ids.includes(member.id))
+    const isWanted = (member: TripMember) => (!state || (!!position(member) && (state === 'SETTLED' ? isSettled(position(member)!) : FILTERS[state](position(member)!)))) && (!group || group.member_ids.includes(member.id))
       && (!text || member.name.toLowerCase().includes(text) || !!member.note?.toLowerCase().includes(text))
     const shown = sorted.filter(isWanted)
     return {
@@ -75,8 +75,10 @@ export default function MembersPage() {
     }
   }, [trip, sorted, search, state, group, board])
 
-  const settle = useCallback((memberId: string, amountPaise: number) => setAdding({ memberId, amountPaise }), [])
-  const giveBack = useCallback((memberId: string, amountPaise: number) => setGiving({ type: 'GIVE', memberId, amountPaise }), [])
+  const takeStep = useCallback((step: SettleStep, memberId: string, amountPaise: number) => {
+    if (step === 'SETTLE') setSettling(memberId)
+    else setAdding({ type: step === 'COLLECT' ? 'ADD' : 'REMOVE', memberId, amountPaise })
+  }, [])
   // Whoever was jumped to stays marked for a moment after the thumb is lifted.
   const spotEnds = useRef<ReturnType<typeof setTimeout>>(undefined)
   const spot = useCallback((next: string | undefined) => {
@@ -95,9 +97,10 @@ export default function MembersPage() {
   const shown = active.length + disabled.length
   const searching = !!search.trim() || !!state || !!group
   const bySomethingElse = sort !== 'NAME_ASC'
+  const can = { add: access.can('wallet.add'), withdraw: access.can('wallet.withdraw') }
   const card = (member: TripMember) => (
     <MemberCard key={member.id} tripId={trip.id} currency={trip.currency} rounding={trip.rounding_mode ?? 'PAISE'} member={member} wallet={board.wallets[member.id]!} position={board.positions[member.id]!}
-      expected={board.expected[member.id]} spotted={letter !== undefined && member.status !== 'INACTIVE' && letterOf(member.name) === letter} onSettle={access.can('wallet.add') ? settle : undefined} onGiveBack={access.can('wallet.withdraw') ? giveBack : undefined} />
+      expected={board.expected[member.id]} spotted={letter !== undefined && member.status !== 'INACTIVE' && letterOf(member.name) === letter} step={settleStep(board.positions[member.id]!, can)} onStep={takeStep} />
   )
 
   return (
@@ -154,13 +157,13 @@ export default function MembersPage() {
         </section>}
         {sponsors.length > 0 && <section aria-labelledby="sponsors" className="space-y-2">
           <h2 id="sponsors" className="px-1 pt-2 text-sm font-semibold text-muted-foreground">Sponsors, their money is in the event wallet</h2>
-          <ul className="grid gap-2 md:grid-cols-2 md:gap-3">{sponsors.map(member => <SponsorCard key={member.id} trip={trip} member={member} wallet={board.wallets[member.id]!} onAdd={access.can('wallet.add') ? () => setAdding({ memberId: member.id }) : undefined} />)}</ul>
+          <ul className="grid gap-2 md:grid-cols-2 md:gap-3">{sponsors.map(member => <SponsorCard key={member.id} trip={trip} member={member} wallet={board.wallets[member.id]!} onAdd={can.add ? () => setAdding({ type: 'ADD', memberId: member.id }) : undefined} />)}</ul>
         </section>}
         {active.length >= SLIDER_FROM && sort.startsWith('NAME') && <LetterSlider people={active} onLetter={spot} />}
       </>}
 
       <WalletDialog trip={trip} move={adding} onClose={() => setAdding(null)} />
-      <CashDialog trip={trip} move={giving} onClose={() => setGiving(null)} />
+      <SettleDialog trip={trip} memberId={settling} onClose={() => setSettling(null)} />
       <ConfirmModal
         isOpen={exporting}
         onClose={() => setExporting(false)}

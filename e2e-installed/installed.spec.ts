@@ -131,8 +131,9 @@ test('after signing out nothing is sent any more', async ({ context }) => {
   const page = await install(context)
   await context.setOffline(true)
   await addExpense(page, 'Lunch offline')
-  await context.setOffline(false)
+  // First the server, or the change is sent before the login is gone.
   server.state.down = true
+  await context.setOffline(false)
   await page.evaluate(() => new Promise<void>((resolve, reject) => {
     localStorage.clear()
     const open = indexedDB.open('splitsync-login')

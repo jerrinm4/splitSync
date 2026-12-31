@@ -1,10 +1,10 @@
 import type { EventKind } from '@/lib/event-kinds'
 import { formatMoney } from '@/lib/money'
-import type { CashHandover, Category, Expense, ExpenseShare, FundTransaction, TripDetails, TripMember, Trip, UpiSettings } from '@/types/trip'
+import type { CashHandover, Category, Expense, ExpenseShare, FundTransaction, PayerShare, TripDetails, TripMember, Trip, UpiSettings } from '@/types/trip'
 
 /** Expense values in the same shape as a database row, so they can be shown and sent unchanged. */
 export type ExpenseFields = Pick<Expense, 'title' | 'amount_paise' | 'expense_date' | 'payment_source' | 'paid_by_member_id'
-  | 'split_method' | 'note' | 'receipt_url' | 'is_paid' | 'category_id' | 'cash_member_id'> & { expense_splits: ExpenseShare[]; expense_payers: ExpenseShare[] }
+  | 'split_method' | 'note' | 'receipt_url' | 'is_paid' | 'category_id' | 'cash_member_id'> & { expense_splits: ExpenseShare[]; expense_payers: PayerShare[] }
 export interface PendingReceipt { path: string; file: Blob }
 
 /** Every change that can be made without internet. Sharing and co-admins are not here on purpose: other people see those at once. */
@@ -168,7 +168,7 @@ export function describeOperation(entry: OutboxEntry, trip?: TripDetails): strin
     case 'expense.create': return `Add expense ${op.fields.title}, ${formatMoney(op.fields.amount_paise)}`
     case 'expense.update': return `Change expense ${op.fields.title}, ${formatMoney(op.fields.amount_paise)}`
     case 'expense.delete': return `Delete expense ${op.title}`
-    case 'fund': return `${op.action === 'ADD' ? 'Add' : 'Withdraw'} ${formatMoney(op.amountPaise)} for ${name(trip?.trip_members, op.memberId, 'a member')}`
+    case 'fund': return `${op.action === 'ADD' ? 'Add' : 'Give back'} ${formatMoney(op.amountPaise)} ${op.action === 'ADD' ? 'for' : 'to'} ${name(trip?.trip_members, op.memberId, 'a member')}`
     case 'cash': {
       const person = name(trip?.trip_members, op.memberId, 'a member')
       return op.action === 'GIVE' ? `Give ${formatMoney(op.amountPaise)} to ${person}` : `Take back ${formatMoney(op.amountPaise)} from ${person}`

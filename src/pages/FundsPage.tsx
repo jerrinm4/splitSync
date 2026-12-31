@@ -34,7 +34,7 @@ export default function FundsPage() {
     const nameOf = (id: string) => trip.trip_members.find(member => member.id === id)?.name || 'Unknown Member'
     return [
       ...trip.fund_transactions.map(({ id, member_id, transaction_type, amount_paise, note, occurred_at, pending }) =>
-        ({ id, title: nameOf(member_id), type: transaction_type === 'ADD' ? 'ADD' as const : 'REMOVE' as const, amount_paise, note, occurred_at, pending })),
+        ({ id, title: transaction_type === 'ADD' ? nameOf(member_id) : `Given back to ${nameOf(member_id)}`, type: transaction_type === 'ADD' ? 'ADD' as const : 'REMOVE' as const, amount_paise, note, occurred_at, pending })),
       ...(trip.cash_handovers || []).map(({ id, member_id, type, amount_paise, note, occurred_at, pending }) =>
         ({ id, title: `${type === 'GIVE' ? 'Given to' : 'Taken back from'} ${nameOf(member_id)}`, type: 'MOVED' as const, amount_paise, note, occurred_at, pending })),
     ]
@@ -68,7 +68,7 @@ export default function FundsPage() {
               projected < 0 ? { label: 'Still missing', value: money(-projected), tone: 'negative' } : { label: 'Left after that', value: money(projected), tone: 'positive' },
             ]} />}
             {(canAdd || canWithdraw) && <div className="flex gap-2 *:flex-1 max-[359px]:*:px-2">
-              {canAdd && <Button className="shadow-lg shadow-primary/20" onClick={() => setAdding({})}><Plus /> Add money</Button>}
+              {canAdd && <Button className="shadow-lg shadow-primary/20" onClick={() => setAdding({ type: 'ADD' })}><Plus /> Add money</Button>}
               {canWithdraw && <Button variant="outline" onClick={() => setGiving({ type: 'GIVE' })}><HandCoins /> Give money</Button>}
             </div>}
           </Hero>

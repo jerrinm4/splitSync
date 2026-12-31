@@ -1,7 +1,7 @@
 import { format } from 'date-fns'
 import { NO_MONEY } from './cash'
 import type { MoneyBoard } from './expected'
-import { moneyHistory, type MoneyEntry } from './member-money'
+import { isOwn, moneyHistory, type MoneyEntry } from './member-money'
 import { applyRounding, formatMoney } from './money'
 import { sponsorGave, sponsorsOf } from './sponsors'
 import type { TripDetails, TripMember } from '@/types/trip'
@@ -55,14 +55,11 @@ function groupByPaid(people: Person[], { wallets, expected }: MoneyBoard): Recor
 const paidExpenses = (event: Event) => event.expenses.filter(expense => expense.is_paid !== false && expense.status !== 'VOIDED')
 
 const PAYMENT: Record<MoneyEntry['kind'], (text: string) => string> = {
-  ADD: () => 'to wallet', REMOVE: () => 'taken back', GIVE: () => 'got from wallet', RETURN: () => 'returned to wallet', BUY: title => `for ${title}`,
+  ADD: () => 'to wallet', REMOVE: () => 'taken back', GIVE: () => 'got from wallet', RETURN: () => 'returned to wallet', BUY: title => `for ${title}`, SPEND: title => `for ${title}`,
 }
-/** One line for each time this person gave or got money, oldest first. They explain the amount beside the name. */
-function paymentLines(event: Event, personId: string, inHand: number, money: (amount: number) => string): string[] {
-  return [
-    ...moneyHistory(event, personId).map(({ kind, day, amount, text }) => `    • ${format(day, 'd MMM')}: ${money(amount)} ${PAYMENT[kind](text)}`),
-    ...(inHand > 0 ? [`    • ${money(inHand)} of it not used yet`] : []),
-  ]
+/** One line for each time this person gave or took back own money, oldest first. They add up to the amount beside the name. Wallet money they were given is only for the organisers. */
+function paymentLines(event: Event, personId: string, money: (amount: number) => string): string[] {
+  return moneyHistory(event, personId).filter(isOwn).map(({ kind, day, amount, text }) => `    • ${format(day, 'd MMM')}: ${money(amount)} ${PAYMENT[kind](text)}`)
 }
 
 /** The same words and amounts as on the Members page. */
@@ -108,9 +105,9 @@ function balanceMessage({ who, ...message }: Message & { who: CopyBalances }): s
   const total = (list: { amount: number }[]) => money(list.reduce((sum, { amount }) => sum + amount, 0))
   const words = { Owes: (amount: string) => who === 'OWES' ? `${amount} 🚨` : `${amount} left to pay 🚨`, 'Gets back': (amount: string) => who === 'GETS_BACK' ? `${amount} ✅` : `gets back ${amount} ✅`, Settled: () => 'settled ✅' }
   const details = (id: string) => {
-    const { putIn, share, inHand } = board.wallets[id] || NO_MONEY
+    const { putIn, share } = board.wallets[id] || NO_MONEY
     const needed = board.positions[id]?.needed || 0
-    return `    • Paid ${rounded(putIn)}, ${needed > share ? `amount per head ${rounded(needed)}` : `share ${rounded(share)}`}${inHand > 0 ? `, has ${rounded(inHand)} in hand` : ''}`
+    return `    • Paid ${rounded(putIn)}, ${needed > share ? `amount per head ${rounded(needed)}` : `share ${rounded(share)}`}`
   }
   return [
     BALANCE_TITLE[who], LINE,
@@ -130,7 +127,7 @@ function paymentMessage({ who, ...message }: Message & { who: CopyPayments }): s
   const status = (paid: number, left: number) => left > 0 ? ` - ${paid > 0 ? `${money(paid)}, ` : ''}${money(left)} left 🚨` : paid > 0 ? ` - ${money(paid)}✅` : ' 🚨'
   const names = groups[who].flatMap(({ id, name, paid, left }, index) => [
     `${index + 1}. ${name}${status(paid, left)}`,
-    ...(detailed ? paymentLines(event, id, board.wallets[id]?.inHand || 0, money) : []),
+    ...(detailed ? paymentLines(event, id, money) : []),
   ])
   if (who === 'NOT_PAID') return ['*🚨 Not Paid Yet 🚨*', LINE, ...names, LINE, `*Paid so far: ${people.length - groups.NOT_PAID.length} of ${people.length}*`, LINE].join('\n')
 

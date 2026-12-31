@@ -7,9 +7,10 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Money, type Tone } from '@/components/ui/money'
 import type { PersonWallet } from '@/lib/cash'
-import type { Expected, Position } from '@/lib/expected'
+import { isSettled, type Expected, type Position, type SettleStep } from '@/lib/expected'
 import { personRowId } from '@/lib/letters'
 import { applyRounding, formatMoney, type RoundingMode } from '@/lib/money'
+import { listText, settleParts } from '@/lib/settle-text'
 import { cn } from '@/lib/utils'
 import type { TripMember } from '@/types/trip'
 
@@ -38,14 +39,15 @@ interface MemberCardProps {
   expected?: Expected
   /** The letter slider is on this person's letter. */
   spotted: boolean
-  onSettle?: (memberId: string, amountPaise: number) => void
-  onGiveBack?: (memberId: string, amountPaise: number) => void
+  /** What clears this person. Left out for people who may not do it. */
+  step?: SettleStep
+  onStep: (step: SettleStep, memberId: string, amountPaise: number) => void
 }
 
 /** One person: how much they owe or get back, and how that came about. A tap opens their page. */
-export const MemberCard = memo(function MemberCard({ tripId, currency, rounding, member, wallet, position, expected, spotted, onSettle, onGiveBack }: MemberCardProps) {
-  const { label, tone, amount, needed, holding, toReturn } = position
-  const act = label === 'Owes' ? onSettle : label === 'Gets back' ? onGiveBack : undefined
+export const MemberCard = memo(function MemberCard({ tripId, currency, rounding, member, wallet, position, expected, spotted, step, onStep }: MemberCardProps) {
+  const { needed, holding, settle } = position
+  const { label, tone, amount } = listText(position)
   const money = (paise: number) => formatMoney(applyRounding(paise, rounding, 'COLLECT'), currency)
   const { putIn, share } = wallet
   const inactive = member.status === 'INACTIVE'
@@ -68,12 +70,12 @@ export const MemberCard = memo(function MemberCard({ tripId, currency, rounding,
         {amount > 0
           ? <><span className="text-xs text-muted-foreground">{label}</span><Money paise={amount} currency={currency} tone={tone} className="text-lg font-extrabold leading-tight" /></>
           : <Badge variant="positive">{label}</Badge>}
-        {act && <Button type="button" variant="outline" size="sm" aria-label={label === 'Owes' ? `Settle for ${member.name}` : `Give back to ${member.name}`} onClick={() => act(member.id, amount)}
-          className="relative z-[1] mt-1.5 h-8 rounded-full border-primary/40 bg-primary/10 px-3.5 text-xs text-primary after:absolute after:-inset-1.5 after:content-[''] hover:bg-primary hover:text-primary-foreground">{label === 'Owes' ? 'Settle' : 'Give back'}</Button>}
+        {step && !isSettled(position) && <Button type="button" variant="outline" size="sm" aria-label={step === 'GIVE_BACK' ? `Give back to ${member.name}` : `Settle for ${member.name}`} onClick={() => onStep(step, member.id, amount)}
+          className="relative z-[1] mt-1.5 h-8 rounded-full border-primary/40 bg-primary/10 px-3.5 text-xs text-primary after:absolute after:-inset-1.5 after:content-[''] hover:bg-primary hover:text-primary-foreground">{step === 'GIVE_BACK' ? 'Give back' : 'Settle'}</Button>}
       </div>
       {(expected || holding > 0) && <div className="col-span-3 mt-2.5 space-y-0.5 border-t border-border pt-2">
         <ExpectedAmount value={expected} currency={currency} />
-        {holding > 0 && <p className="text-xs font-semibold">Has {formatMoney(holding, currency)} in hand{toReturn < holding && `, ${formatMoney(toReturn, currency)} of it to spend or return`}</p>}
+        {holding > 0 && <p className="text-xs font-semibold">{settleParts(position, paise => formatMoney(paise, currency))}{label !== 'Gives' && settle.net > 0 && ` = gives ${formatMoney(settle.net, currency)}`}</p>}
       </div>}
     </li>
   )

@@ -81,7 +81,7 @@ export async function sendOperation({ id: requestId, tripId, userId, operation: 
         p_title: fields.title, p_amount_paise: fields.amount_paise, p_expense_date: fields.expense_date, p_payment_source: fields.payment_source,
         p_paid_by_member_id: fields.paid_by_member_id, p_split_method: fields.split_method, p_note: fields.note || '', p_splits: fields.expense_splits,
         p_payers: fields.expense_payers.length ? fields.expense_payers : null, p_receipt_url: fields.receipt_url, p_is_paid: fields.is_paid, p_category_id: fields.category_id,
-        // Not sent when unknown, and then the server keeps the person that is saved.
+        // Not sent when unknown, and then the server keeps the person that is saved. The same goes for `given_paise` of a payer.
         p_cash_member_id: fields.cash_member_id,
       }
       return check(op.kind === 'expense.create'

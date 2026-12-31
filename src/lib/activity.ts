@@ -6,7 +6,7 @@ import { describeAccess } from '@/lib/permissions'
 import type { TripDetails } from '@/types/trip'
 
 type Values = Record<string, any>
-type Share = { member_id: string; name?: string | null; amount_paise: number }
+type Share = { member_id: string; name?: string | null; amount_paise: number; given_paise?: number }
 
 export interface ActivityLog {
   id: string
@@ -70,11 +70,11 @@ export function completeLogs(logs: ActivityLog[], trip?: TripDetails): ActivityL
 
 interface Context { trip?: TripDetails; currency?: string }
 
-function shares(values: Values, key: 'splits' | 'payers', context: Context): { id: string; name: string; amount: number }[] | undefined {
+function shares(values: Values, key: 'splits' | 'payers', context: Context): { id: string; name: string; amount: number; given: number }[] | undefined {
   const list = (values[key] || values[key === 'splits' ? 'expense_splits' : 'expense_payers']) as Share[] | undefined
   if (!Array.isArray(list)) return undefined
   return list.map(share => ({
-    id: share.member_id, amount: share.amount_paise,
+    id: share.member_id, amount: share.amount_paise, given: share.given_paise || 0,
     name: share.name || context.trip?.trip_members.find(member => member.id === share.member_id)?.name || 'Removed member',
   }))
 }
@@ -92,9 +92,10 @@ function expenseFields(values: Values, context: Context): Record<string, string>
   }
   if (values.payment_source) {
     const payers = shares(values, 'payers', context) || []
-    fields['Paid by'] = values.payment_source === 'TRIP_WALLET' ? values.cash_member_name ? `Shared wallet (${values.cash_member_name})` : 'Shared wallet'
-      : payers.length > 1 ? payers.map(payer => `${payer.name} ${money(payer.amount)}`).join(', ')
-        : payers[0]?.name || context.trip?.trip_members.find(member => member.id === values.paid_by_member_id)?.name || 'Removed member'
+    const given = (payer: { given: number }) => payer.given > 0 ? ` (${money(payer.given)} given money)` : ''
+    fields['Paid by'] = values.payment_source === 'TRIP_WALLET' ? values.cash_member_name ? `${values.cash_member_name} (given money)` : 'Shared wallet'
+      : payers.length > 1 ? payers.map(payer => `${payer.name} ${money(payer.amount)}${given(payer)}`).join(', ')
+        : payers[0] ? `${payers[0].name}${given(payers[0])}` : context.trip?.trip_members.find(member => member.id === values.paid_by_member_id)?.name || 'Removed member'
   }
   if (values.split_method) fields.Split = values.split_method === 'EQUAL' ? 'Equal' : 'Custom'
   if ('note' in values) fields.Note = text(values.note)
@@ -167,8 +168,8 @@ export function describeActivity(log: ActivityLog, trip?: TripDetails): Activity
       || trip.fund_transactions.find(fund => fund.id === log.entity_id)?.member_id))?.name
     return {
       kind: log.action === 'REMOVE_FUNDS' ? 'DELETED' : kind,
-      verb: log.action === 'ADD_FUNDS' ? 'added to the wallet' : log.action === 'REMOVE_FUNDS' ? 'withdrew from the wallet' : 'deleted a wallet entry',
-      subject: member ? `for ${member}` : '', amount: currentFields.Amount, changes: [],
+      verb: log.action === 'ADD_FUNDS' ? 'added to the wallet' : log.action === 'REMOVE_FUNDS' ? 'gave money back' : 'deleted a wallet entry',
+      subject: member ? `${log.action === 'REMOVE_FUNDS' ? 'to' : 'for'} ${member}` : '', amount: currentFields.Amount, changes: [],
       details: current.note ? [{ label: 'Note', value: current.note }] : [],
     }
   }

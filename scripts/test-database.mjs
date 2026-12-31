@@ -427,12 +427,12 @@ try {
   for (const call of ['wallet_in_hand($1::uuid)', 'cash_left($1::uuid, $1::uuid)']) await assert.rejects(db.query(`SELECT ${call}`, [event]), /permission denied/)
   await assert.rejects(moveCash('GIVE', 1), /permission denied/)
 
-  // The shared link gets correct balances without being told who still has wallet money. Asha was given 1000 and paid for 2100.
+  // The shared link gets correct balances without being told who still has wallet money. Asha was given 1000 and spent 100 of it, and paid 2000 from their own pocket.
   const visitor = async (headers = { 'x-share-token': 'preset-token' }) => {
     await login('', 'anon', headers)
     return (await db.query('SELECT * FROM shared_person_money()')).rows.map(item => [item.member_id, Number(item.own_paid_paise), Number(item.kept_paise)]).sort()
   }
-  assert.deepEqual(await visitor(), [[asha, 1100, 0]], 'only what is above the given money is own money, and only people who were given money are listed')
+  assert.deepEqual(await visitor(), [[asha, 2000, 900]], 'given money pays only for what it was chosen for, and only people who were given money are listed')
   /** Gives money, or changes the event, only for this one look at the shared page. */
   const visitorAfter = async (change, headers) => {
     await db.exec('BEGIN')
@@ -443,19 +443,20 @@ try {
     } finally { await db.exec('ROLLBACK') }
   }
   const handOver = (member, type, amount) => ['INSERT INTO cash_handovers (trip_id, member_id, type, amount_paise, idempotency_key, created_by) VALUES ($1, $2, $3, $4, gen_random_uuid(), $5)', event, member, type, amount, owner]
-  assert.deepEqual(await visitorAfter([handOver(ravi, 'GIVE', 4000)]), [[asha, 1100, 0], [ravi, 0, 0]], 'money that still has to be spent or returned is not shown')
-  // Asha put 5000 in the wallet and has a share of 1000, so 1900 in hand is money Asha gets back anyway.
-  assert.deepEqual(await visitorAfter([handOver(asha, 'GIVE', 3000)]), [[asha, 0, 1900]])
-  assert.deepEqual(await visitorAfter([handOver(asha, 'GIVE', 3000), handOver(asha, 'RETURN', 3500)]), [[asha, 1600, 0]], 'money that was taken back does not count')
+  assert.deepEqual(await visitorAfter([handOver(ravi, 'GIVE', 4000)]), [[asha, 2000, 900], [ravi, 0, 0]], 'money that still has to be spent or returned is not shown')
+  // Asha put 5000 in the wallet and paid 2000, with a share of 1000, so up to 6000 in hand is money Asha gets back anyway.
+  assert.deepEqual(await visitorAfter([handOver(asha, 'GIVE', 3000)]), [[asha, 2000, 3900]])
+  assert.deepEqual(await visitorAfter([handOver(asha, 'GIVE', 9000)]), [[asha, 2000, 6000]])
+  assert.deepEqual(await visitorAfter([handOver(asha, 'GIVE', 3000), handOver(asha, 'RETURN', 3950)]), [[asha, 2050, 0]], 'someone who spent more than they were given paid the rest themselves')
   assert.deepEqual(await visitorAfter([['UPDATE expenses SET is_paid = false WHERE trip_id = $1', event]]), [[asha, 0, 1000]], 'estimates do not use money')
-  assert.deepEqual(await visitorAfter([['UPDATE fund_transactions SET status = \'VOIDED\' WHERE trip_id = $1', event], handOver(asha, 'GIVE', 3000)]), [[asha, 0, 0]], 'without money put in, nothing of it is theirs to keep')
+  assert.deepEqual(await visitorAfter([['UPDATE fund_transactions SET status = \'VOIDED\' WHERE trip_id = $1', event], ['UPDATE expenses SET is_paid = false WHERE trip_id = $1', event]]), [[asha, 0, 0]], 'without own money, nothing of it is theirs to keep')
   assert.deepEqual(await visitor({ 'x-share-token': 'wrong' }), [], 'a wrong link gets nothing')
   assert.deepEqual(await visitor({}), [], 'no link gets nothing')
   assert.deepEqual(await visitorAfter([['UPDATE trips SET share_enabled = false WHERE id = $1', event]]), [], 'sharing that is off gets nothing')
   const withPin = [["UPDATE trips SET share_pin = '1234' WHERE id = $1", event]]
   assert.deepEqual(await visitorAfter(withPin), [], 'a missing PIN gets nothing')
   assert.deepEqual(await visitorAfter(withPin, { 'x-share-token': 'preset-token', 'x-share-pin': '9999' }), [], 'a wrong PIN gets nothing')
-  assert.deepEqual(await visitorAfter(withPin, { 'x-share-token': 'preset-token', 'x-share-pin': '1234' }), [[asha, 1100, 0]])
+  assert.deepEqual(await visitorAfter(withPin, { 'x-share-token': 'preset-token', 'x-share-pin': '1234' }), [[asha, 2000, 900]])
 
   // Sponsors: a person with a label.
   await login(owner)
@@ -516,7 +517,44 @@ try {
   await editBuy(large, 600, asha)
   await editBuy(large, 600, asha, 'MEMBER')
   assert.deepEqual([await holder(large), await held()], [undefined, [3900, 1000]], 'an expense a member paid never uses held money')
-  await assert.rejects(db.query('INSERT INTO expense_cash (expense_id, member_id) VALUES ($1, $2)', [large, asha]), /Only a wallet expense/)
+  await assert.rejects(db.query('INSERT INTO expense_cash (expense_id, member_id) VALUES ($1, $2)', [large, asha]), /Given money can only pay/)
+
+  // One expense paid with given money and own money together. Asha has 1000 of given money left, Ravi has none.
+  const together = (payers, { expense, source = 'MEMBER', cash } = {}) => {
+    const amount = payers.reduce((sum, payer) => sum + payer.amount_paise, 0)
+    const values = [expense ?? event, amount, source, payers[0].member_id, JSON.stringify([{ member_id: ravi, amount_paise: amount }]), JSON.stringify(payers)]
+    const shared = "p_title => 'Fireworks', p_amount_paise => $2::bigint, p_expense_date => '2026-12-30'::date, p_payment_source => $3, p_paid_by_member_id => $4::uuid, p_split_method => 'EQUAL', p_note => '', p_splits => $5::jsonb, p_payers => $6::jsonb"
+    return expense ? db.query(`SELECT update_expense(p_expense_id => $1::uuid, ${shared}${cash === undefined ? '' : `, p_cash_member_id => ${cash === null ? 'NULL' : `'${cash}'`}`})`, values)
+      : db.query(`SELECT create_expense(p_trip_id => $1::uuid, ${shared}, p_idempotency_key => gen_random_uuid()) AS id`, values)
+  }
+  const parts = async expense => (await db.query('SELECT member_id, amount_paise::int AS given FROM expense_cash WHERE expense_id = $1 ORDER BY amount_paise DESC', [expense])).rows.map(row => [row.member_id, row.given])
+  const split = (await together([{ member_id: asha, amount_paise: 900, given_paise: 700 }])).rows[0].id
+  assert.deepEqual([await parts(split), await held()], [[[asha, 700]], [3900, 300]], 'only the given part uses given money')
+  assert.deepEqual((await eventHistory(split))[0].after_data.payers, [{ name: 'Asha', member_id: asha, amount_paise: 900, given_paise: 700 }], 'the history shows the given part')
+  // Asha: 2000 + 200 of this one from their own pocket.
+  assert.deepEqual((await visitorAfter([])).find(([id]) => id === asha), [asha, 2200, 300])
+  await login(owner)
+  await together([{ member_id: asha, amount_paise: 800 }], { expense: split })
+  assert.deepEqual([await parts(split), await held()], [[[asha, 700]], [3900, 300]], 'an edit from an older app version keeps the given part')
+  await together([{ member_id: asha, amount_paise: 500 }], { expense: split })
+  assert.deepEqual(await parts(split), [[asha, 500]], 'as far as it still fits')
+  await together([{ member_id: ravi, amount_paise: 500 }], { expense: split })
+  assert.deepEqual([await parts(split), await held()], [[], [3900, 1000]], 'and not for someone else')
+  await together([{ member_id: asha, amount_paise: 600, given_paise: 400 }, { member_id: ravi, amount_paise: 300, given_paise: 100 }], { expense: split })
+  assert.deepEqual([await parts(split), await held(), await held(ravi)], [[[asha, 400], [ravi, 100]], [3900, 600], [3900, -100]], 'several people can each use given money')
+  await together([{ member_id: asha, amount_paise: 600, given_paise: 0 }, { member_id: ravi, amount_paise: 300, given_paise: 0 }], { expense: split })
+  assert.deepEqual([await parts(split), await held()], [[], [3900, 1000]], 'zero means all own money')
+  for (const given_paise of [901, -1]) await assert.rejects(together([{ member_id: asha, amount_paise: 900, given_paise }]), /Given money can only pay|amount_paise_check/)
+  await assert.rejects(db.query('INSERT INTO expense_cash (expense_id, member_id, amount_paise) VALUES ($1, $2, 901)', [split, asha]), /Given money can only pay/)
+  // The way it was saved before, changed by the version before this one, which names the person as the payer.
+  const whole = await buy(400, asha)
+  assert.deepEqual(await held(), [3900, 600])
+  await assert.rejects(db.query('INSERT INTO expense_cash (expense_id, member_id) VALUES ($1, $2)', [whole, ravi]), /given money of one person/)
+  await together([{ member_id: asha, amount_paise: 450 }], { expense: whole, cash: null })
+  assert.deepEqual([await parts(whole), await held()], [[[asha, 400]], [3900, 600]], 'what given money paid for stays paid with it')
+  await together([{ member_id: asha, amount_paise: 450 }], { expense: whole, source: 'TRIP_WALLET' })
+  assert.deepEqual([await parts(whole), await held()], [[], [3450, 1000]], 'straight from the wallet leaves nobody behind')
+  for (const expense of [split, whole]) await db.query('DELETE FROM expenses WHERE id = $1', [expense])
 
   for (const change of ['UPDATE cash_handovers SET amount_paise = 1', 'DELETE FROM cash_handovers', 'UPDATE expense_cash SET member_id = NULL']) await assert.rejects(db.query(change), /permission denied/, 'even the owner cannot rewrite who held money')
   await moveCash('GIVE', 1, { member: spare })

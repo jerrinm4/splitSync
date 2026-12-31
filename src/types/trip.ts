@@ -9,10 +9,12 @@ export type TripMember = Row<'trip_members'> & { /** What a sponsor is called. E
 export type Category = Row<'expense_categories'>
 export type FundTransaction = Row<'fund_transactions'> & Pending
 export type ExpenseShare = { member_id: string; amount_paise: number }
+/** What one person paid, and how much of it was wallet money they were given. The rest was their own. Missing where it is not known, as on the shared page. */
+export type PayerShare = ExpenseShare & { given_paise?: number }
 export type Expense = Row<'expenses'> & {
   expense_splits: ExpenseShare[]
-  expense_payers: ExpenseShare[]
-  /** The member who bought this with wallet money they were given. Older versions of the app saved it like this; now that member is the payer. */
+  expense_payers: PayerShare[]
+  /** The member whose given money paid for all of this wallet expense. */
   cash_member_id?: string | null
 } & Pending
 /** Shared wallet money given to a member to buy things, or taken back. */

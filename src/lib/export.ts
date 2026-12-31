@@ -13,7 +13,7 @@ export function expensesToCsv(trip: TripDetails, expenses: Expense[]): string {
   const memberName = (id: string | null) => trip.trip_members.find(member => member.id === id)?.name || 'Unknown member'
   const rows: (string | number)[][] = [['Date', 'Description', 'Amount', 'Currency', 'Status', 'Category', 'Paid by', 'Shares', 'Note']]
   for (const expense of expenses) {
-    const payers = buyersOf(expense).map(payer => `${memberName(payer.member_id)}: ${(payer.amount_paise / 100).toFixed(2)}`).join('; ')
+    const payers = buyersOf(expense).map(payer => `${memberName(payer.member_id)}: ${(payer.amount_paise / 100).toFixed(2)}${payer.given ? ` (given money ${(payer.given / 100).toFixed(2)})` : ''}`).join('; ')
     rows.push([
       expense.expense_date.slice(0, 10), expense.title, (expense.amount_paise / 100).toFixed(2), trip.currency,
       expense.is_paid === false ? 'Estimated' : 'Paid',
@@ -40,7 +40,7 @@ export function createTripBackup(trip: TripDetails) {
       expenses: trip.expenses.map(({ id, title, note, amount_paise, expense_date, payment_source, paid_by_member_id, split_method, is_paid, category_id, status, receipt_url, cash_member_id, expense_splits, expense_payers }) => ({
         id, title, note, amount_paise, expense_date, payment_source, paid_by_member_id, split_method, is_paid, category_id, status, receipt_url, cash_member_id: cash_member_id ?? null,
         splits: expense_splits.map(({ member_id, amount_paise }) => ({ member_id, amount_paise })),
-        payers: expense_payers.map(({ member_id, amount_paise }) => ({ member_id, amount_paise })),
+        payers: expense_payers.map(({ member_id, amount_paise, given_paise }) => ({ member_id, amount_paise, given_paise: given_paise ?? 0 })),
       })),
       funds: trip.fund_transactions.map(({ id, member_id, transaction_type, amount_paise, note, occurred_at, status }) => ({ id, member_id, transaction_type, amount_paise, note, occurred_at, status })),
       cash_handovers: (trip.cash_handovers || []).map(({ id, member_id, type, amount_paise, note, occurred_at }) => ({ id, member_id, type, amount_paise, note, occurred_at })),

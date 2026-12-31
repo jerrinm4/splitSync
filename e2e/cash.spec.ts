@@ -35,6 +35,8 @@ async function expectAccessible(page: Page) {
 
 const people = (page: Page) => page.getByRole('region', { name: 'Money with people' })
 const tile = (page: Page, name: string) => page.getByRole('region', { name: 'Number board' }).getByRole('link', { name: new RegExp(`^${name}`) }).or(page.getByRole('region', { name: 'Number board' }).getByRole('button', { name: new RegExp(`^${name}`) }))
+/** The question which money paid, in the form of an expense. */
+const paidWith = (page: Page, name = 'Maya') => page.getByRole('group', { name: `Paid with, ${name}` })
 const person = (page: Page, name = 'Maya') => people(page).getByRole('button', { name: new RegExp(`^${name}`) })
 
 test('money is given, partly spent and taken back', async ({ page }) => {
@@ -53,8 +55,7 @@ test('money is given, partly spent and taken back', async ({ page }) => {
   await give.getByRole('button', { name: 'Give money' }).click()
   expect(writes).toEqual([])
   await give.getByLabel('Amount (₹)').fill('7000')
-  await expect(give.getByText('₹7,000 more than Maya gets back. It stays with Maya, to spend or return.')).toBeVisible()
-  await expect(give.getByText('After this: ₹3,000 in the wallet. Maya has ₹7,000 in hand.')).toBeVisible()
+  await expect(give.getByText('After this: ₹3,000 in the wallet. Maya has ₹7,000 of given money.')).toBeVisible()
   await expectAccessible(page)
   await give.getByLabel('Note').fill('Groceries')
   await give.getByRole('button', { name: 'Give money' }).click()
@@ -67,16 +68,18 @@ test('money is given, partly spent and taken back', async ({ page }) => {
   await expect(page.getByText('₹7,000 of given money left.')).toBeVisible()
   await page.getByLabel('Description').fill('Snacks')
   await page.getByLabel('Total Amount').fill('320')
-  await expect(page.getByText('This uses money Maya was given. ₹6,680 of it will be left.')).toBeVisible()
+  await expect(paidWith(page).getByRole('radio', { name: 'Given money' })).toBeChecked()
+  await expect(paidWith(page).getByText('₹6,680 of given money will be left.')).toBeVisible()
   await page.getByRole('button', { name: 'Save Expense' }).click()
 
   // Back on the wallet page.
-  await expect(person(page)).toContainText('Given ₹7,000 · Paid for ₹320')
-  await expect(person(page)).toContainText('₹6,680in hand')
+  await expect(person(page)).toContainText('Got ₹7,000 · Spent ₹320')
+  await expect(person(page)).toContainText('₹6,680left')
   await expect.poll(() => writes.length).toBe(2)
-  expect(writes[1]).toMatchObject({ p_payment_source: 'MEMBER', p_paid_by_member_id: maya, p_cash_member_id: null, p_amount_paise: 32000 })
+  // All of it was given money: a wallet expense with the name of the buyer, as older versions of the app know it.
+  expect(writes[1]).toMatchObject({ p_payment_source: 'TRIP_WALLET', p_paid_by_member_id: null, p_payers: null, p_cash_member_id: maya, p_amount_paise: 32000 })
   await person(page).click()
-  await expect(page.getByRole('list', { name: 'Money history of Maya' }).getByRole('listitem')).toHaveText([/Snacks.*Paid for an expense.*−₹320/, /Given from the wallet.*Groceries.*\+₹7,000/])
+  await expect(page.getByRole('list', { name: 'Given money of Maya' }).getByRole('listitem')).toHaveText([/Got from the wallet.*Groceries.*\+₹7,000.*Left ₹7,000/, /Snacks.*−₹320.*Left ₹6,680/])
   await expect(page.getByRole('region', { name: 'Wallet transactions' })).toContainText('Given to Maya')
   await expectAccessible(page)
 
@@ -85,27 +88,26 @@ test('money is given, partly spent and taken back', async ({ page }) => {
   await expect(tile(page, 'With people')).toContainText('₹6,680')
   await expectAccessible(page)
   await page.goto(`/trips/${tripId}/members`)
-  await expect(page.getByText('Has ₹6,680 in hand')).toHaveCount(1)
+  await expect(page.getByText('₹6,680 given money left + ₹80 left to pay = gives ₹6,760')).toHaveCount(1)
   // Everyone's share of the snacks is ₹80, and Maya paid nothing of it with their own money.
   await expect(page.getByRole('main').getByRole('listitem').filter({ hasText: 'Maya' })).toContainText('Owes₹80')
   await expectAccessible(page)
   await page.goto(`/trips/${tripId}/expenses`)
   await expect(page.getByText('Paid by Maya')).toBeVisible()
   await page.goto(`/trips/${tripId}/members/${maya}`)
-  const card = page.getByRole('region', { name: 'Person wallet' })
-  await expect(card).toContainText('₹6,680 in hand')
+  await expect(page.getByRole('region', { name: 'Balance' })).toContainText('To settle, Maya gives₹6,760')
+  const card = page.getByRole('region', { name: 'Given money' })
+  await expect(card).toContainText('Got₹7,000Spent on 1 expense₹320Left₹6,680')
   await expectAccessible(page)
 
   await card.getByRole('button', { name: 'Take back' }).click()
   const back = page.getByRole('dialog', { name: 'Take money back from Maya' })
   await back.getByLabel('Amount (₹)').fill('7001')
-  await expect(back.getByText('Maya was given only ₹7,000.')).toBeVisible()
-  await back.getByLabel('Amount (₹)').fill('6700')
-  await expect(back.getByText("₹20 more than Maya has left. It counts as Maya's own money for what they paid.")).toBeVisible()
-  await back.getByRole('button', { name: 'Fill ₹6,680 to return' }).click()
+  await expect(back.getByText('Maya has only ₹6,680 of given money left.')).toBeVisible()
+  await back.getByRole('button', { name: 'Fill all ₹6,680' }).click()
   await expect(back.getByText('After this: ₹9,680 in the wallet. Maya owes ₹80.')).toBeVisible()
   await back.getByRole('button', { name: 'Take back' }).click()
-  await expect(card).toContainText('Taken back+₹6,680')
+  await expect(card).toContainText('Taken back₹6,680Left₹0')
   await expect(card.getByRole('button', { name: 'Take back' })).toHaveCount(0)
   expect(trip.cash_handovers!.map(({ type, amount_paise }) => [type, amount_paise])).toEqual([['GIVE', 700000], ['RETURN', 668000]])
   await page.goto(`/trips/${tripId}`)
@@ -125,7 +127,7 @@ test('the form keeps its amounts while a slow server answers, and works again af
   await person(page).click()
   await people(page).getByRole('button', { name: 'Take back' }).click()
   const back = page.getByRole('dialog', { name: 'Take money back from Maya' })
-  await back.getByRole('button', { name: 'Fill ₹7,000 to return' }).click()
+  await back.getByRole('button', { name: 'Fill all ₹7,000' }).click()
   for (refuse of [true, false]) {
     const asked = page.waitForRequest('**/rpc/move_cash')
     await back.getByRole('button', { name: 'Take back' }).click()
@@ -142,8 +144,8 @@ test('the form keeps its amounts while a slow server answers, and works again af
 })
 
 /** Maya's group pays ₹2,500 each, and so far everyone's share is ₹2,500. Maya paid ₹3,550 of it. */
-async function overpaid(page: Page, given: CashHandover[] = []) {
-  const app = await wallet(page, given)
+async function overpaid(page: Page, given: CashHandover[] = [], options: Parameters<typeof setup>[2] = {}) {
+  const app = await wallet(page, given, options)
   const { trip } = app
   trip.trip_member_groups = [{ id: '80000000-0000-4000-8000-000000000001', trip_id: tripId, name: 'Full', amount_paise: 250000, member_ids: [maya], created_at: '', updated_at: '' }]
   const share = trip.trip_members.map(member => ({ member_id: member.id, amount_paise: 250000 }))
@@ -155,7 +157,7 @@ async function overpaid(page: Page, given: CashHandover[] = []) {
 
 test('someone who paid too much is given the extra back, and is settled everywhere', async ({ page }) => {
   test.slow() // Many pages, each checked for accessibility in both themes.
-  const { writes } = await overpaid(page)
+  const { writes, requests } = await overpaid(page)
   await page.goto(`/trips/${tripId}/members`)
   const card = page.getByRole('main').getByRole('listitem').filter({ hasText: 'Maya' })
   // Aarav put in ₹10,000 for a share of ₹1,050.
@@ -163,32 +165,35 @@ test('someone who paid too much is given the extra back, and is settled everywhe
   await expect(card).toContainText('Gets back₹1,050')
   await expect(card).toContainText('₹1,050 extra')
   await card.getByRole('button', { name: 'Give back to Maya' }).click()
-  const give = page.getByRole('dialog', { name: 'Give money to Maya' })
-  await expect(give.getByText('Maya still gets ₹1,050.')).toBeVisible()
+  const give = page.getByRole('dialog', { name: 'Give money back to Maya' })
   await expect(give.getByLabel('Amount (₹)')).toHaveValue('1050')
-  await expect(give.getByText('After this: ₹8,950 in the wallet. Maya is settled.')).toBeVisible()
+  await expect(give.getByText('After this: ₹8,950 in the wallet.')).toBeVisible()
   await expect(give.getByRole('status')).toHaveCount(0)
+  await expect(give.getByLabel('Who received it?')).toHaveCount(0)
+  await give.getByLabel('Amount (₹)').fill('10001')
+  await expect(give.getByText('Only ₹10,000 is in the wallet.')).toBeVisible()
   await give.getByLabel('Amount (₹)').fill('1500')
-  await expect(give.getByText('₹450 more than Maya gets back. It stays with Maya, to spend or return.')).toBeVisible()
+  await expect(give.getByText('₹450 more than Maya gets back. Maya then has to pay it again.')).toBeVisible()
   await expectAccessible(page)
   await give.getByRole('button', { name: 'Fill ₹1,050 to give back' }).click()
-  await give.getByRole('button', { name: 'Give money' }).click()
+  await give.getByRole('button', { name: 'Give back', exact: true }).click()
   await expect(card).toContainText('Settled')
-  await expect(card).not.toContainText('in hand')
   await expect(tile(page, 'To give back')).toContainText('₹8,950')
-  await expect.poll(() => writes.at(-1)).toMatchObject({ p_type: 'GIVE', p_member_id: maya, p_amount_paise: 105000 })
+  await expect.poll(() => writes.at(-1)).toMatchObject({ p_member_id: maya, p_amount_paise: 105000 })
+  expect(requests).toContain('POST remove_funds')
 
   // The profile explains the amount line by line.
   await card.getByRole('link').click()
-  const own = page.getByRole('region', { name: 'Person wallet' })
-  await expect(own).toContainText('Paid for expenses+₹3,550Given to Maya−₹1,050Put in₹2,500Share of the expenses−₹2,500Settled₹0')
-  await expect(own.getByRole('list', { name: 'Money history of Maya' }).getByRole('listitem')).toHaveText([/Given from the wallet.*−₹1,050/, /Groceries.*\+₹3,550/])
+  const own = page.getByRole('region', { name: 'Own money' })
+  await expect(own).toContainText('Paid from own pocket+₹3,550Given back−₹1,050Paid₹2,500Share of the costs−₹2,500Even₹0')
+  await expect(own.getByRole('list', { name: 'Own money of Maya' }).getByRole('listitem')).toHaveText([/Groceries.*\+₹3,550/, /Given back.*−₹1,050/])
+  await expect(page.getByRole('region', { name: 'Given money' })).toHaveCount(0)
   await expectAccessible(page)
   await own.getByRole('link', { name: /Groceries/ }).click()
   await expect(page.getByRole('button', { name: 'Details for Groceries' })).toHaveAttribute('aria-expanded', 'true')
 })
 
-test('what someone pays above the given money is added to what they paid', async ({ page }) => {
+test('what is above the given money comes from their own pocket by itself', async ({ page }) => {
   const { trip, writes } = await wallet(page, [handover('GIVE', 300000)])
   await page.goto(`/trips/${tripId}/expenses/new`)
   await page.getByText('Member', { exact: true }).click()
@@ -196,7 +201,9 @@ test('what someone pays above the given money is added to what they paid', async
   await expect(page.getByText('₹3,000 of given money left.')).toBeVisible()
   await page.getByLabel('Description').fill('Cake')
   await page.getByLabel('Total Amount').fill('3550')
-  await expect(page.getByText('₹550 more than Maya was given. It is added to what Maya paid.')).toBeVisible()
+  await expect(page.getByText("Only ₹3,000 of given money is left, so ₹550 is from Maya's own pocket.")).toBeVisible()
+  await expect(page.getByLabel('Given money, Maya')).toHaveValue('3000')
+  await expect(page.getByLabel('Own pocket, Maya')).toHaveValue('550')
   await expectAccessible(page)
   await page.getByText('Estimated', { exact: true }).click()
   await expect(page.getByText('An estimate does not use the ₹3,000 Maya was given until it is marked paid.')).toBeVisible()
@@ -208,12 +215,206 @@ test('what someone pays above the given money is added to what they paid', async
   await expect(tile(page, 'With people')).toContainText('nobody')
 
   await page.goto(`/trips/${tripId}/members/${maya}`)
-  const own = page.getByRole('region', { name: 'Person wallet' })
   // A share of ₹887.50, and ₹550 of their own money.
-  await expect(own).toContainText('Put in₹550Share of the expenses−₹887.5Owes₹337.5')
+  await expect(page.getByRole('region', { name: 'Own money' })).toContainText('Paid from own pocket+₹550Paid₹550Share of the costs−₹887.5Left to pay₹337.5')
+  await expect(page.getByRole('region', { name: 'Given money' })).toContainText('Got₹3,000Spent on 1 expense₹3,000Left₹0')
   await page.goto(funds)
-  await expect(person(page)).toContainText('₹550own money used')
-  expect(trip.expenses[0]).toMatchObject({ payment_source: 'MEMBER', expense_payers: [{ member_id: maya, amount_paise: 355000 }] })
+  await expect(person(page)).toContainText('All used')
+  expect(trip.expenses[0]).toMatchObject({ payment_source: 'MEMBER', expense_payers: [{ member_id: maya, amount_paise: 355000, given_paise: 300000 }] })
+  await page.goto(`/trips/${tripId}/expenses`)
+  await page.getByRole('button', { name: 'Details for Cake' }).click()
+  await expect(page.getByText('₹3,000 given money, ₹550 own pocket')).toBeVisible()
+})
+
+test('which money paid can be chosen and split by hand, and an edit opens with that choice', async ({ page }) => {
+  test.slow() // The form is opened four times.
+  const { writes } = await wallet(page, [handover('GIVE', 725000)])
+  await page.goto(`/trips/${tripId}/expenses/new`)
+  await page.getByText('Member', { exact: true }).click()
+  // Someone without given money pays from their own pocket, without a question.
+  await page.getByLabel('Who paid?').selectOption({ label: 'Neha' })
+  await expect(paidWith(page, 'Neha')).toHaveCount(0)
+  await page.getByLabel('Who paid?').selectOption({ label: 'Maya' })
+  await page.getByLabel('Description').fill('Dinner')
+  await page.getByLabel('Total Amount').fill('9000')
+  const [given, own] = [page.getByLabel('Given money, Maya'), page.getByLabel('Own pocket, Maya')]
+  await expect(given).toHaveValue('7250')
+  await expect(own).toHaveValue('1750')
+
+  // Either amount can be changed, and the other one follows.
+  await given.fill('5000')
+  await expect(paidWith(page).getByRole('radio', { name: 'Split' })).toBeChecked()
+  await expect(own).toHaveValue('4000')
+  await own.fill('1000')
+  await expect(given).toHaveValue('8000')
+  await expect(paidWith(page).getByRole('alert')).toHaveText('Maya has only ₹7,250 of given money left.')
+  await expectAccessible(page)
+  await page.getByRole('button', { name: 'Save Expense' }).click()
+  await expect(page.locator('[data-action-bar]').getByRole('alert')).toHaveText('Maya has only ₹7,250 of given money left.')
+  expect(writes).toEqual([])
+  await own.fill('')
+  await own.blur()
+  await expect(own).toHaveValue('1750')
+  await own.fill('3000')
+
+  // The choice is kept with the rest of an unfinished expense.
+  await page.reload()
+  await expect(own).toHaveValue('3000')
+  await expect(given).toHaveValue('6000')
+  await page.getByRole('button', { name: 'Save Expense' }).click()
+  await expect.poll(() => writes.length).toBe(1)
+  expect(writes[0]).toMatchObject({ p_payment_source: 'MEMBER', p_cash_member_id: null, p_payers: [{ member_id: maya, amount_paise: 900000, given_paise: 600000 }] })
+
+  const edit = async () => {
+    await page.getByRole('link', { name: 'Expenses', exact: true }).first().click()
+    const details = page.getByRole('button', { name: 'Details for Dinner' })
+    if (await details.getAttribute('aria-expanded') !== 'true') await details.click()
+    await page.getByRole('link', { name: 'Edit', exact: true }).click()
+    await expect(page.getByLabel('Who paid?')).toHaveValue(maya)
+  }
+  await edit()
+  await expect(given).toHaveValue('6000')
+  await paidWith(page).getByText('Own pocket', { exact: true }).first().click()
+  await expect(paidWith(page).getByText('It is added to what Maya paid. The ₹7,250 of given money stays as it is.')).toBeVisible()
+  await page.getByRole('button', { name: 'Update Expense' }).click()
+  await expect.poll(() => writes.at(-1)).toMatchObject({ p_payment_source: 'MEMBER', p_payers: [{ member_id: maya, amount_paise: 900000, given_paise: 0 }] })
+  await edit()
+  await expect(paidWith(page).getByRole('radio', { name: 'Own pocket' })).toBeChecked()
+  await page.getByLabel('Total Amount').fill('4000')
+  await paidWith(page).getByText('Given money', { exact: true }).first().click()
+  await page.getByRole('button', { name: 'Update Expense' }).click()
+  await expect.poll(() => writes.at(-1)).toMatchObject({ p_payment_source: 'TRIP_WALLET', p_cash_member_id: maya, p_amount_paise: 400000, p_payers: null })
+})
+
+test('with several payers, each one with given money is asked', async ({ page }) => {
+  const { writes } = await wallet(page, [handover('GIVE', 100000), handover('GIVE', 50000, aarav)])
+  await page.goto(`/trips/${tripId}/expenses/new`)
+  await page.getByLabel('Description').fill('Dinner')
+  await page.getByLabel('Total Amount').fill('3000')
+  await page.getByText('Member', { exact: true }).click()
+  await page.getByText('Several people', { exact: true }).click()
+  for (const name of ['Aarav', 'Maya', 'Neha']) await page.getByLabel(`Include ${name} in Who Paid`).click()
+  await expect(paidWith(page)).toContainText('Maya paid ₹1,000 with')
+  await expect(page.getByRole('group', { name: /^Paid with, / })).toHaveCount(2)
+  await expect(page.getByRole('group', { name: /^Paid with, / }).first()).toContainText('Aarav paid ₹1,000 with')
+  await expect(paidWith(page).getByText('₹0 of given money will be left.')).toBeVisible()
+  await expect(page.getByLabel('Own pocket, Aarav')).toHaveValue('500')
+  await expect(paidWith(page, 'Neha')).toHaveCount(0)
+  await paidWith(page, 'Aarav').getByText('Own pocket', { exact: true }).first().click()
+  await expectAccessible(page)
+  await page.getByRole('button', { name: 'Save Expense' }).click()
+  await expect.poll(() => writes.length).toBe(1)
+  const payers = writes[0]!.p_payers as { member_id: string }[]
+  expect(payers.find(payer => payer.member_id === maya)).toEqual({ member_id: maya, amount_paise: 100000, given_paise: 100000 })
+  expect(payers.find(payer => payer.member_id === aarav)).toEqual({ member_id: aarav, amount_paise: 100000, given_paise: 0 })
+})
+
+/** Maya paid ₹1,050 too much and still has ₹7,250 of given money. */
+async function buyer(page: Page, options: Parameters<typeof setup>[2] = {}) {
+  const app = await overpaid(page, [handover('GIVE', 725000)], options)
+  return { ...app, card: page.getByRole('main').getByRole('listitem').filter({ hasText: 'Maya' }) }
+}
+
+test('someone with given money and own money is settled in one step', async ({ page }) => {
+  test.slow() // Three pages, each checked for accessibility in both themes.
+  const { trip, requests, card } = await buyer(page)
+  await page.goto(`/trips/${tripId}/members`)
+  await expect(card).toContainText('Gives₹6,200')
+  await expect(card).toContainText('₹7,250 given money left − ₹1,050 paid extra')
+  // ₹2,750 in the wallet and ₹6,200 from Maya. Aarav gets ₹8,950 of it.
+  await expect(page.getByRole('region', { name: 'Number board' })).toContainText('₹0 left for the event when everyone has settled')
+  await expectAccessible(page)
+
+  await card.getByRole('link').click()
+  await expect(page.getByRole('region', { name: 'Balance' })).toContainText('To settle, Maya gives₹6,200₹7,250 given money left − ₹1,050 paid extra')
+  await expect(page.getByRole('region', { name: 'Own money' })).toContainText('Paid extra₹1,050')
+  await expectAccessible(page)
+  await page.getByRole('button', { name: 'Settle' }).click()
+  const settle = page.getByRole('dialog', { name: 'Settle with Maya' })
+  await expect(settle).toContainText('Given money left₹7,250Own money paid extra−₹1,050Maya gives₹6,200')
+  await expect(settle).toContainText('After this: ₹8,950 in the wallet. Counted with the amount per head.')
+  await expectAccessible(page)
+  await settle.getByRole('button', { name: 'Settle' }).click()
+  await expect(settle).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Balance' })).toContainText('Settled₹0')
+  await expect(page.getByRole('button', { name: 'Settle' })).toHaveCount(0)
+  expect(requests.filter(request => /cash|funds/.test(request))).toEqual(['POST move_cash', 'POST remove_funds'])
+  expect(trip.cash_handovers!.at(-1)).toMatchObject({ type: 'RETURN', member_id: maya, amount_paise: 725000, note: 'Settled' })
+  expect(trip.fund_transactions.at(-1)).toMatchObject({ transaction_type: 'REMOVE', member_id: maya, amount_paise: 105000, note: 'Settled' })
+})
+
+test('Home says how much the event may still spend, and how much of the money can be spent now', async ({ page }) => {
+  const { trip } = await buyer(page)
+  const shop = { ...trip.trip_members[0]!, id: '30000000-0000-4000-8000-000000000099', name: 'ABC Traders', sponsor_label: 'Sponsor' }
+  trip.trip_members.push(shop)
+  trip.fund_transactions.push({ ...trip.fund_transactions[0]!, id: crypto.randomUUID(), member_id: shop.id, amount_paise: 100000 })
+  const card = page.getByRole('region', { name: 'Spend limit' })
+
+  // Only Maya has an amount.
+  await page.goto(`/trips/${tripId}`)
+  await expect(card).toContainText('₹50 over the limit')
+  await expect(card).toContainText('3 people without an amount per head are not in the limit.')
+  await expectAccessible(page)
+
+  trip.per_head_paise = 250000
+  await page.reload()
+  await expect(card).toContainText('Spend limit₹11,000')
+  await expect(card).toContainText('₹3,550 spent, ₹7,450 left')
+  await expect(card).toContainText('Per head total, 4 people₹10,000Sponsors+₹1,000Spent now−₹3,550Left to spend₹7,450')
+  await expect(card).toContainText('Actual money now, wallet and people₹11,000Paid extra by 2 people−₹8,550Can be spent now₹2,450')
+  await expect(card).toContainText('₹5,000 is still to collect from 2 people.')
+  // Said once on this page.
+  await expect(page.getByText('when everyone has settled')).toHaveCount(0)
+  await expectAccessible(page)
+
+  trip.per_head_paise = null
+  trip.trip_member_groups = []
+  await page.reload()
+  await expect(page.getByText('when everyone has settled')).toBeVisible()
+  await expect(card).toHaveCount(0)
+})
+
+test('says which part was saved when Settle is refused half way', async ({ page }) => {
+  const { card } = await buyer(page)
+  await page.route('**/rpc/remove_funds', route => route.fulfill({ status: 400, json: { message: 'There is not enough money in the wallet', code: 'P0001' } }))
+  await page.goto(`/trips/${tripId}/members`)
+  await card.getByRole('button', { name: 'Settle for Maya' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Settle' }).click()
+  await expect(page.getByText('Only a part was saved for Maya').first()).toBeVisible()
+  // The given money is back, and the own money is still to give.
+  await expect(card).toContainText('Gets back₹1,050')
+})
+
+test('money someone else received is one form and two entries', async ({ page }) => {
+  const { trip, writes, requests } = await wallet(page)
+  await page.goto(funds)
+  await page.getByRole('button', { name: 'Add money' }).click()
+  const form = page.getByRole('dialog', { name: 'Add money' })
+  await form.getByLabel('Member').selectOption({ label: 'Neha' })
+  await form.getByLabel('Amount (₹)').fill('2500')
+  await expect(form.getByText('After this: ₹12,500 in the wallet.')).toBeVisible()
+  await form.getByLabel('Who received it?').selectOption({ label: 'Maya' })
+  await expect(form.getByText('After this: Maya has ₹2,500 to spend for the event. The wallet stays at ₹10,000.')).toBeVisible()
+  await form.getByLabel('Note (optional)').fill('Cash')
+  await expectAccessible(page)
+  await form.getByRole('button', { name: 'Add money' }).click()
+  await expect(form).toHaveCount(0)
+  expect(requests.filter(request => /cash|funds/.test(request))).toEqual(['POST add_funds', 'POST move_cash'])
+  expect(writes).toMatchObject([{ p_member_id: trip.trip_members[2]!.id, p_amount_paise: 250000, p_note: 'Cash' }, { p_type: 'GIVE', p_member_id: maya, p_amount_paise: 250000, p_note: 'From Neha: Cash' }])
+  await expect(page.getByRole('region', { name: 'Wallet balance' })).toContainText('₹10,000')
+  await expect(person(page)).toContainText('₹2,500left')
+})
+
+test('people see only the wallet buttons they may use', async ({ page }) => {
+  // May add money, but not take any out: clearing Maya would also give own money back.
+  await buyer(page, { access: ['wallet.add'] })
+  await page.goto(`/trips/${tripId}/members/${maya}`)
+  await expect(page.getByRole('button', { name: 'Add money' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Take back' })).toBeVisible()
+  for (const name of ['Settle', 'Give back', 'Give money']) await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Add money' }).click()
+  await expect(page.getByRole('dialog').getByLabel('Amount (₹)')).toBeVisible()
+  await expect(page.getByLabel('Who received it?')).toHaveCount(0)
 })
 
 test('the board shows what to give back by the amount per head or by the real cost, and everything follows it', async ({ page }) => {
@@ -246,16 +447,15 @@ test('the board shows what to give back by the amount per head or by the real co
   // Remembered, also on the other pages.
   await page.goto(`/trips/${tripId}/members/${maya}`)
   await expect(page.getByRole('region', { name: 'Balance' })).toContainText('Gets back₹1,750')
-  await page.goto(`/trips/${tripId}`)
+  await page.goto(`/trips/${tripId}/members`)
   await page.getByText('Per head', { exact: true }).click()
-  await page.getByRole('button', { name: 'Give money', exact: true }).click()
-  await page.getByLabel('Who gets it?').selectOption({ label: 'Maya' })
+  await card.getByRole('button', { name: 'Give back to Maya' }).click()
   await expect(page.getByRole('button', { name: 'Fill ₹1,050 to give back' })).toBeVisible()
   await page.getByRole('button', { name: 'Fill ₹1,750 by actual cost' }).click()
   await expect(page.getByLabel('Amount (₹)')).toHaveValue('1750')
 })
 
-test('an older purchase with given money counts as paid by that person, and is saved like that after an edit', async ({ page }) => {
+test('a purchase with given money counts as paid by that person, and stays like that after an edit', async ({ page }) => {
   const { trip, writes } = await wallet(page, [handover('GIVE', 700000)])
   trip.expenses = [{ ...sampleTrip.expenses[1]!, cash_member_id: maya }]
   await page.goto(`/trips/${tripId}/expenses`)
@@ -270,10 +470,10 @@ test('an older purchase with given money counts as paid by that person, and is s
   await expect(page.getByLabel('Who paid?')).toHaveValue(maya)
   await page.getByText('Paid', { exact: true }).click()
   // The ₹2,400 of this expense is not counted twice.
-  await expect(page.getByText('This uses money Maya was given. ₹4,600 of it will be left.')).toBeVisible()
+  await expect(page.getByText('₹4,600 of given money will be left.')).toBeVisible()
   await page.getByRole('button', { name: 'Update Expense' }).click()
   // The first change may be sent again, because the page was left before its answer came.
-  await expect.poll(() => writes.at(-1)).toMatchObject({ p_payment_source: 'MEMBER', p_paid_by_member_id: maya, p_cash_member_id: null })
+  await expect.poll(() => writes.at(-1)).toMatchObject({ p_is_paid: true, p_payment_source: 'TRIP_WALLET', p_cash_member_id: maya })
 })
 
 test('giving money and buying work without internet and are sent in order', async ({ page, context }) => {
@@ -288,14 +488,15 @@ test('giving money and buying work without internet and are sent in order', asyn
   await page.getByLabel('Who gets it?').selectOption({ label: 'Maya' })
   await page.getByLabel('Amount (₹)').fill('7000')
   await page.getByRole('dialog').getByRole('button', { name: 'Give money' }).click()
-  await expect(person(page)).toContainText('₹7,000in hand')
+  await expect(person(page)).toContainText('₹7,000left')
   await person(page).click()
   await expect(people(page).getByText('Waiting to sync', { exact: true })).toBeVisible()
   await people(page).getByRole('link', { name: 'Add purchase' }).click()
   await page.getByLabel('Description').fill('Snacks')
-  await page.getByLabel('Total Amount').fill('320')
+  await page.getByLabel('Total Amount').fill('7500')
+  await expect(page.getByLabel('Own pocket, Maya')).toHaveValue('500')
   await page.getByRole('button', { name: 'Save Expense' }).click()
-  await expect(person(page)).toContainText('₹6,680in hand')
+  await expect(person(page)).toContainText('All used')
   await expect(syncButton(page)).toHaveAccessibleName('Sync: Offline, 2 changes not sent')
   await syncButton(page).click()
   await expect(page.getByText('Give ₹7,000 to Maya')).toBeVisible()
@@ -307,7 +508,8 @@ test('giving money and buying work without internet and are sent in order', asyn
   await expect(syncButton(page)).toHaveAccessibleName('Sync: All saved')
   // Reading in the background also uses POST, for calls named get_…
   expect(requests.filter(request => !request.includes(' get_'))).toEqual(['POST move_cash', 'POST create_expense'])
-  await expect(person(page)).toContainText('₹6,680in hand')
+  expect(writes[1]).toMatchObject({ p_payment_source: 'MEMBER', p_payers: [{ member_id: maya, amount_paise: 750000, given_paise: 700000 }] })
+  await expect(person(page)).toContainText('All used')
 })
 
 test('co-admins see who holds money, and change only what they may', async ({ page }) => {

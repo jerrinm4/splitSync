@@ -5,7 +5,9 @@ export interface BalanceText { label: 'Owes' | 'Gets back' | 'Settled'; tone: To
 
 /** What someone still has to pay or gets, in words. `amount` is never negative, because the words already say which way the money goes. */
 export function describeAmount(toPay: number, toGive: number, roundingMode: RoundingMode = 'PAISE'): BalanceText {
-  if (toPay > 0) return { label: 'Owes', tone: 'negative', amount: applyRounding(toPay, roundingMode, 'COLLECT') }
-  if (toGive > 0) return { label: 'Gets back', tone: 'positive', amount: applyRounding(toGive, roundingMode, 'RETURN') }
+  const [pay, give] = [applyRounding(toPay, roundingMode, 'COLLECT'), applyRounding(toGive, roundingMode, 'RETURN')]
+  if (pay > 0) return { label: 'Owes', tone: 'negative', amount: pay }
+  if (give > 0) return { label: 'Gets back', tone: 'positive', amount: give }
+  // Also when only some paise are left that rounding takes away.
   return { label: 'Settled', tone: 'muted', amount: 0 }
 }

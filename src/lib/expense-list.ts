@@ -1,6 +1,6 @@
 import { format } from 'date-fns'
 import { fromDateOnly, toDateOnly } from './dates'
-import type { Category, Expense, ExpenseShare, TripDetails } from '@/types/trip'
+import type { Category, Expense, ExpenseShare, PayerShare, TripDetails } from '@/types/trip'
 
 export type ExpenseStatus = 'ALL' | 'PAID' | 'ESTIMATED'
 /** An empty text means the filter is not used. */
@@ -38,20 +38,24 @@ export const totalOf = (expenses: Pick<Expense, 'amount_paise'>[]) => expenses.r
 export const activeExpenses = (expenses: Expense[]) => expenses.filter(expense => expense.status !== 'VOIDED')
 
 /** The people who are saved as payers, or nobody when the shared wallet paid. To show or count who paid, use `buyersOf`. Older expenses name one payer on the expense itself. */
-export function payersOf(expense: Pick<Expense, 'payment_source' | 'expense_payers' | 'paid_by_member_id' | 'amount_paise'>): ExpenseShare[] {
+export function payersOf(expense: Pick<Expense, 'payment_source' | 'expense_payers' | 'paid_by_member_id' | 'amount_paise'>): PayerShare[] {
   if (expense.payment_source === 'TRIP_WALLET') return []
   if (expense.expense_payers?.length) return expense.expense_payers
   return expense.paid_by_member_id ? [{ member_id: expense.paid_by_member_id, amount_paise: expense.amount_paise }] : []
 }
 
-/** The person who bought a wallet expense with money they were given. Newer versions of the app save them as the payer. */
+/** The person whose given money paid for all of a wallet expense. */
 export const holderOf = (expense: Pick<Expense, 'payment_source' | 'cash_member_id'>): string | undefined =>
   (expense.payment_source === 'TRIP_WALLET' && expense.cash_member_id) || undefined
 
+/** What one person paid: with wallet money they were given, and from their own pocket. */
+export interface Payment extends ExpenseShare { given: number; own: number }
+
 /** Everyone who paid, also with wallet money they were given. Nobody when it came straight from the shared wallet. */
-export function buyersOf(expense: Pick<Expense, 'payment_source' | 'expense_payers' | 'paid_by_member_id' | 'amount_paise' | 'cash_member_id'>): ExpenseShare[] {
+export function buyersOf(expense: Pick<Expense, 'payment_source' | 'expense_payers' | 'paid_by_member_id' | 'amount_paise' | 'cash_member_id'>): Payment[] {
   const holder = holderOf(expense)
-  return holder ? [{ member_id: holder, amount_paise: expense.amount_paise }] : payersOf(expense)
+  if (holder) return [{ member_id: holder, amount_paise: expense.amount_paise, given: expense.amount_paise, own: 0 }]
+  return payersOf(expense).map(({ member_id, amount_paise, given_paise: given = 0 }) => ({ member_id, amount_paise, given, own: amount_paise - given }))
 }
 
 export function filterExpenses(expenses: Expense[], filters: ExpenseFilters, event: Event): Expense[] {

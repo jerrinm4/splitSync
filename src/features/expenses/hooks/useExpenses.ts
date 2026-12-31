@@ -5,9 +5,11 @@ import type { ExpenseFields, PendingReceipt } from '@/lib/offline/operations'
 import { useQueuedMutation } from '@/lib/offline/useQueuedMutation'
 import { useMutation } from '@tanstack/react-query'
 import { submitOperations, submitWithUndo } from '@/lib/offline/outbox'
-import type { Expense, ExpenseShare } from '@/types/trip'
+import type { Expense, ExpenseShare, PayerShare } from '@/types/trip'
 
 interface Share { memberId: string; amountPaise: number }
+/** `givenPaise`: the part of it that was wallet money they were given. Left out: keep what is saved. */
+interface Payer extends Share { givenPaise?: number }
 export interface ExpenseInput {
   tripId: string
   title: string
@@ -18,13 +20,13 @@ export interface ExpenseInput {
   splitMethod: string
   note?: string
   splits: Share[]
-  payers?: Share[]
+  payers?: Payer[]
   receiptUrl?: string | null
   /** A new photo, uploaded to `receiptUrl` when the change is sent. */
   receiptFile?: Blob
   isPaid?: boolean
   categoryId?: string | null
-  /** The member whose held wallet money pays. Null: straight from the wallet. Left out: keep who is saved. */
+  /** The member whose given money pays for all of a wallet expense. Null: straight from the wallet. Left out: keep who is saved. */
   cashMemberId?: string | null
 }
 
@@ -32,12 +34,16 @@ const toRows = (shares: Share[]) => shares.map(share => ({ member_id: share.memb
 
 export function expenseFields(input: ExpenseInput): ExpenseFields {
   const fromMember = input.paymentSource === 'MEMBER'
-  const payers = !fromMember ? [] : input.payers?.length ? toRows(input.payers)
-    : input.paidByMemberId ? [{ member_id: input.paidByMemberId, amount_paise: input.amountPaise }] : []
-  const holder = fromMember ? null : input.cashMemberId
+  // One person who paid everything with given money: that is a wallet expense with their name, as older app versions know it.
+  const [only, another] = input.payers || []
+  const allGiven = fromMember && only && !another && only.givenPaise === only.amountPaise ? only.memberId : undefined
+  const payers: PayerShare[] = !fromMember || allGiven ? []
+    : only ? input.payers!.map(({ memberId, amountPaise, givenPaise }) => ({ member_id: memberId, amount_paise: amountPaise, ...(givenPaise === undefined ? {} : { given_paise: givenPaise }) }))
+      : input.paidByMemberId ? [{ member_id: input.paidByMemberId, amount_paise: input.amountPaise }] : []
+  const holder = allGiven ?? (fromMember ? null : input.cashMemberId)
   return {
     ...(holder === undefined ? {} : { cash_member_id: holder }),
-    title: input.title.trim(), amount_paise: input.amountPaise, expense_date: toDateOnly(input.expenseDate), payment_source: input.paymentSource,
+    title: input.title.trim(), amount_paise: input.amountPaise, expense_date: toDateOnly(input.expenseDate), payment_source: allGiven ? 'TRIP_WALLET' : input.paymentSource,
     paid_by_member_id: payers[0]?.member_id ?? null, split_method: input.splitMethod, note: input.note || '', receipt_url: input.receiptUrl || null,
     is_paid: input.isPaid ?? true, category_id: input.categoryId || null, expense_splits: toRows(input.splits), expense_payers: payers,
   }
@@ -64,7 +70,8 @@ export function currentFields(expense: Expense): ExpenseFields {
     paid_by_member_id: expense.paid_by_member_id, split_method: expense.split_method, note: expense.note || '', receipt_url: expense.receipt_url || null,
     is_paid: expense.is_paid !== false, category_id: expense.category_id || null,
     ...(expense.cash_member_id === undefined ? {} : { cash_member_id: expense.cash_member_id }),
-    expense_splits: shares(expense.expense_splits), expense_payers: shares(payersOf(expense)),
+    expense_splits: shares(expense.expense_splits),
+    expense_payers: payersOf(expense).map(({ member_id, amount_paise, given_paise }) => ({ member_id, amount_paise, ...(given_paise === undefined ? {} : { given_paise }) })),
   }
 }
 

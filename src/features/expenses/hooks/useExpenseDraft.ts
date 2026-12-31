@@ -5,23 +5,24 @@ import { toastWithUndo } from '@/hooks/use-toast'
 import { toDateOnly } from '@/lib/dates'
 import { writeDraft, writeDraftPhoto } from '@/lib/draft-storage'
 import { readDraft, sameSplit, type ExpenseDraft, type SplitState } from '@/lib/expense-draft'
+import type { PaidWithChoices } from '@/lib/paid-with'
 import type { createExpenseSchema } from '@/lib/validation'
 
 type Values = z.infer<typeof createExpenseSchema>
 const FIELDS = ['title', 'amountString', 'paymentSource', 'payerMode', 'paidByMemberId', 'note', 'isPaid', 'categoryId'] as const
 
 /** The form as it opens by itself. Only what is different from this is kept. */
-export interface UntouchedExpense { values: Values; split: SplitState; payers: SplitState }
+export interface UntouchedExpense { values: Values; split: SplitState; payers: SplitState; paidWith: PaidWithChoices }
 
 /** Keeps an unfinished expense on this device with every change, so leaving the page or a closed app loses nothing. */
 export function useExpenseDraft(key: string | undefined, kept: ExpenseDraft | undefined, form: UseFormReturn<Values>, untouched: UntouchedExpense) {
   const [filled, setFilled] = useState(!!kept)
-  const now = useRef({ split: kept?.split, payers: kept?.payers, photo: kept?.photo })
+  const now = useRef({ split: kept?.split, payers: kept?.payers, paidWith: kept?.paidWith, photo: kept?.photo })
   const finished = useRef(false)
 
   const keep = useCallback((change?: Partial<typeof now.current>) => {
     if (!key || finished.current) return
-    const { split, payers, photo } = Object.assign(now.current, change)
+    const { split, payers, paidWith, photo } = Object.assign(now.current, change)
     const values = form.getValues()
     const fields: ExpenseDraft['fields'] = Object.fromEntries(FIELDS.filter(name => (values[name] ?? '') !== (untouched.values[name] ?? '')).map(name => [name, values[name] ?? null]))
     const date = toDateOnly(values.expenseDate)
@@ -32,6 +33,7 @@ export function useExpenseDraft(key: string | undefined, kept: ExpenseDraft | un
       fields,
       ...(!isUsual && { split }),
       ...(payers && values.paymentSource === 'MEMBER' && values.payerMode === 'MULTIPLE' && !sameSplit(payers, untouched.payers) && { payers }),
+      ...(paidWith && values.paymentSource === 'MEMBER' && JSON.stringify(paidWith) !== JSON.stringify(untouched.paidWith) && { paidWith }),
       ...(photo && { photo }),
     }
     const any = Object.keys(fields).length > 0 || Object.keys(draft).length > 1
