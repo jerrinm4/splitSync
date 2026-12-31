@@ -6,6 +6,7 @@ import { CollectionCard } from '@/components/events/CollectionCard'
 import { EditEventDialog } from '@/components/events/EditEventDialog'
 import { EventKindIcon } from '@/components/events/EventKindPicker'
 import { MoneyBoard } from '@/components/events/MoneyBoard'
+import { SpendLimitCard } from '@/components/events/SpendLimitCard'
 import { ShareDialog } from '@/components/events/ShareDialog'
 import { CategoryLine } from '@/components/expenses/CategoryLine'
 import { ExpenseLine } from '@/components/expenses/ExpenseLine'
@@ -216,7 +217,8 @@ export default function TripDashboardPage() {
         <div className="min-w-0 space-y-4 lg:col-span-2">
           <WalletCard trip={trip} inWallet={board.inWallet} />
           <QuickButtons trip={trip} access={access} onAdd={() => setAdding({ type: 'ADD' })} onGive={() => setGiving({ type: 'GIVE' })} />
-          {trip.trip_members.length > 0 && <MoneyBoard trip={trip} board={board} />}
+          {trip.trip_members.length > 0 && <MoneyBoard trip={trip} board={board} hideLeft={Object.keys(board.expected).length > 0} />}
+          <SpendLimitCard trip={trip} />
         </div>
         <div className="min-w-0 space-y-4 lg:col-start-3 lg:row-span-2 lg:row-start-1">
           <BalanceCard trip={trip} board={board} can={{ add: access.can('wallet.add'), withdraw: access.can('wallet.withdraw') }}

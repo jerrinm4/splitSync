@@ -5,6 +5,7 @@ import { isOwn, moneyHistory, passbook } from '../lib/member-money'
 import { calculateEqualSplits } from '../lib/money'
 import { paidParts, savedChoice, type PaidWith } from '../lib/paid-with'
 import { listText, settleParts } from '../lib/settle-text'
+import { spendLimit } from '../lib/spend-limit'
 import { peopleOf } from '../lib/sponsors'
 import type { CashHandover, Expense, FundTransaction, TripDetails } from '../types/trip'
 
@@ -99,6 +100,40 @@ describe('own money and given money of one person', () => {
     expect(message('EVERYONE')).toContain('*Remaining Balance: ₹12,250*')
     expect(message('BALANCES')).toContain('1. Bala - settled ✅\n    • Paid ₹3,550, amount per head ₹2,500\n')
     for (const text of [message('EVERYONE'), message('BALANCES')]) expect(text).not.toMatch(/given|in hand|got from|not used/i)
+  })
+})
+
+describe('the spend limit', () => {
+  const limitOf = (values: Partial<TripDetails> = {}) => spendLimit({ ...party, ...values })!
+
+  it('is the amount per head of everyone and what sponsors gave, without what is spent', () => {
+    expect(limitOf()).toMatchObject({ perHead: { people: 16, amount: rupees(38500) }, sponsors: rupees(1000), limit: rupees(39500), spent: rupees(25900), left: rupees(13600), without: 0 })
+  })
+
+  it('takes what people paid extra out of the real money', () => {
+    // 4,000 in the wallet, 7,250 with Bala and 1,000 with Anil. Bala, Anil and Mohan paid 1,050, 1,000 and 1,600 extra.
+    const { moneyNow, extra, canSpend, toCollect, left } = limitOf()
+    expect({ moneyNow, extra, canSpend, toCollect }).toEqual({ moneyNow: rupees(12250), extra: { people: 3, amount: rupees(3650) }, canSpend: rupees(8600), toCollect: { people: 2, amount: rupees(5000) } })
+    // With what is still to collect, it is what is left to spend.
+    expect(canSpend + toCollect.amount).toBe(left)
+  })
+
+  it('stays the same when people settle, because no money of the event is spent', () => {
+    const settled = limitOf({
+      cash_handovers: [...party.cash_handovers!, { ...give('Bala', 7250, 31, 'Settled'), type: 'RETURN' }],
+      fund_transactions: [...party.fund_transactions, { ...add('Bala', 1050, 31), transaction_type: 'REMOVE' }] as FundTransaction[],
+    })
+    expect(settled).toMatchObject({ left: rupees(13600), canSpend: rupees(8600), moneyNow: rupees(11200), extra: { people: 2, amount: rupees(2600) } })
+  })
+
+  it('goes below zero above the limit, and does not count what is only planned', () => {
+    expect(limitOf({ expenses: [...party.expenses, wallet('Stage', 14000, 31)] })).toMatchObject({ spent: rupees(39900), left: rupees(-400) })
+    expect(limitOf({ expenses: [...party.expenses, wallet('Stage', 14000, 31, { is_paid: false })] })).toEqual(limitOf())
+  })
+
+  it('says who is not in it, and is not there without an amount per head', () => {
+    expect(limitOf({ trip_member_groups: party.trip_member_groups!.slice(1) })).toMatchObject({ perHead: { people: 3, amount: rupees(6000) }, without: 13 })
+    expect(spendLimit({ ...party, trip_member_groups: [] })).toBeUndefined()
   })
 })
 

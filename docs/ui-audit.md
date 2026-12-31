@@ -6,7 +6,7 @@ This audit combines automated browser checks, keyboard interaction checks, and r
 
 After given money and own money were separated, with *Paid with*, *Settle* and *Give back*:
 
-- Unit tests: 257 passed. Database suite: all 37 migrations and access checks passed. Lint and the production build passed.
+- Unit tests: 262 passed. Database suite: all 37 migrations and access checks passed. Lint and the production build passed.
 - Chromium, Firefox and WebKit: every test passed, on the built app. The 4 tests that need source files passed on the development server in all three. Three WebKit tests failed while Firefox was running beside them. Two had run out of time and passed by themselves; the third reloaded the page right after saving, and now opens the form like a person does. The 2 screenshot tests are skipped by design, and pulling down to refresh is tested in Chromium only.
 - On the built app, WebKit needs `serviceWorkers: 'block'` in the Playwright settings. Otherwise the service worker sends the requests and the stand-in server never sees them.
 - `e2e/drafts.spec.ts:106` needs the built app: after a reload, the development server cannot open another page without internet.
@@ -43,7 +43,7 @@ Axe checks use WCAG 2 A/AA, 2.1 A/AA, 2.2 AA and best-practice tags, with no rul
 
 The window for copying a message (left to pay, gets back, who has paid) is covered in `e2e/events.spec.ts`.
 
-`e2e/cash.spec.ts` covers money with people: giving, buying and taking back; which money paid (given, own pocket or both, by itself and typed, for one or several payers, after a reload, an edit and offline); Give back; Settle in one step, and when the server refuses half of it; money that someone else received; and what co-admins and the shared link may see.
+`e2e/cash.spec.ts` covers money with people: giving, buying and taking back; which money paid (given, own pocket or both, by itself and typed, for one or several payers, after a reload, an edit and offline); Give back; Settle in one step, and when the server refuses half of it; money that someone else received; the spend limit on the event page; and what co-admins and the shared link may see.
 
 The QR codes for each group and for a typed amount, with their links and the payment page behind them, are covered there too.
 

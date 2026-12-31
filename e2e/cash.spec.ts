@@ -343,6 +343,37 @@ test('someone with given money and own money is settled in one step', async ({ p
   expect(trip.fund_transactions.at(-1)).toMatchObject({ transaction_type: 'REMOVE', member_id: maya, amount_paise: 105000, note: 'Settled' })
 })
 
+test('Home says how much the event may still spend, and how much of the money can be spent now', async ({ page }) => {
+  const { trip } = await buyer(page)
+  const shop = { ...trip.trip_members[0]!, id: '30000000-0000-4000-8000-000000000099', name: 'ABC Traders', sponsor_label: 'Sponsor' }
+  trip.trip_members.push(shop)
+  trip.fund_transactions.push({ ...trip.fund_transactions[0]!, id: crypto.randomUUID(), member_id: shop.id, amount_paise: 100000 })
+  const card = page.getByRole('region', { name: 'Spend limit' })
+
+  // Only Maya has an amount.
+  await page.goto(`/trips/${tripId}`)
+  await expect(card).toContainText('₹50 over the limit')
+  await expect(card).toContainText('3 people without an amount per head are not in the limit.')
+  await expectAccessible(page)
+
+  trip.per_head_paise = 250000
+  await page.reload()
+  await expect(card).toContainText('Spend limit₹11,000')
+  await expect(card).toContainText('₹3,550 spent, ₹7,450 left')
+  await expect(card).toContainText('Per head total, 4 people₹10,000Sponsors+₹1,000Spent now−₹3,550Left to spend₹7,450')
+  await expect(card).toContainText('Actual money now, wallet and people₹11,000Paid extra by 2 people−₹8,550Can be spent now₹2,450')
+  await expect(card).toContainText('₹5,000 is still to collect from 2 people.')
+  // Said once on this page.
+  await expect(page.getByText('when everyone has settled')).toHaveCount(0)
+  await expectAccessible(page)
+
+  trip.per_head_paise = null
+  trip.trip_member_groups = []
+  await page.reload()
+  await expect(page.getByText('when everyone has settled')).toBeVisible()
+  await expect(card).toHaveCount(0)
+})
+
 test('says which part was saved when Settle is refused half way', async ({ page }) => {
   const { card } = await buyer(page)
   await page.route('**/rpc/remove_funds', route => route.fulfill({ status: 400, json: { message: 'There is not enough money in the wallet', code: 'P0001' } }))
