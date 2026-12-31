@@ -9,9 +9,10 @@ function hueOf(name: string) {
   return HUES[sum % HUES.length]!
 }
 
+/** "Asha (work)" is AW: only letters and numbers count, unless a name has none. */
 const initials = (name: string) => {
-  const words = name.trim().split(/\s+/)
-  return ([...(words[0] || '?')][0]! + (words.length > 1 ? [...words.at(-1)!][0]! : '')).toUpperCase()
+  const letters = name.split(/\s+/).flatMap(word => word.match(/[\p{L}\p{N}]/u) ?? [])
+  return (letters.length ? letters[0]! + (letters.length > 1 ? letters.at(-1)! : '') : [...name.trim()][0] ?? '?').toUpperCase()
 }
 
 /** A person's initials. The same name always gets the same colour. The name itself is next to it, so this is only decoration. */

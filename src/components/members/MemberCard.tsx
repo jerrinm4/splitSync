@@ -64,7 +64,10 @@ export const MemberCard = memo(function MemberCard({ tripId, currency, rounding,
           {inactive && <Badge variant="secondary">Inactive</Badge>}<PendingBadge show={member.pending} />
         </p>
         {member.note && <p className="line-clamp-1 text-xs text-muted-foreground">{member.note}</p>}
-        <p className="mt-0.5 flex flex-wrap gap-x-2.5 text-xs text-muted-foreground">{!expected && <span className="whitespace-nowrap">Put in {money(putIn)}</span>}<span className="whitespace-nowrap">Share {money(share)}</span></p>
+        <p className="mt-0.5 flex flex-wrap gap-x-2.5 text-xs text-muted-foreground">
+          {expected?.group && <span className="max-w-full truncate font-semibold text-primary">{expected.group.name}</span>}
+          {!expected && <span>Put in {money(putIn)}</span>}<span>Share {money(share)}</span>
+        </p>
       </div>
       <div className="flex flex-col items-end">
         {amount > 0
@@ -74,7 +77,7 @@ export const MemberCard = memo(function MemberCard({ tripId, currency, rounding,
           className="relative z-[1] mt-1.5 h-8 rounded-full border-primary/40 bg-primary/10 px-3.5 text-xs text-primary after:absolute after:-inset-1.5 after:content-[''] hover:bg-primary hover:text-primary-foreground">{step === 'GIVE_BACK' ? 'Give back' : 'Settle'}</Button>}
       </div>
       {(expected || holding > 0) && <div className="col-span-3 mt-2.5 space-y-0.5 border-t border-border pt-2">
-        <ExpectedAmount value={expected} currency={currency} />
+        <ExpectedAmount value={expected} currency={currency} hideGroup className="justify-between" />
         {holding > 0 && <p className="text-xs font-semibold">{settleParts(position, paise => formatMoney(paise, currency))}{label !== 'Gives' && settle.net > 0 && ` = gives ${formatMoney(settle.net, currency)}`}</p>}
       </div>}
     </li>

@@ -105,16 +105,19 @@ export default function MembersPage() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-4">
-      <div className="flex items-center gap-2">
-        <div className="min-w-0 flex-1">
+      {/* With large phone text the buttons go below the title. */}
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="min-w-0 flex-[1_1_7.25rem]">
           <h1 className="text-2xl font-bold tracking-tight md:text-3xl">Members</h1>
           <p className="text-sm text-muted-foreground">{count(everyone.length)}{sponsorCount > 0 && ` · ${sponsorCount} ${sponsorCount === 1 ? 'sponsor' : 'sponsors'}`}</p>
         </div>
-        {trip.trip_members.length > 0 && <>
-          <CopyDialog trip={trip} members={sorted} board={board} />
-          <Button variant="outline" size="icon" aria-label="Export member balances as PDF" onClick={() => setExporting(true)}><Download /></Button>
-        </>}
-        {canAdd && <AddMembersDialog trip={trip} access={access}><Button aria-label="Add member" className="max-[359px]:w-11 max-[359px]:px-0"><UserPlus /> <span className="max-[359px]:hidden">Add</span></Button></AddMembersDialog>}
+        <div className="flex gap-2">
+          {trip.trip_members.length > 0 && <>
+            <CopyDialog trip={trip} members={sorted} board={board} />
+            <Button variant="outline" size="icon" aria-label="Export member balances as PDF" onClick={() => setExporting(true)}><Download /></Button>
+          </>}
+          {canAdd && <AddMembersDialog trip={trip} access={access}><Button aria-label="Add member" className="max-[359px]:w-11 max-[359px]:px-0"><UserPlus /> <span className="max-[359px]:hidden">Add</span></Button></AddMembersDialog>}
+        </div>
       </div>
 
       {trip.trip_members.length === 0 ? (

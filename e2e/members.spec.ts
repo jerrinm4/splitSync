@@ -88,6 +88,8 @@ test('letters at the side jump through a long list, and get out of the way', asy
   await expect(shell).toHaveCSS('opacity', '1')
   await page.mouse.up()
   await expect(shell).toHaveCSS('opacity', '0')
+  // It waits beside the screen, which must not make the page slide sideways.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0)
   // Out of the way means out of the way of taps, too.
   await page.getByRole('button', { name: 'Settle for Neha' }).click()
   await expect(page.getByRole('dialog')).toBeVisible()

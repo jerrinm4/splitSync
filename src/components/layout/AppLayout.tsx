@@ -117,7 +117,8 @@ export default function AppLayout() {
 
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar trips={trips} trip={current} menuRef={menuRef} onMenu={() => setMenu({ pathname, open: true })} onSync={openSync} />
-        <main id="main-content" tabIndex={-1} className="relative z-0 flex min-h-0 flex-1 flex-col focus-visible:outline-none">
+        {/* Clipped at the sides: the letter slider waits beside the screen, and would make the whole page slide sideways. */}
+        <main id="main-content" tabIndex={-1} className="relative z-0 flex min-h-0 flex-1 flex-col overflow-x-clip focus-visible:outline-none">
           <PullToRefresh onRefresh={refresh} onScroll={top => { places.current.set(shownKey.current, top) }} ref={mainRef}>
             {/* The space at the end keeps the last row of a page clear of the round Add button. */}
             <div className={cn('page mx-auto w-full max-w-6xl px-4 pb-6 pt-4 md:px-8 md:py-8', addButton && 'pb-24')}><Outlet /></div>
