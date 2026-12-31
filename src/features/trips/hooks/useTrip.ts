@@ -7,12 +7,16 @@ import { forgetDrafts } from '@/lib/draft-storage'
 import { discardForTrip, discardUnsentTrip, submitOperation, useOutbox } from '@/lib/offline/outbox'
 import { requireSession } from '@/lib/offline/session'
 
-type Holder = { member_id: string }
-type SavedExpense = Expense & { expense_cash?: Holder | Holder[] | null }
+type Given = { member_id: string; amount_paise?: number | null }
+type SavedExpense = Expense & { expense_cash?: Given | Given[] | null }
 
-/** Whose held money paid is stored apart from the expense, so the shared link cannot read it. Here it joins the expense again. */
+/** Which part was paid with given money is stored apart from the expense, so the shared link cannot read it. Here it joins the expense again. */
 export function withCashHolders(trip: Omit<TripDetails, 'expenses'> & { expenses: SavedExpense[] }): TripDetails {
-  return { ...trip, expenses: trip.expenses.map(({ expense_cash, ...expense }) => ({ ...expense, cash_member_id: [expense_cash].flat()[0]?.member_id ?? null })) }
+  return { ...trip, expenses: trip.expenses.map(({ expense_cash, ...expense }) => {
+    const parts = [expense_cash].flat().filter(part => !!part)
+    if (expense.payment_source === 'TRIP_WALLET') return { ...expense, cash_member_id: parts[0]?.member_id ?? null }
+    return { ...expense, cash_member_id: null, expense_payers: (expense.expense_payers || []).map(payer => ({ ...payer, given_paise: parts.find(part => part.member_id === payer.member_id)?.amount_paise ?? 0 })) }
+  }) }
 }
 
 export const tripQuery = (tripId: string) => queryOptions({
@@ -31,7 +35,7 @@ export const tripQuery = (tripId: string) => queryOptions({
           *,
           expense_splits (*),
           expense_payers (*),
-          expense_cash (member_id)
+          expense_cash (*)
         ),
         fund_transactions (*),
         cash_handovers (*)

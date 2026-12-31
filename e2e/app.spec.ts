@@ -45,7 +45,7 @@ test('changing the total or the payers of a saved expense shares it out again', 
   await page.getByRole('checkbox', { name: 'Include Neha in Who Paid' }).click()
   await page.getByRole('button', { name: 'Update Expense', exact: true }).click()
   await expect.poll(() => writes.length).toBe(1)
-  expect(writes[0]?.p_payers).toEqual(sampleTrip.trip_members.slice(0, 3).map(member => ({ member_id: member.id, amount_paise: 300000 })))
+  expect(writes[0]?.p_payers).toEqual(sampleTrip.trip_members.slice(0, 3).map(member => ({ member_id: member.id, amount_paise: 300000, given_paise: 0 })))
 })
 
 test('adding a category from the expense form does not save the expense', async ({ page }) => {
@@ -131,7 +131,14 @@ test('PDF handles long names, multi-page rows and filtered totals', async ({ pag
     // Include an expense paid by this member even when none of its cost is assigned to them.
     const payerOnly = { ...trip.expenses[0]!, expense_splits: trip.expenses[0]!.expense_splits.slice(1) }
     const statement = await buildMemberPDF({ ...trip, expenses: [payerOnly], fund_transactions: [] }, trip.trip_members[0]!, 'ACTUAL')
+    // Someone who bought with given money, and has no share: the table of given money is the last one.
+    const buyer = trip.trip_members[0]!.id
+    const holder = await buildMemberPDF({
+      ...trip, fund_transactions: [], expenses: [{ ...payerOnly, payment_source: 'TRIP_WALLET', cash_member_id: buyer, expense_payers: [] }],
+      cash_handovers: [{ id: 'given', trip_id: trip.id, member_id: buyer, type: 'GIVE', amount_paise: 2000000, note: '', occurred_at: '2026-01-01T05:00:00Z' }],
+    }, trip.trip_members[0]!, 'ACTUAL')
     return {
+      given: holder.lastAutoTable.body.map((row: { cells: Record<string, { text: string[] }> }) => [2, 3].map(cell => row.cells[cell]!.text.join(' '))),
       pages: doc.getNumberOfPages(), report: doc.output('datauristring').split(',')[1],
       rows: filtered.lastAutoTable.body.map((row: { cells: Record<string, { text: string[] }> }) => row.cells[1]!.text.join(' ')),
       memberRows: statement.lastAutoTable.body.length,
@@ -141,6 +148,7 @@ test('PDF handles long names, multi-page rows and filtered totals', async ({ pag
   expect(result.rows).toHaveLength(1)
   expect(result.rows[0]).toContain('Sunset dinner')
   expect(result.memberRows).toBe(1)
+  expect(result.given).toEqual([['+₹20,000.00', '₹20,000.00'], ['-₹12,000.00', '₹8,000.00']])
   if (process.env.CAPTURE_PDFS) {
     await mkdir('tmp/pdfs', { recursive: true })
     await writeFile('tmp/pdfs/stress.pdf', Buffer.from(result.report, 'base64'))

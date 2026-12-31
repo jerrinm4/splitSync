@@ -2,14 +2,14 @@ import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { ArrowDownLeft, ArrowUpRight, ChevronDown, Copy, Plus } from 'lucide-react'
 import { CashDialog, type CashMove } from '@/components/funds/CashDialog'
-import { MoneyEntries } from '@/components/funds/MoneyEntries'
+import { GivenMoney } from '@/components/funds/GivenMoney'
 import { Avatar } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { SectionTitle } from '@/components/ui/page-header'
 import { useToast } from '@/hooks/use-toast'
 import { personWallets, type PersonWallet } from '@/lib/cash'
-import { givenMoneyMessage, moneyHistory } from '@/lib/member-money'
+import { givenMoneyMessage } from '@/lib/member-money'
 import { formatMoney } from '@/lib/money'
 import type { TripAccess } from '@/lib/permissions'
 import { copyText } from '@/lib/share'
@@ -18,15 +18,15 @@ import type { TripDetails, TripMember } from '@/types/trip'
 
 /** What is left of the money, or how much of their own they used on top of it. */
 function Left({ wallet, currency }: { wallet: PersonWallet; currency: string }) {
-  if (!wallet.inHand && !wallet.own) return <span className="text-sm font-semibold text-positive">All used</span>
+  if (!wallet.inHand && !wallet.over) return <span className="text-sm font-semibold text-positive">All used</span>
   return <>
-    <span className="block text-base font-bold tabular-nums">{formatMoney(wallet.inHand || wallet.own, currency)}</span>
-    <span className="block text-xs text-muted-foreground">{wallet.inHand ? 'in hand' : 'own money used'}</span>
+    <span className="block text-base font-bold tabular-nums">{formatMoney(wallet.inHand || wallet.over, currency)}</span>
+    <span className="block text-xs text-muted-foreground">{wallet.inHand ? 'left' : 'own money used'}</span>
   </>
 }
 
-const totals = ({ given, returned, bought }: PersonWallet, currency: string) => [
-  `Given ${formatMoney(given, currency)}`, `Paid for ${formatMoney(bought, currency)}`, ...(returned > 0 ? [`Taken back ${formatMoney(returned, currency)}`] : []),
+const totals = ({ given, returned, spent, over }: PersonWallet, currency: string) => [
+  `Got ${formatMoney(given, currency)}`, `Spent ${formatMoney(spent - over, currency)}`, ...(returned > 0 ? [`Taken back ${formatMoney(returned, currency)}`] : []),
 ].join(' · ')
 
 /** What happened to one person's money, and what can be done with it next. */
@@ -37,7 +37,7 @@ function PersonDetails({ trip, member, wallet, access, onMove }: { trip: TripDet
   }
   return (
     <div className="space-y-4">
-      <MoneyEntries label={`Money history of ${member.name}`} tripId={trip.id} currency={trip.currency} about="IN_HAND" entries={moneyHistory(trip, member.id).filter(({ kind }) => kind !== 'ADD' && kind !== 'REMOVE')} />
+      <GivenMoney trip={trip} member={member} wallet={wallet} />
       <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
         {access.can('expenses.add') && <Button asChild size="sm"><Link to="/trips/$tripId/expenses/new" params={{ tripId: trip.id }} search={{ prefillMemberId: member.id }}><Plus /> Add purchase</Link></Button>}
         {access.can('wallet.add') && wallet.inHand > 0 && <Button variant="outline" size="sm" onClick={() => onMove({ type: 'RETURN', memberId: member.id })}><ArrowDownLeft /> Take back</Button>}
@@ -48,7 +48,7 @@ function PersonDetails({ trip, member, wallet, access, onMove }: { trip: TripDet
   )
 }
 
-/** Everyone who was given wallet money, with what they paid for and what is left. */
+/** Everyone who was given wallet money, with what they spent it on and what is left. */
 export function CashCard({ trip, access }: { trip: TripDetails; access: TripAccess }) {
   const [open, setOpen] = useState<string | null>(null)
   const [move, setMove] = useState<CashMove | null>(null)
@@ -62,7 +62,7 @@ export function CashCard({ trip, access }: { trip: TripDetails; access: TripAcce
     <Card className="p-4 md:p-5"><section aria-labelledby="money-with-people">
       <SectionTitle id="money-with-people">Money with people</SectionTitle>
       {people.length === 0
-        ? <p className="mt-2 text-sm text-muted-foreground">Give wallet money to someone who buys for the event, or who gets money back. You then see what they paid for and what is left.</p>
+        ? <p className="mt-2 text-sm text-muted-foreground">Give wallet money to someone who buys for the event. You then see what they spent it on and what is left.</p>
         : <ul className="mt-2 divide-y divide-border">
             {people.map(member => {
               const wallet = wallets[member.id]!

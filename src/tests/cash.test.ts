@@ -15,7 +15,7 @@ const fromWallet = (title: string, amount_paise: number, values: object = {}) =>
   id: title, title, amount_paise, cash_member_id: null, payment_source: 'TRIP_WALLET', is_paid: true, status: 'ACTIVE', expense_date: '2026-12-29', created_at: '2026-12-29T08:00:00Z',
   expense_splits: shares(amount_paise), expense_payers: [], ...values,
 }) as unknown as Expense
-/** The two ways an expense one person paid for can be saved: as the payer, or by older versions as wallet money they were holding. */
+/** The two kinds of money one person can pay with: their own, or all of it with wallet money they were given. */
 const asPayer = (title: string, amount_paise: number, member_id: string, values: object = {}) => fromWallet(title, amount_paise, { payment_source: 'MEMBER', paid_by_member_id: member_id, expense_payers: [{ member_id, amount_paise }], ...values })
 const asHolder = (title: string, amount_paise: number, cash_member_id: string, values: object = {}) => fromWallet(title, amount_paise, { cash_member_id, ...values })
 const WAYS = [asPayer, asHolder]
@@ -34,23 +34,29 @@ const expectNothingLost = (trip: TripDetails) => {
   expect(moneyLeft(wallets)).toBe(inWallet(trip))
 }
 
-describe('one wallet per person', () => {
+describe('the money of one person', () => {
   // Rahul's group pays ₹2,500 each, and his share is ₹2,500.
   const group = { trip_member_groups: [{ id: 'g', name: 'Group', amount_paise: 250000, member_ids: ['rahul'], created_at: '' }] }
   const share = { expense_splits: [{ member_id: 'rahul', amount_paise: 250000 }, { member_id: 'asha', amount_paise: 105000 }] }
 
-  it.each(WAYS)('settles someone who paid first and was given the extra back', way => {
-    const before = event([], [way('Food', 355000, 'rahul', share)], group)
-    expect(rahul(before)).toMatchObject({ bought: 355000, own: 355000, putIn: 355000, inHand: 0, balance: 105000 })
+  it('settles someone who paid first and was given the extra back', () => {
+    const before = event([], [asPayer('Food', 355000, 'rahul', share)], group)
+    expect(rahul(before)).toMatchObject({ own: 355000, putIn: 355000, inHand: 0, balance: 105000 })
     expect(shown(before)).toEqual(['Gets back', 105000, 0])
-    const after = event([give('rahul', 105000)], [way('Food', 355000, 'rahul', share)], group)
-    expect(rahul(after)).toMatchObject({ bought: 355000, own: 250000, putIn: 250000, inHand: 0, balance: 0 })
-    for (const view of ['PER_HEAD', 'ACTUAL'] as const) expect(shown(after, view)).toEqual(['Settled', 0, 0])
-    expectNothingLost(after)
+    const after = [
+      event([give('rahul', 105000)], before.expenses, group),
+      event([], before.expenses, { ...group, fund_transactions: [add('asha', 1000000), add('rahul', 105000, 'REMOVE')] }),
+    ]
+    for (const trip of after) {
+      for (const view of ['PER_HEAD', 'ACTUAL'] as const) expect(shown(trip, view)).toEqual(['Settled', 0, 0])
+      expectNothingLost(trip)
+    }
+    expect(after.map(trip => rahul(trip).putIn)).toEqual([355000, 250000])
   })
 
-  it.each(WAYS)('counts only what is above the given money as paid by the person', way => {
-    for (const day of ['2026-12-20T05:00:00Z', '2026-12-30T05:00:00Z']) {
+  it('counts only what is above the given money as paid by the person', () => {
+    const both = (title: string, amount: number, id: string, values: object) => asPayer(title, amount, id, { ...values, expense_payers: [{ member_id: id, amount_paise: amount, given_paise: 300000 }] })
+    for (const way of [both, asHolder]) for (const day of ['2026-12-20T05:00:00Z', '2026-12-30T05:00:00Z']) {
       const trip = event([give('rahul', 300000, { occurred_at: day })], [way('Food', 355000, 'rahul', share)], group)
       expect(rahul(trip)).toMatchObject({ own: 55000, putIn: 55000, inHand: 0, balance: -195000 })
       expect(shown(trip)).toEqual(['Owes', 195000, 0])
@@ -59,12 +65,12 @@ describe('one wallet per person', () => {
   })
 
   it('follows money that is given, spent and taken back', () => {
-    const snacks = asPayer('Snacks', 32000, 'rahul')
+    const snacks = asHolder('Snacks', 32000, 'rahul')
     expect([rahul(event([give('rahul', 700000)])).inHand, inWallet(event([give('rahul', 700000)]))]).toEqual([700000, 300000])
     const spent = event([give('rahul', 700000)], [snacks])
     expect([rahul(spent).inHand, inWallet(spent)]).toEqual([668000, 300000])
     const done = event([give('rahul', 700000), takeBack('rahul', 668000)], [snacks])
-    expect(rahul(done)).toMatchObject({ given: 700000, returned: 668000, bought: 32000, inHand: 0, own: 0, balance: -16000 })
+    expect(rahul(done)).toMatchObject({ given: 700000, returned: 668000, spent: 32000, inHand: 0, own: 0, balance: -16000 })
     expect(inWallet(done)).toBe(968000)
     for (const trip of [spent, done]) expectNothingLost(trip)
   })
@@ -87,8 +93,8 @@ describe('one wallet per person', () => {
     expect(inWallet(after)).toBe(40000)
   })
 
-  it('keeps people apart, and money taken out in older versions still counts', () => {
-    const trip = event([give('rahul', 700000), give('asha', 10000)], [asPayer('Snacks', 32000, 'rahul'), asHolder('Ice', 15000, 'asha'), fromWallet('Hall', 50000)], { fund_transactions: [add('asha', 1000000), add('asha', 20000, 'REMOVE')] })
+  it('keeps people apart, and money given back lowers what someone put in', () => {
+    const trip = event([give('rahul', 700000), give('asha', 10000)], [asHolder('Snacks', 32000, 'rahul'), asHolder('Ice', 15000, 'asha'), fromWallet('Hall', 50000)], { fund_transactions: [add('asha', 1000000), add('asha', 20000, 'REMOVE')] })
     const { asha } = personWallets(trip)
     expect(asha).toMatchObject({ added: 1000000, takenOut: 20000, own: 5000, putIn: 985000, inHand: 0 })
     expect([rahul(trip).inHand, inWallet(trip)]).toEqual([668000, 220000])
@@ -96,14 +102,14 @@ describe('one wallet per person', () => {
   })
 
   it('counts each person\'s part when several people paid', () => {
-    const trip = event([give('rahul', 10000)], [asPayer('Food', 60000, 'rahul', { expense_payers: [{ member_id: 'rahul', amount_paise: 40000 }, { member_id: 'asha', amount_paise: 20000 }] })])
+    const trip = event([give('rahul', 10000)], [asPayer('Food', 60000, 'rahul', { expense_payers: [{ member_id: 'rahul', amount_paise: 40000, given_paise: 10000 }, { member_id: 'asha', amount_paise: 20000 }] })])
     expect([rahul(trip).own, personWallets(trip).asha!.own]).toEqual([30000, 20000])
     expectNothingLost(trip)
   })
 
   it('leaves out estimates and voided expenses', () => {
     const trip = event([give('rahul', 100)], WAYS.flatMap(way => [way('Plan', 100, 'rahul', { is_paid: false }), way('Void', 100, 'rahul', { status: 'VOIDED' })]))
-    expect(rahul(trip)).toMatchObject({ bought: 0, inHand: 100, share: 0 })
+    expect(rahul(trip)).toMatchObject({ spent: 0, own: 0, inHand: 100, share: 0 })
   })
 
   it('works on copies saved before money could be given to people', () => {
@@ -114,7 +120,7 @@ describe('one wallet per person', () => {
   })
 
   it('gives the shared page the same balances without saying who still has money', () => {
-    const full = event([give('rahul', 300000)], [asPayer('Food', 355000, 'rahul', share)])
+    const full = event([give('rahul', 300000)], [asHolder('Food', 355000, 'rahul', share)])
     const page = event(undefined, full.expenses, { person_money: [{ member_id: 'rahul', own_paid_paise: 55000, kept_paise: 0 }] })
     expect(rahul(page).balance).toBe(rahul(full).balance)
     expect(moneyLeft(personWallets(page))).toBe(inWallet(full))
@@ -123,7 +129,8 @@ describe('one wallet per person', () => {
 
 describe('showing who paid', () => {
   it('names the buyer, however it was saved', () => {
-    for (const way of WAYS) expect(buyersOf(way('Food', 100, 'rahul'))).toEqual([{ member_id: 'rahul', amount_paise: 100 }])
+    expect(buyersOf(asPayer('Food', 100, 'rahul'))).toEqual([{ member_id: 'rahul', amount_paise: 100, given: 0, own: 100 }])
+    expect(buyersOf(asHolder('Food', 100, 'rahul'))).toEqual([{ member_id: 'rahul', amount_paise: 100, given: 100, own: 0 }])
     expect(buyersOf(fromWallet('Hall', 100))).toEqual([])
     const trip = event([], [asPayer('Food', 100, 'rahul'), asHolder('Ice', 100, 'rahul'), fromWallet('Hall', 100)])
     const titles = (filters: object) => filterExpenses(trip.expenses, { ...NO_FILTERS, ...filters }, trip).map(expense => expense.title)
@@ -134,9 +141,9 @@ describe('showing who paid', () => {
 
   it('lists one person\'s money in order and as a message', () => {
     const earlier = asHolder('Ice', 8000, 'rahul', { expense_date: '2026-12-28', created_at: '2026-12-29T09:00:00Z' })
-    const trip = event([give('rahul', 700000, { note: 'Groceries' }), takeBack('rahul', 600000), give('asha', 100)], [asPayer('Snacks', 32000, 'rahul'), earlier], { fund_transactions: [add('rahul', 5000)] })
+    const trip = event([give('rahul', 700000, { note: 'Groceries' }), takeBack('rahul', 600000), give('asha', 100)], [asHolder('Snacks', 32000, 'rahul'), earlier, asPayer('Gift', 900, 'rahul')], { fund_transactions: [add('rahul', 5000)] })
     expect(moneyHistory(trip, 'rahul').map(({ kind, amount, text }) => [kind, amount, text])).toEqual([
-      ['ADD', 5000, ''], ['BUY', 8000, 'Ice'], ['GIVE', 700000, 'Groceries'], ['BUY', 32000, 'Snacks'], ['RETURN', 600000, ''],
+      ['ADD', 5000, ''], ['SPEND', 8000, 'Ice'], ['GIVE', 700000, 'Groceries'], ['BUY', 900, 'Gift'], ['SPEND', 32000, 'Snacks'], ['RETURN', 600000, ''],
     ])
     const [asha, person] = trip.trip_members
     expect(givenMoneyMessage(trip, person!).split('\n')).toEqual([
@@ -144,8 +151,8 @@ describe('showing who paid', () => {
       '• 28 Dec: ₹80 for Ice', '• 29 Dec: ₹7,000 given (Groceries)', '• 29 Dec: ₹320 for Snacks', '• 29 Dec: ₹6,000 taken back',
       '-----------------------------', 'Given: ₹7,000', 'Paid for expenses: ₹400', 'Taken back: ₹6,000', '*Left with Rahul: ₹600*',
     ])
-    expect(givenMoneyMessage(event([give('rahul', 100)], [asPayer('Ice', 300, 'rahul')]), person!)).toContain('*Own money used: ₹2*')
-    expect(givenMoneyMessage(event([give('asha', 300)], [asPayer('Ice', 300, 'asha')]), asha!)).toContain('*All used ✅*')
+    expect(givenMoneyMessage(event([give('rahul', 100)], [asHolder('Ice', 300, 'rahul')]), person!)).toContain('*Own money used: ₹2*')
+    expect(givenMoneyMessage(event([give('asha', 300)], [asHolder('Ice', 300, 'asha')]), asha!)).toContain('*All used ✅*')
   })
 })
 
@@ -167,8 +174,24 @@ describe('saving whose money paid', () => {
   })
 
   it('reads the person from the server, given as one row or as a list', () => {
-    const row = (expense_cash: unknown) => withCashHolders({ expenses: [{ id: 'e', expense_cash }] } as never).expenses[0]
+    const row = (expense_cash: unknown) => withCashHolders({ expenses: [{ id: 'e', payment_source: 'TRIP_WALLET', expense_cash }] } as never).expenses[0]
     expect([row({ member_id: 'rahul' }), row([{ member_id: 'rahul' }]), row(null), row([]), row(undefined)].map(expense => expense?.cash_member_id)).toEqual(['rahul', 'rahul', null, null, null])
     expect(row({ member_id: 'rahul' })).not.toHaveProperty('expense_cash')
+  })
+
+  it('reads the part that was given money for each payer', () => {
+    const payers = [{ member_id: 'rahul', amount_paise: 600 }, { member_id: 'asha', amount_paise: 400 }]
+    const [expense] = withCashHolders({ expenses: [{ id: 'e', expense_date: '2026-12-29', payment_source: 'MEMBER', expense_payers: payers, expense_cash: [{ member_id: 'rahul', amount_paise: 250 }] }] } as never).expenses
+    expect(expense).toMatchObject({ cash_member_id: null, expense_payers: [{ ...payers[0], given_paise: 250 }, { ...payers[1], given_paise: 0 }] })
+    expect(currentFields(expense!).expense_payers).toEqual([{ ...payers[0], given_paise: 250 }, { ...payers[1], given_paise: 0 }])
+  })
+
+  it('saves all given money of one person as a wallet expense with their name, and everything else as parts', () => {
+    const paid = (payers: ExpenseInput['payers']) => expenseFields({ ...input, paymentSource: 'MEMBER', payers })
+    expect(paid([{ memberId: 'rahul', amountPaise: 32000, givenPaise: 32000 }])).toMatchObject({ payment_source: 'TRIP_WALLET', cash_member_id: 'rahul', paid_by_member_id: null, expense_payers: [] })
+    expect(paid([{ memberId: 'rahul', amountPaise: 32000, givenPaise: 20000 }])).toMatchObject({ payment_source: 'MEMBER', cash_member_id: null, paid_by_member_id: 'rahul', expense_payers: [{ member_id: 'rahul', amount_paise: 32000, given_paise: 20000 }] })
+    expect(paid([{ memberId: 'rahul', amountPaise: 20000, givenPaise: 20000 }, { memberId: 'asha', amountPaise: 12000, givenPaise: 0 }])).toMatchObject({ payment_source: 'MEMBER', expense_payers: [{ given_paise: 20000 }, { given_paise: 0 }] })
+    // Not known on a copy from before, so the server keeps what it has.
+    expect(paid([{ memberId: 'rahul', amountPaise: 32000 }]).expense_payers).toEqual([{ member_id: 'rahul', amount_paise: 32000 }])
   })
 })

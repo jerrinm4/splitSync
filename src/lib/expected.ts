@@ -1,5 +1,6 @@
 import { describeAmount, type BalanceText } from './balance-text'
 import { inWallet, NO_MONEY, personWallets, type PersonWallet } from './cash'
+import { applyRounding } from './money'
 import { isSponsor } from './sponsors'
 import type { Category, Expense, MemberGroup, TripDetails } from '@/types/trip'
 
@@ -76,6 +77,29 @@ export interface Position extends BalanceText {
   toReturn: number
   /** Everything in hand of someone who still has money to spend or return. Zero for someone who only got their own money back. */
   holding: number
+  settle: Settlement
+}
+
+/** What clears one person completely: all given money that is left comes back, and their own money is evened out. */
+export interface Settlement {
+  given: number
+  /** Own money they still have to put in. */
+  pay: number
+  /** Own money they paid extra. */
+  back: number
+  /** What they hand over after all of that. Below zero for what they get. */
+  net: number
+}
+
+/** Nothing to pay, nothing to get, and no money of the event in their hands. */
+export const isSettled = ({ label, toReturn }: Position) => label === 'Settled' && toReturn === 0
+
+/** SETTLE: given money and own money in one step. COLLECT and GIVE_BACK: only own money, so one entry is enough. */
+export type SettleStep = 'SETTLE' | 'COLLECT' | 'GIVE_BACK'
+export function settleStep({ settle: { given, pay, back } }: Position, can: { add: boolean; withdraw: boolean }): SettleStep | undefined {
+  if (given > 0) return can.add && (back === 0 || can.withdraw) ? 'SETTLE' : undefined
+  if (pay > 0) return can.add ? 'COLLECT' : undefined
+  return back > 0 && can.withdraw ? 'GIVE_BACK' : undefined
 }
 
 /** Which people a tile of the board is about. */
@@ -96,14 +120,17 @@ export interface MoneyBoard {
   settled: number
   inWallet: number
   withPeople: Tile
+  /** What the event has when everyone has settled. */
+  leftAfter: number
 }
 
 /** Who still has to pay, who gets money, and where the money is. The amounts are rounded like they are shown, so the totals add up on the screen. */
 export function moneyBoard(event: Event & Pick<TripDetails, 'expenses' | 'fund_transactions' | 'cash_handovers' | 'person_money' | 'rounding_mode'>, view: MoneyView): MoneyBoard {
   const wallets = personWallets(event)
   const expected = expectedByMember(event, wallets)
+  const now = inWallet(event)
   const board: MoneyBoard = {
-    view, wallets, expected, positions: {}, settled: 0, inWallet: inWallet(event),
+    view, wallets, expected, positions: {}, settled: 0, inWallet: now, leftAfter: now,
     toCollect: { people: 0, amount: 0 }, toGive: { people: 0, amount: 0 }, withPeople: { people: 0, amount: 0 },
   }
   const count = (tile: Tile, amount: number) => { tile.people += 1; tile.amount += amount }
@@ -114,11 +141,14 @@ export function moneyBoard(event: Event & Pick<TripDetails, 'expenses' | 'fund_t
     const [toPay, toGive, toReturn] = [Math.max(needed - putIn, 0), Math.max(above - inHand, 0), Math.max(inHand - above, 0)]
     const text = describeAmount(toPay, toGive, event.rounding_mode)
     const holding = toReturn > 0 ? inHand : 0
-    board.positions[member.id] = { needed, toPay, toGive, toReturn, holding, ...text }
+    const [pay, back] = [applyRounding(toPay, event.rounding_mode, 'COLLECT'), applyRounding(above, event.rounding_mode, 'RETURN')]
+    const position = board.positions[member.id] = { needed, toPay, toGive, toReturn, holding, settle: { given: inHand, pay, back, net: inHand + pay - back }, ...text }
     if (holding > 0) count(board.withPeople, holding)
+    // What a sponsor gave stays with the event.
+    board.leftAfter += isSponsor(member) ? toReturn : position.settle.net
     if (isSponsor(member)) continue
-    if (text.label === 'Settled') board.settled += 1
-    else count(text.label === 'Owes' ? board.toCollect : board.toGive, text.amount)
+    if (isSettled(position)) board.settled += 1
+    if (text.label !== 'Settled') count(text.label === 'Owes' ? board.toCollect : board.toGive, text.amount)
   }
   return board
 }

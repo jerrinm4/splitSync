@@ -21,7 +21,7 @@ async function fillWallet(page: Page, amount: string, give = false) {
   await page.goto(url('/funds'))
   await page.getByRole('button', { name: give ? 'Give money' : 'Add money', exact: true }).first().click()
   const dialog = page.getByRole('dialog')
-  await dialog.getByRole('combobox').selectOption({ index: 1 })
+  await dialog.getByRole('combobox').first().selectOption({ index: 1 })
   await dialog.getByLabel(/amount/i).fill(amount)
   await dialog.locator('button[type="submit"]').click()
 }

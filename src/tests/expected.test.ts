@@ -82,7 +82,7 @@ describe('the number board', () => {
       per_head_paise: null, trip_member_groups: [], fund_transactions: [fund('asha', 'ADD', 100000), fund('ben', 'ADD', 100000)],
       cash_handovers: [give('ben', 30000), give('chitra', 50000)], expenses: [wallet('Hall', 80000, { asha: 20000, ben: 20000, chitra: 20000, dev: 20000 })],
     })
-    // Ben would get back ₹800 and has ₹300 of it in hand already. Chitra owes a share and has ₹500 that has to come back.
+    // Ben would get back ₹800 and has ₹300 of it already. Chitra owes a share and has ₹500 that has to come back.
     expect(tiles(event, 'ACTUAL')).toEqual({ toCollect: { people: 2, amount: 40000 }, toGive: { people: 2, amount: 80000 + 50000 }, settled: 0, inWallet: 40000, withPeople: { people: 1, amount: 50000 } })
     const { toCollect, toGive, inWallet, withPeople } = moneyBoard(event, 'ACTUAL')
     expect(inWallet + toCollect.amount + withPeople.amount).toBe(toGive.amount)

@@ -42,6 +42,8 @@ interface SplitSelectorProps {
   onChange?: (state: SplitState) => void;
   /** Told about every change, for showing the result somewhere else. */
   onSummary?: (summary: SplitSummary) => void;
+  /** The amount of each person, also while it is not complete yet. */
+  onShares?: (shares: { memberId: string; amountPaise: number }[]) => void;
 }
 
 const NOBODY = startingSplit([], 'EQUAL')
@@ -59,6 +61,7 @@ export const SplitSelector = forwardRef<SplitSelectorRef, SplitSelectorProps>(({
   showGroups = false,
   onChange,
   onSummary,
+  onShares,
 }, ref) => {
   const [mode, setMode] = useState(start.mode)
   const [selectedMembers, setSelectedMembers] = useState<Set<string>>(() => new Set(start.selected))
@@ -199,6 +202,7 @@ export const SplitSelector = forwardRef<SplitSelectorRef, SplitSelectorProps>(({
   const each = isAllAuto && autoShares.length ? Math.min(...autoShares) : null
   const left = people && amountPaise > 0 ? amountPaise - splitTotalPaise : 0
   useEffect(() => { onSummary?.({ people, each, exact: !hasRemainder, left }) }, [onSummary, people, each, hasRemainder, left])
+  useEffect(() => { onShares?.(smartSplits) }, [onShares, smartSplits])
   const everyone = isEveryone(members)
   useEffect(() => { onChange?.({ ...state, everyone }) }, [onChange, state, everyone])
 

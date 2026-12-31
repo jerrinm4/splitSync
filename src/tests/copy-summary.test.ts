@@ -98,12 +98,11 @@ describe('the message about what is left', () => {
     expect(text('OWES', false, amounts, 'ACTUAL')).toBe(text('OWES'))
   })
 
-  it('does not ask twice for money that is still in someone\'s hand', () => {
+  it('says nothing about wallet money someone was given, and does not give money back twice', () => {
     const cash_handovers = [{ id: 'h', member_id: 'a', type: 'GIVE', amount_paise: 150000, note: null, occurred_at: '2026-12-21T10:00:00Z' }] as never
     expect(text('GETS_BACK', false, { cash_handovers })).toContain('1. Chitra - ₹400 ✅\n-')
-    // Asha was given ₹1,500 and spent ₹1,000 of it, so nothing of it was Asha's own money.
-    expect(text('OWES', true, { cash_handovers })).toContain('1. Asha - ₹400 🚨\n    • Paid ₹0, share ₹400, has ₹500 in hand')
-    expect(text('EVERYONE', true, { cash_handovers })).toContain(['1. Asha 🚨', '    • 20 Dec: ₹1,000 for Dinner', '    • 21 Dec: ₹1,500 got from wallet', '    • ₹500 of it not used yet', '2. Ben'].join('\n'))
+    expect(text('BALANCES', true, { cash_handovers })).toContain('1. Asha - settled ✅\n    • Paid ₹1,000, share ₹400\n2.')
+    for (const who of ['EVERYONE', 'PAID', 'NOT_PAID'] as const) expect(text(who, true, { cash_handovers })).toBe(text(who, true))
   })
 })
 

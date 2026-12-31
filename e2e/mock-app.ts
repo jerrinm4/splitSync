@@ -3,7 +3,9 @@ import { createRequire } from 'node:module'
 import type { Page } from '@playwright/test'
 import { personWallets } from '../src/lib/cash'
 import { ownerId, sampleTrip } from './fixtures'
-import type { TripDetails, UpiSettings } from '../src/types/trip'
+import type { PayerShare, TripDetails, UpiSettings } from '../src/types/trip'
+
+const withoutGiven = (payers: PayerShare[]) => payers.map(({ member_id, amount_paise }) => ({ member_id, amount_paise }))
 
 export interface MockAdmin { user_id: string; email: string; created_at: string; permissions: string[] }
 // ₹ is in the second file.
@@ -102,7 +104,7 @@ export async function setup(page: Page, signedIn = true, options: { theme?: stri
     else if (url.pathname.endsWith('/rpc/get_trip_admins')) result = admins
     // Like the real server: only the people who were given money, and not how much they still have to spend or return.
     else if (url.pathname.endsWith('/rpc/shared_person_money')) result = Object.entries(personWallets(trip))
-      .filter(([id]) => trip.cash_handovers!.some(handover => handover.member_id === id) || trip.expenses.some(expense => expense.cash_member_id === id))
+      .filter(([id]) => trip.cash_handovers!.some(handover => handover.member_id === id) || trip.expenses.some(expense => expense.cash_member_id === id || expense.expense_payers.some(payer => payer.member_id === id && payer.given_paise)))
       .map(([member_id, wallet]) => ({ member_id, own_paid_paise: wallet.own, kept_paise: Math.min(wallet.inHand, Math.max(wallet.balance, 0)) }))
     else if (url.pathname.endsWith('/rpc/add_trip_admin_by_email')) {
       const input = route.request().postDataJSON()
@@ -119,8 +121,9 @@ export async function setup(page: Page, signedIn = true, options: { theme?: stri
       const values = {
         title: input.p_title, amount_paise: input.p_amount_paise, expense_date: input.p_expense_date, payment_source: input.p_payment_source, paid_by_member_id: input.p_paid_by_member_id,
         split_method: input.p_split_method, note: input.p_note, is_paid: input.p_is_paid, category_id: input.p_category_id, receipt_url: input.p_receipt_url,
-        expense_splits: input.p_splits, expense_payers: input.p_payers || [],
-        // Like the real server: an edit that does not say whose money paid keeps the person.
+        expense_splits: input.p_splits,
+        // Like the real server: an edit that does not say which money paid keeps the part, or the person.
+        expense_payers: ((input.p_payers || []) as PayerShare[]).map(payer => ({ given_paise: trip.expenses.find(item => item.id === input.p_expense_id)?.expense_payers.find(item => item.member_id === payer.member_id)?.given_paise ?? 0, ...payer })),
         ...(input.p_payment_source === 'MEMBER' ? { cash_member_id: null } : 'p_cash_member_id' in input ? { cash_member_id: input.p_cash_member_id } : {}),
       }
       if (url.pathname.endsWith('create_expense')) eventOf(input.p_trip_id).expenses.push({ ...sampleTrip.expenses[0]!, cash_member_id: null, ...values, id: input.p_id, version: 1, created_at: new Date().toISOString() })
@@ -135,10 +138,10 @@ export async function setup(page: Page, signedIn = true, options: { theme?: stri
         lastChange.set(expense.id, input.p_mutation_id)
       }
       result = input.p_id || null
-    } else if (url.pathname.endsWith('/rpc/add_funds')) {
+    } else if (url.pathname.endsWith('/rpc/add_funds') || url.pathname.endsWith('/rpc/remove_funds')) {
       const input = route.request().postDataJSON()
       writes.push(input)
-      eventOf(input.p_trip_id).fund_transactions.push({ ...sampleTrip.fund_transactions[0]!, id: crypto.randomUUID(), member_id: input.p_member_id, amount_paise: input.p_amount_paise, note: input.p_note, occurred_at: new Date().toISOString(), idempotency_key: input.p_idempotency_key })
+      eventOf(input.p_trip_id).fund_transactions.push({ ...sampleTrip.fund_transactions[0]!, id: crypto.randomUUID(), member_id: input.p_member_id, transaction_type: url.pathname.endsWith('add_funds') ? 'ADD' : 'REMOVE', amount_paise: input.p_amount_paise, note: input.p_note, occurred_at: new Date().toISOString(), idempotency_key: input.p_idempotency_key })
     } else if (url.pathname.endsWith('/rpc/move_cash')) {
       const input = route.request().postDataJSON()
       writes.push(input)
@@ -195,13 +198,16 @@ export async function setup(page: Page, signedIn = true, options: { theme?: stri
       if (method === 'POST') { const category = route.request().postDataJSON(); eventOf(category.trip_id).expense_categories.push({ ...sampleTrip.expense_categories[0]!, ...category }) }
       result = trip.expense_categories
     }
-    // Whose money paid is a table of its own, next to each expense.
+    // What was paid with given money is a table of its own, next to each expense.
     if (result === trip || created.includes(result as TripDetails)) {
       const event = result as TripDetails
       // The shared page does not ask for it, and would not get it.
       result = url.searchParams.has('share_token')
-        ? { ...event, cash_handovers: undefined, expenses: event.expenses.map(({ cash_member_id: _hidden, ...expense }) => expense) }
-        : { ...event, expenses: event.expenses.map(({ cash_member_id, ...expense }) => ({ ...expense, expense_cash: cash_member_id ? { member_id: cash_member_id } : null })) }
+        ? { ...event, cash_handovers: undefined, expenses: event.expenses.map(({ cash_member_id: _hidden, ...expense }) => ({ ...expense, expense_payers: withoutGiven(expense.expense_payers) })) }
+        : { ...event, expenses: event.expenses.map(({ cash_member_id, ...expense }) => ({
+            ...expense, expense_payers: withoutGiven(expense.expense_payers),
+            expense_cash: cash_member_id ? [{ member_id: cash_member_id, amount_paise: null }] : expense.expense_payers.filter(payer => payer.given_paise).map(payer => ({ member_id: payer.member_id, amount_paise: payer.given_paise })),
+          })) }
     }
     await route.fulfill({ json: result })
   })

@@ -11,6 +11,7 @@ import { CategoryLine } from '@/components/expenses/CategoryLine'
 import { ExpenseLine } from '@/components/expenses/ExpenseLine'
 import { ManageCategoriesModal } from '@/components/expenses/ManageCategoriesModal'
 import { CashDialog, type CashMove } from '@/components/funds/CashDialog'
+import { SettleDialog } from '@/components/funds/SettleDialog'
 import { WalletDialog, type WalletMove } from '@/components/funds/WalletDialog'
 import { LoadError } from '@/components/layout/LoadError'
 import { PendingBadge } from '@/components/layout/SyncStatus'
@@ -168,6 +169,7 @@ export default function TripDashboardPage() {
   const [deleting, setDeleting] = useState(false)
   const [adding, setAdding] = useState<WalletMove | null>(null)
   const [giving, setGiving] = useState<CashMove | null>(null)
+  const [settling, setSettling] = useState<string | null>(null)
   const board = useMoneyBoard(trip)
 
   if (isLoading || deleteTrip.isPending || deleteTrip.isSuccess) return <PageSkeleton hero />
@@ -213,12 +215,12 @@ export default function TripDashboardPage() {
       <div className="grid items-start gap-4 lg:grid-cols-3 lg:grid-rows-[auto_1fr]">
         <div className="min-w-0 space-y-4 lg:col-span-2">
           <WalletCard trip={trip} inWallet={board.inWallet} />
-          <QuickButtons trip={trip} access={access} onAdd={() => setAdding({})} onGive={() => setGiving({ type: 'GIVE' })} />
+          <QuickButtons trip={trip} access={access} onAdd={() => setAdding({ type: 'ADD' })} onGive={() => setGiving({ type: 'GIVE' })} />
           {trip.trip_members.length > 0 && <MoneyBoard trip={trip} board={board} />}
         </div>
         <div className="min-w-0 space-y-4 lg:col-start-3 lg:row-span-2 lg:row-start-1">
-          <BalanceCard trip={trip} board={board} onSettle={access.can('wallet.add') ? (memberId, amountPaise) => setAdding({ memberId, amountPaise }) : undefined}
-            onGiveBack={access.can('wallet.withdraw') ? (memberId, amountPaise) => setGiving({ type: 'GIVE', memberId, amountPaise }) : undefined} />
+          <BalanceCard trip={trip} board={board} can={{ add: access.can('wallet.add'), withdraw: access.can('wallet.withdraw') }}
+            onStep={(step, memberId, amountPaise) => { if (step === 'SETTLE') setSettling(memberId); else setAdding({ type: step === 'COLLECT' ? 'ADD' : 'REMOVE', memberId, amountPaise }) }} />
           <CollectionCard trip={trip} />
         </div>
         <div className="min-w-0 space-y-4 lg:col-span-2">
@@ -229,6 +231,7 @@ export default function TripDashboardPage() {
 
       <WalletDialog trip={trip} move={adding} onClose={() => setAdding(null)} />
       <CashDialog trip={trip} move={giving} onClose={() => setGiving(null)} />
+      <SettleDialog trip={trip} memberId={settling} onClose={() => setSettling(null)} />
       <EditEventDialog trip={trip} open={editing} onOpenChange={setEditing} />
       <ConfirmModal
         isOpen={deleting}

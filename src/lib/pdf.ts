@@ -2,11 +2,11 @@ import jsPDF from 'jspdf'
 import autoTable, { type UserOptions } from 'jspdf-autotable'
 import { format } from 'date-fns'
 import { fromDateOnly } from './dates'
-import { NO_MONEY } from './cash'
+import { NO_MONEY, type PersonWallet } from './cash'
 import { moneyBoard, type MoneyView, type Position } from './expected'
 import { buyersOf } from './expense-list'
 import { exportFilename } from './export'
-import { moneyHistory, type MoneyKind } from './member-money'
+import { isOwn, MONEY_LABEL, MONEY_SIGN, moneyHistory, passbook, type MoneyEntry, type MoneyKind } from './member-money'
 import { isSponsor, sponsorGave } from './sponsors'
 import type { Expense, TripDetails, TripMember } from '@/types/trip'
 
@@ -15,7 +15,6 @@ const MUTED: [number, number, number] = [94, 103, 121]
 const PURPLE: [number, number, number] = [102, 66, 190]
 const MARGIN = 14
 type ReportOptions = { generatedAt?: Date }
-const ENTRY: Record<MoneyKind, string> = { ADD: 'Added to the wallet', REMOVE: 'Taken out of the wallet', GIVE: 'Given from the wallet', RETURN: 'Taken back to the wallet', BUY: 'Paid for an expense' }
 let fontPromise: Promise<string[]> | undefined
 
 async function loadFonts() {
@@ -50,7 +49,10 @@ function paymentLabel(expense: Expense, trip: TripDetails) {
 }
 
 /** The exact amount, in the words of the Members page. */
-const positionText = (member: TripMember, { toPay, toGive }: Position) => isSponsor(member) ? 'Gave' : toPay > 0 ? 'Owes' : toGive > 0 ? 'Gets back' : 'Settled'
+function positionOf(member: TripMember, wallet: PersonWallet, { toPay, toGive, toReturn }: Position): { text: string; amount: number } {
+  if (isSponsor(member)) return { text: 'Gave', amount: sponsorGave(wallet) }
+  return toPay > 0 ? { text: 'Owes', amount: toPay } : toGive > 0 ? { text: 'Gets back', amount: toGive } : toReturn > 0 ? { text: 'Gives', amount: toReturn } : { text: 'Settled', amount: 0 }
+}
 
 async function report(trip: TripDetails, title: string, landscape: boolean, options: ReportOptions) {
   const fonts = await loadFonts()
@@ -193,15 +195,16 @@ export async function buildMembersPDF(trip: TripDetails, members: TripMember[], 
     body: members.map(member => {
       const wallet = board.wallets[member.id] || NO_MONEY
       const position = board.positions[member.id]!
+      const { text, amount } = positionOf(member, wallet, position)
       return [
-        [member.name, member.sponsor_label, member.status === 'INACTIVE' && 'Inactive', position.holding > 0 && `${formatPDFMoney(position.holding, trip.currency)} in hand`].filter(Boolean).join('\n'), formatPDFMoney(wallet.own, trip.currency),
+        [member.name, member.sponsor_label, member.status === 'INACTIVE' && 'Inactive', position.holding > 0 && `${formatPDFMoney(position.holding, trip.currency)} given money left`].filter(Boolean).join('\n'), formatPDFMoney(wallet.own, trip.currency),
         formatPDFMoney(wallet.added - wallet.takenOut, trip.currency), formatPDFMoney(position.needed, trip.currency),
-        formatPDFMoney(isSponsor(member) ? sponsorGave(wallet) : position.toPay || position.toGive, trip.currency), positionText(member, position),
+        formatPDFMoney(amount, trip.currency), text,
       ]
     }),
     columnStyles: { 0: { cellWidth: 37 }, 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' }, 5: { cellWidth: 22 } },
   })
-  pdf.paragraph(`Amount = own money paid + added to wallet - ${view === 'PER_HEAD' ? 'should pay' : 'expense share'}. What people pay for uses the wallet money they were given first; only what is above that is their own money. Money someone already has in hand is not to be given again.`)
+  pdf.paragraph(`Amount = own money paid + added to wallet - ${view === 'PER_HEAD' ? 'should pay' : 'expense share'}. Someone who has given money left also gives that back, less what they paid extra. What they still owe comes on top of it.`)
   return pdf.finish()
 }
 
@@ -211,36 +214,52 @@ export async function buildMemberPDF(trip: TripDetails, member: TripMember, view
   const position = board.positions[member.id]!
   const pdf = await report(trip, 'Member statement', false, options)
   pdf.paragraph(`Statement for ${member.name}${member.status === 'INACTIVE' ? ' (inactive)' : ''}`)
+  const { text, amount } = positionOf(member, wallet, position)
+  const sponsor = isSponsor(member)
   pdf.cards([
-    { label: 'Paid for expenses', amount: wallet.bought },
-    { label: 'Given from the wallet', amount: wallet.given - wallet.returned },
-    { label: 'Put in', amount: wallet.putIn },
-    { label: 'Expense share', amount: wallet.share },
+    { label: sponsor ? 'Gave' : 'Own money paid', amount: sponsor ? amount : wallet.putIn },
+    ...(sponsor ? [] : [{ label: position.needed > wallet.share ? 'Amount per head' : 'Share of the costs', amount: position.needed }]),
+    ...(wallet.given > 0 ? [{ label: 'Given money', amount: wallet.given }, { label: 'Given money left', amount: wallet.inHand }] : []),
   ])
-  const amount = isSponsor(member) ? sponsorGave(wallet) : position.toPay || position.toGive
+  const exact = (paise: number) => formatPDFMoney(paise, trip.currency)
+  const above = Math.max(wallet.putIn - position.needed, 0)
   pdf.paragraph([
-    `Current position: ${positionText(member, position).toLowerCase()}${amount ? ` ${formatPDFMoney(amount, trip.currency)}` : ''}.`,
-    position.needed > wallet.share && `The amount per head is ${formatPDFMoney(position.needed, trip.currency)}.`,
-    position.holding > 0 && `${formatPDFMoney(position.holding, trip.currency)} is in hand, to spend or return.`,
-    'Put in is what was added to the wallet plus own money paid for expenses, above the money given from the wallet. Estimated costs below are excluded.',
+    sponsor ? `Gave ${exact(amount)} to the event.` : `Result: ${text.toLowerCase()}${amount ? ` ${exact(amount)}` : ''}.`,
+    !sponsor && wallet.inHand > 0 && `To settle: ${exact(wallet.inHand)} given money left${position.toPay > 0 ? ` + ${exact(position.toPay)} left to pay` : above > 0 ? ` - ${exact(above)} paid extra` : ''}.`,
+    !sponsor && position.needed > wallet.share && `The share of the costs so far is ${exact(wallet.share)}.`,
+    'Own money is what was added to the wallet and what was paid from their own pocket. Given money is wallet money to buy things for the event, and is never counted as paid by them.',
   ].filter(Boolean).join(' '))
-  const expenses = activeExpenses(trip.expenses).filter(expense => expense.expense_splits.some(split => split.member_id === member.id) || buyersOf(expense).some(payer => payer.member_id === member.id))
-  if (!expenses.length) pdf.paragraph('No expenses involve this member yet.')
-  else pdf.table({
-    head: [['Date', 'Expense', 'Status', 'Paid for*', 'Share*']],
-    body: expenses.map(expense => [dateLabel(expense.expense_date), expense.title, expenseStatus(expense),
-      formatPDFMoney(buyersOf(expense).find(payer => payer.member_id === member.id)?.amount_paise || 0, trip.currency),
-      formatPDFMoney(expense.expense_splits.find(split => split.member_id === member.id)?.amount_paise || 0, trip.currency),
-    ]),
-    columnStyles: { 0: { cellWidth: 26 }, 1: { cellWidth: 60 }, 2: { cellWidth: 24 }, 3: { halign: 'right' }, 4: { halign: 'right' } },
+  // The font has no real minus sign, so it is a hyphen here.
+  const signed = (kind: MoneyKind, paise: number) => `${MONEY_SIGN[kind] === '+' ? '+' : '-'}${exact(paise)}`
+  // The table of given money does not have to say again which money paid.
+  const about = ({ kind, text: note, expenseId }: MoneyEntry) => expenseId ? [note, kind !== 'SPEND' && MONEY_LABEL[kind]] : [MONEY_LABEL[kind], note]
+  const entryTable = (title: string, entries: (MoneyEntry & { left?: number })[]) => {
+    const withLeft = entries[0]?.left !== undefined
+    pdf.table({
+      head: [['Date', title, 'Amount', ...(withLeft ? ['Left'] : [])]],
+      body: entries.map(entry => [
+        format(entry.day, 'dd MMM yyyy'), about(entry).filter(Boolean).join('\n'), signed(entry.kind, entry.amount), ...(withLeft ? [exact(entry.left!)] : []),
+      ]),
+      columnStyles: { 0: { cellWidth: 26 }, 2: { cellWidth: 34, halign: 'right' }, ...(withLeft && { 3: { cellWidth: 34, halign: 'right' as const } }) },
+    })
+  }
+  const own = moneyHistory(trip, member.id).filter(isOwn)
+  const given = passbook(trip, member.id)
+  if (own.length) entryTable('Own money', own)
+  if (given.length) entryTable('Given money', given)
+  const expenses = activeExpenses(trip.expenses).flatMap(expense => {
+    const share = expense.expense_splits.find(split => split.member_id === member.id)
+    return share ? [{ expense, share: share.amount_paise }] : []
   })
-  pdf.paragraph('* Amounts on estimated rows are planned. An expense paid straight from the shared wallet shows zero paid for.')
-  const entries = moneyHistory(trip, member.id).filter(({ kind }) => kind !== 'BUY')
-  if (entries.length) pdf.table({
-    head: [['Wallet date', 'Transaction / note', 'Amount']],
-    body: entries.map(entry => [format(entry.day, 'dd MMM yyyy'), [ENTRY[entry.kind], entry.text].filter(Boolean).join('\n'), formatPDFMoney(entry.amount, trip.currency)]),
-    columnStyles: { 0: { cellWidth: 30 }, 2: { cellWidth: 40, halign: 'right' } },
-  })
+  if (!expenses.length) pdf.paragraph('No share in any expense yet.')
+  else {
+    pdf.table({
+      head: [['Date', 'Share of the costs', 'Status', 'Total', 'Share']],
+      body: expenses.map(({ expense, share }) => [dateLabel(expense.expense_date), expense.title, expenseStatus(expense), exact(expense.amount_paise), exact(share)]),
+      columnStyles: { 0: { cellWidth: 26 }, 1: { cellWidth: 60 }, 2: { cellWidth: 24 }, 3: { halign: 'right' }, 4: { halign: 'right' } },
+    })
+    if (expenses.some(({ expense }) => expense.is_paid === false)) pdf.paragraph('Estimated rows are planned, and not part of any amount above.')
+  }
   return pdf.finish()
 }
 

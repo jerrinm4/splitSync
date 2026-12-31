@@ -72,8 +72,9 @@ test('a sponsor is added, gives money twice, and it is in the event wallet', asy
   // Their page says when each amount came in and what it was for.
   await sponsors(page).getByRole('link', { name: 'ABC Traders' }).click()
   await expect(page.getByRole('region', { name: 'Balance' })).toContainText('Gave to the event wallet₹12,000')
-  const own = page.getByRole('region', { name: 'Person wallet' })
-  await expect(own.getByRole('list', { name: 'Money history of ABC Traders' }).getByRole('listitem')).toHaveText([/Stage.*\+₹2,000/, /Banner.*\+₹10,000/])
+  const own = page.getByRole('region', { name: 'Own money' })
+  await expect(own.getByRole('list', { name: 'Own money of ABC Traders' }).getByRole('listitem')).toHaveText([/Banner.*\+₹10,000/, /Stage.*\+₹2,000/])
+  await expect(own).toContainText('Gave₹12,000')
   await expect(page.getByRole('link', { name: 'Paid an expense' })).toHaveCount(0)
   await expectAccessible(page)
 })

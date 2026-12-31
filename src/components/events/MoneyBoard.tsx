@@ -49,6 +49,9 @@ export function MoneyBoard({ trip, board, filter }: MoneyBoardProps) {
           return <button key={id} type="button" aria-pressed={filter.value === id} onClick={() => filter.onChange(filter.value === id ? undefined : id)} className={cn(TILE, chosen)}>{content}</button>
         })}
       </div>
+      {(board.leftAfter !== 0 || board.inWallet !== 0) && <p className={cn('px-1 text-sm', board.leftAfter < 0 ? 'text-negative' : 'text-muted-foreground')}>
+        <strong className={cn('tabular-nums', board.leftAfter >= 0 && 'text-foreground')}>{formatMoney(Math.abs(board.leftAfter), trip.currency)}</strong> {board.leftAfter < 0 ? 'still missing' : 'left for the event'} when everyone has settled
+      </p>}
     </section>
   )
 }

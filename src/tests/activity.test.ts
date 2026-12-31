@@ -78,7 +78,14 @@ describe('activity descriptions', () => {
     expect(cash('GIVE_CASH', 'Groceries')).toMatchObject({ kind: 'ADDED', verb: 'gave wallet money', subject: 'to Maya', amount: '₹7,000', details: [{ label: 'Note', value: 'Groceries' }] })
     expect(cash('RETURN_CASH')).toMatchObject({ kind: 'CHANGED', verb: 'took back wallet money', subject: 'from Maya', details: [] })
     expect(describeActivity(log({ before_data: snapshot(), after_data: snapshot({ cash_member_id: 'm', cash_member_name: 'Maya' }) }), trip).changes)
-      .toEqual([{ label: 'Paid by', from: 'Shared wallet', to: 'Shared wallet (Maya)' }])
+      .toEqual([{ label: 'Paid by', from: 'Shared wallet', to: 'Maya (given money)' }])
+    const paid = (given_paise?: number) => snapshot({ payment_source: 'MEMBER', payers: [{ member_id: 'm', name: 'Maya', amount_paise: 120000, given_paise }] })
+    expect(describeActivity(log({ before_data: paid(), after_data: paid(70000) }), trip).changes).toEqual([{ label: 'Paid by', from: 'Maya', to: 'Maya (₹700 given money)' }])
+  })
+
+  it('says when own money is given back', () => {
+    expect(describeActivity(log({ entity_type: 'FUND_TRANSACTION', entity_id: 'f1', action: 'REMOVE_FUNDS', after_data: { amount_paise: 105000, member_id: 'm', member_name: 'Maya' } }), trip))
+      .toMatchObject({ verb: 'gave money back', subject: 'to Maya', amount: '₹1,050' })
   })
 
   it('says when someone becomes a sponsor, or is called something else', () => {
