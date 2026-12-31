@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { copyMessage } from '../lib/copy-summary'
-import { isSettled, moneyBoard, settleStep } from '../lib/expected'
+import { copyCounts, copyMessage, type CopyWho } from '../lib/copy-summary'
+import { isSettled, moneyBoard, settleStep, type MoneyView } from '../lib/expected'
 import { isOwn, moneyHistory, passbook } from '../lib/member-money'
 import { calculateEqualSplits } from '../lib/money'
 import { paidParts, savedChoice, type PaidWith } from '../lib/paid-with'
@@ -100,6 +100,54 @@ describe('own money and given money of one person', () => {
     expect(message('EVERYONE')).toContain('*Remaining Balance: ₹12,250*')
     expect(message('BALANCES')).toContain('1. Bala - settled ✅\n    • Paid ₹3,550, amount per head ₹2,500\n')
     for (const text of [message('EVERYONE'), message('BALANCES')]) expect(text).not.toMatch(/given|in hand|got from|not used/i)
+  })
+})
+
+describe('the message about balances, at every step until all is settled', () => {
+  const message = (event: TripDetails, who: CopyWho, view: MoneyView, values: { detailed?: boolean; given?: boolean; sponsors?: boolean } = {}) =>
+    copyMessage({ event, people: peopleOf(event), board: moneyBoard(event, view), who, detailed: false, ...values }).replace(/\u00a0/g, ' ')
+  const takeOut = (member_id: string, amount: number) => ({ id: `out-${member_id}`, member_id, transaction_type: 'REMOVE', amount_paise: rupees(amount), status: 'ACTIVE', note: '', occurred_at: at(31, 18) }) as FundTransaction
+  const giveBack = (member_id: string, amount: number) => ({ id: `back-${member_id}`, member_id, type: 'RETURN', amount_paise: rupees(amount), note: '', occurred_at: at(31, 18) }) as CashHandover
+
+  it('counts wallet money that is theirs to keep as money they got back, so each line adds up', () => {
+    // Anil put in ₹3,500 and was handed ₹1,000 of it again.
+    expect(message(party, 'BALANCES', 'PER_HEAD', { detailed: true })).toContain('2. Anil - got back ₹1,000, settled ✅\n    • Paid ₹3,500, got back ₹1,000, amount per head ₹2,500\n')
+    expect(message(party, 'GETS_BACK', 'ACTUAL', { detailed: true })).toContain('1. Anil - ₹881 ✅\n    • Paid ₹3,500, got back ₹1,000, share ₹1,619\n')
+    expect(message(party, 'GOT_BACK', 'ACTUAL')).toContain('1. Anil - ₹1,000 ✅, ₹881 more to give\n')
+  })
+
+  it('says who has to return event money, and what is left after that, only when an admin wants it', () => {
+    expect(message(party, 'BALANCES', 'PER_HEAD', { detailed: true })).toContain('1. Bala - settled ✅\n    • Paid ₹3,550, amount per head ₹2,500\n')
+    expect(message(party, 'BALANCES', 'PER_HEAD')).not.toMatch(/return|after that/)
+    const all = message(party, 'BALANCES', 'PER_HEAD', { detailed: true, given: true, sponsors: true })
+    expect(all).toContain('1. Bala - ₹6,200 to return 💼\n    • Paid ₹3,550, amount per head ₹2,500, has ₹7,250 of the event\n')
+    // The same four amounts as the number board: 4,000 in the wallet + 5,000 - 1,600 + 6,200.
+    expect(all).toContain('*Total left to pay: ₹5,000*\n*Total to give back: ₹1,600*\n*Total to return: ₹6,200*\n*Left for the event after that: ₹13,600*')
+  })
+
+  it('has a message for the people with event money', () => {
+    expect(message(party, 'HOLDS', 'PER_HEAD', { detailed: true })).toContain('1. Bala - ₹6,200 💼\n    • Got ₹25,500, spent ₹18,250, has ₹7,250\n    • ₹1,050 of it is theirs, they paid that extra\n')
+    expect(message(party, 'HOLDS', 'PER_HEAD')).toContain('*Total to return: ₹6,200*')
+  })
+
+  it('says both when someone with event money still has to pay as well', () => {
+    const event = { ...party, cash_handovers: [...party.cash_handovers!, give('Kiran', 800, 31, 'For ice')] }
+    expect(message(event, 'BALANCES', 'PER_HEAD', { given: true })).toContain('3. Kiran - ₹2,500 left to pay 🚨, ₹800 to return 💼\n')
+    expect(message(event, 'HOLDS', 'PER_HEAD')).toContain('2. Kiran - ₹800 💼, ₹2,500 left to pay 🚨\n')
+  })
+
+  it('moves people to "got back" when they are settled, and has nothing left to say in the end', () => {
+    const event = { ...party, cash_handovers: [...party.cash_handovers!, giveBack('Bala', 7250)], fund_transactions: [...party.fund_transactions, takeOut('Bala', 1050), takeOut('Mohan', 1000)] }
+    expect(message(event, 'BALANCES', 'PER_HEAD', { given: true })).toContain('1. Bala - got back ₹1,050, settled ✅\n')
+    const got = message(event, 'GOT_BACK', 'PER_HEAD')
+    expect(got).toContain('1. Bala - ₹1,050 ✅\n2. Anil - ₹1,000 ✅\n3. Mohan - ₹1,000 ✅, ₹600 more to give\n')
+    expect(got).toContain('*Total given back: ₹3,050*\n*Still to give back: ₹600*')
+    expect(copyCounts({ event, people: peopleOf(event), board: moneyBoard(event, 'PER_HEAD') })).toMatchObject({ GOT_BACK: 3, HOLDS: 0, GETS_BACK: 1 })
+  })
+
+  it('says so when someone got back too much', () => {
+    const event = { ...party, fund_transactions: [...party.fund_transactions, takeOut('Chand', 300)] }
+    expect(message(event, 'GOT_BACK', 'PER_HEAD')).toContain('Chand - ₹300 ✅, ₹300 left to pay 🚨')
   })
 })
 

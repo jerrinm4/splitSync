@@ -441,8 +441,15 @@ test('the board shows what to give back by the amount per head or by the real co
   await expectAccessible(page)
   await page.getByRole('button', { name: 'Copy message' }).click()
   await page.getByRole('dialog').getByRole('button', { name: /^Gets back/ }).click()
-  await expect(page.getByRole('region', { name: 'Message' })).toContainText('Maya - ₹1,750 ✅')
+  const message = page.getByRole('region', { name: 'Message' })
+  await expect(message).toContainText('Maya - ₹1,750 ✅')
+  await expect(message).toContainText('By actual cost')
+  // The other view, only for this message.
+  await page.getByRole('dialog').getByText('Per head', { exact: true }).click()
+  await expect(message).toContainText('Maya - ₹1,050 ✅')
+  await expectAccessible(page)
   await page.keyboard.press('Escape')
+  await expect(card).toContainText('Gets back₹1,750')
 
   // Remembered, also on the other pages.
   await page.goto(`/trips/${tripId}/members/${maya}`)
@@ -453,6 +460,31 @@ test('the board shows what to give back by the amount per head or by the real co
   await expect(page.getByRole('button', { name: 'Fill ₹1,050 to give back' })).toBeVisible()
   await page.getByRole('button', { name: 'Fill ₹1,750 by actual cost' }).click()
   await expect(page.getByLabel('Amount (₹)')).toHaveValue('1750')
+})
+
+test('the group message can say who still has event money, but only when it is switched on', async ({ page }) => {
+  await wallet(page, [handover('GIVE', 700000)])
+  await page.goto(`/trips/${tripId}/members`)
+  const open = () => page.getByRole('button', { name: 'Copy message' }).press('Enter')
+  await open()
+  const dialog = page.getByRole('dialog')
+  const message = dialog.getByRole('region', { name: 'Message' })
+  await dialog.getByRole('button', { name: /^Everyone/ }).click()
+  await expect(message).toContainText('Maya - settled ✅')
+  await expect(dialog.getByText('Maya has ₹7,000 to return.')).toBeVisible()
+  await dialog.getByRole('switch', { name: 'Show event money' }).click()
+  await expect(message).toContainText('Maya - ₹7,000 to return 💼')
+  await expect(message).toContainText('Total to return: ₹7,000')
+  await expectAccessible(page)
+  await dialog.getByRole('button', { name: 'Has event money 1' }).click()
+  await dialog.getByRole('switch', { name: 'Show got and spent' }).click()
+  await expect(message).toContainText('Got ₹7,000, spent ₹0, has ₹7,000')
+  await page.keyboard.press('Escape')
+  // The choice is kept.
+  await page.reload()
+  await open()
+  await dialog.getByRole('button', { name: /^Everyone/ }).click()
+  await expect(dialog.getByRole('switch', { name: 'Show event money' })).toBeChecked()
 })
 
 test('a purchase with given money counts as paid by that person, and stays like that after an edit', async ({ page }) => {

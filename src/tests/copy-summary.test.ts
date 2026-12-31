@@ -77,7 +77,7 @@ describe('the message about what is left', () => {
 
   it('explains each amount with what was paid and the share', () => {
     expect(text('OWES', true)).toContain('1. Ben - ₹400 🚨\n    • Paid ₹0, share ₹400\n2. Dev')
-    expect(text('GETS_BACK', true)).toContain('2. Chitra - ₹400 ✅\n    • Paid ₹800, share ₹400\n')
+    expect(text('GETS_BACK', true)).toContain('2. Chitra - ₹400 ✅\n    • Paid ₹850, got back ₹50, share ₹400\n')
   })
 
   it('rounds like the Members page, and the total is the sum of what is shown', () => {
@@ -88,14 +88,20 @@ describe('the message about what is left', () => {
   })
 
   it('counts the people behind each choice', () => {
-    expect(copyCounts({ people, board: moneyBoard(event, 'ACTUAL') })).toEqual({ OWES: 2, GETS_BACK: 2, BALANCES: 4, EVERYONE: 4, PAID: 2, NOT_PAID: 2 })
+    expect(copyCounts({ event, people, board: moneyBoard(event, 'ACTUAL') })).toEqual({ OWES: 2, GETS_BACK: 2, GOT_BACK: 1, HOLDS: 0, BALANCES: 4, EVERYONE: 4, PAID: 2, NOT_PAID: 2 })
   })
 
   it('follows the amount per head when the board does', () => {
     const amounts = { per_head_paise: 90000 }
-    expect(text('OWES', true, amounts, 'PER_HEAD')).toBe(['*🚨 Left To Pay 🚨*', LINE, '1. Ben - ₹900 🚨', '    • Paid ₹0, amount per head ₹900', '2. Chitra - ₹100 🚨', '    • Paid ₹800, amount per head ₹900', '3. Dev - ₹900 🚨', '    • Paid ₹0, amount per head ₹900', LINE, '*Total left to pay: ₹1,900*', LINE].join('\n'))
+    expect(text('OWES', true, amounts, 'PER_HEAD')).toBe(['*🚨 Left To Pay 🚨*', 'By amount per head: ₹900', LINE, '1. Ben - ₹900 🚨', '    • Paid ₹0, amount per head ₹900', '2. Chitra - ₹100 🚨', '    • Paid ₹850, got back ₹50, amount per head ₹900', '3. Dev - ₹900 🚨', '    • Paid ₹0, amount per head ₹900', LINE, '*Total left to pay: ₹1,900*', LINE].join('\n'))
     expect(text('GETS_BACK', false, amounts, 'PER_HEAD')).toContain('1. Asha - ₹100 ✅\n-')
-    expect(text('OWES', false, amounts, 'ACTUAL')).toBe(text('OWES'))
+    // The same amounts as without one, and it says so.
+    expect(text('OWES', false, amounts, 'ACTUAL')).toBe(text('OWES').replace(LINE, `By actual cost: everyone pays only their share\n${LINE}`))
+  })
+
+  it('names each group with its amount per head', () => {
+    const amounts = { per_head_paise: 90000, trip_member_groups: [{ id: 'g', name: 'Veg', amount_paise: 50000, member_ids: ['d'], created_at: '2026-12-01T10:00:00Z' }] } as unknown as Partial<TripDetails>
+    expect(text('OWES', false, amounts, 'PER_HEAD')).toContain('\nBy amount per head: Veg ₹500, Everyone else ₹900\n')
   })
 
   it('says nothing about wallet money someone was given, and does not give money back twice', () => {

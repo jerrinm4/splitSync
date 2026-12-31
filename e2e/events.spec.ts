@@ -300,7 +300,7 @@ test('copying makes a group message about what is left or who has paid, and reme
   const who = dialog.getByRole('group', { name: 'Who to include' }).getByRole('button')
   const message = dialog.getByRole('region', { name: 'Message' })
   const copy = () => dialog.getByRole('button', { name: 'Copy', exact: true }).click()
-  await expect(who).toHaveText(['Left to pay 2', 'Gets back 2', 'Everyone 4'])
+  await expect(who).toHaveText(['Left to pay 2', 'Gets back 2', 'Got back 1', 'Has event money 0', 'Everyone 4'])
   await expect(message).toContainText('Neha - ₹1,900 🚨')
   await dialog.getByRole('switch', { name: 'Show paid and share' }).click()
   await expect(message).toContainText('Paid ₹2,000, share ₹3,900')

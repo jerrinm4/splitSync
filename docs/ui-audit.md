@@ -41,7 +41,7 @@ Axe checks use WCAG 2 A/AA, 2.1 A/AA, 2.2 AA and best-practice tags, with no rul
 
 `e2e/drafts.spec.ts` covers the unfinished expense: it is there after leaving, a reload and offline, with its photo; Clear and Undo; a copy beside it; people who are gone; and signing out. It also adds a photo like a person does and focuses every field on every page, because a hidden field once scrolled the whole page out of view.
 
-The window for copying a message (left to pay, gets back, who has paid) is covered in `e2e/events.spec.ts`.
+The window for copying a message (left to pay, gets back, got back, who has paid) is covered in `e2e/events.spec.ts`, and its choices for actual cost and event money in `e2e/cash.spec.ts`.
 
 `e2e/cash.spec.ts` covers money with people: giving, buying and taking back; which money paid (given, own pocket or both, by itself and typed, for one or several payers, after a reload, an edit and offline); Give back; Settle in one step, and when the server refuses half of it; money that someone else received; the spend limit on the event page; and what co-admins and the shared link may see.
 
