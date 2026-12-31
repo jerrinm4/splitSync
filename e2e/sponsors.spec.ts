@@ -93,6 +93,8 @@ test('a sponsor is in no expense, and the wallet they filled pays for it', async
   await page.getByRole('button', { name: 'Save Expense' }).click()
   await expect.poll(() => writes.at(-1)).toMatchObject({ p_title: 'Dinner', p_payment_source: 'TRIP_WALLET', p_split_method: 'EQUAL' })
   expect(shares(writes.at(-1)!)).toEqual(Object.fromEntries(sampleTrip.trip_members.map(member => [member.id, 100000])))
+  // The app goes back to the event first. Another page opened meanwhile would be stopped by that.
+  await expect(page.getByRole('region', { name: 'Wallet and costs' })).toBeVisible()
   await page.goto(members)
   await expect(sponsors(page)).toContainText('Gave ₹10,000')
   await expect(page.getByRole('region', { name: 'Number board' }).getByRole('button', { name: /^To collect/ })).toContainText('₹4,000')

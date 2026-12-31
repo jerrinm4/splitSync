@@ -86,6 +86,8 @@ test('a photo is made small on the device, stays after a reload, and is sent wit
   expect(writes[0]).toMatchObject({ p_title: 'Petrol', p_amount_paise: 45000 })
   expect(writes[0]!.p_receipt_url).toMatch(new RegExp(`^${tripId}/[0-9a-f-]+\\.jpg$`))
   expect(requests.some(request => request === `POST ${String(writes[0]!.p_receipt_url).split('/')[1]}`)).toBe(true)
+  // The app goes back to the event first. Another page opened meanwhile would be stopped by that.
+  await expect(page.getByRole('region', { name: 'Wallet and costs' })).toBeVisible()
   await page.goto(url('/expenses/new'))
   await expect(page.getByLabel('Total Amount')).toHaveValue('')
   await expect(photo(page)).toHaveCount(0)
