@@ -187,7 +187,7 @@ test('shared member and category summaries and activity details are accessible',
   await page.goto('/shared/goa/sample-share-token')
   await page.getByRole('button', { name: /Beachside villa/ }).click()
   await audit(page)
-  await page.getByText(/^Members \(/).click()
+  await page.getByText(/^People \(/).click()
   await audit(page)
   await page.getByRole('button', { name: /Aarav/ }).click()
   await expect(page.getByRole('heading', { name: 'Their share' })).toBeVisible()

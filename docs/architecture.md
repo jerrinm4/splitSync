@@ -50,7 +50,7 @@ A positive balance means money to receive; a negative one means money owed. To s
 
 The money in the wallet is additions minus refunds, paid wallet expenses and money given to people, plus what was taken back. Estimates appear in planning summaries and do not change actual balances. Display rounding does not change stored financial records.
 
-`personWallets` and `inWallet` must give the same answers as `cash_left`, `shared_person_money` and `wallet_in_hand` in the database. `move_cash` and `remove_funds` refuse to use more than is in the wallet, or to take back more than a person has left.
+`personWallets` and `inWallet` must give the same answers as `cash_left`, `shared_overview`, `shared_person_money` and `wallet_in_hand` in the database. `move_cash` and `remove_funds` refuse to use more than is in the wallet, or to take back more than a person has left.
 
 | Button | Saved as |
 | --- | --- |
@@ -66,7 +66,7 @@ The two records of one button are queued together and sent in order. If the serv
 
 `spendLimit` in `src/lib/spend-limit.ts` makes the *Spend limit* card on the event page. The limit is every amount per head, paid or not, plus what sponsors gave. *Actual money now* is the wallet and what people have, the same as *Remaining Balance* in the group message. Without what people paid extra, it is what can be spent now. It always uses the amounts per head, whatever view is chosen, and is hidden for events without them. Estimates are not counted.
 
-An expense that one person paid completely with given money is a wallet expense with an `expense_cash` row and an empty `amount_paise`. Every other mix is a member expense, with one `expense_cash` row for each payer who used given money, holding that part. The app sends the part as `given_paise` in `p_payers`; `buyersOf` gives both parts of each payer, however it was saved. The form asks which money it was only for someone with given money left (`src/lib/paid-with.ts`). `update_expense` keeps the part when `given_paise` is not sent, and the person when `p_cash_member_id` is not sent, which is how older app versions behave. The group message shows only own money. Shared-link visitors can read neither `cash_handovers` nor `expense_cash`. Their balances would be wrong without them, so `shared_person_money()` checks the link and PIN and returns only what each person paid with their own money and what they already got back. `expense_splits` are readable for them only with `trips.share_show_split`; without it the page is a list of the expenses, and nothing on it says what a person has to pay.
+An expense that one person paid completely with given money is a wallet expense with an `expense_cash` row and an empty `amount_paise`. Every other mix is a member expense, with one `expense_cash` row for each payer who used given money, holding that part. The app sends the part as `given_paise` in `p_payers`; `buyersOf` gives both parts of each payer, however it was saved. The form asks which money it was only for someone with given money left (`src/lib/paid-with.ts`). `update_expense` keeps the part when `given_paise` is not sent, and the person when `p_cash_member_id` is not sent, which is how older app versions behave. The group message shows only own money. Shared-link visitors can read neither `cash_handovers` nor `expense_cash`; see [The shared link](#the-shared-link).
 
 A sponsor is a row in `trip_members` with a `sponsor_label`. They only add money to the event wallet: they are in no expense, have no expected amount and are not counted as people. Use `peopleOf` from `src/lib/sponsors.ts` wherever people are counted or chosen. Their money lowers the share of everyone who has one: `spreadSponsorMoney` in `src/lib/cash.ts` splits it equally, never more than a person's costs, and what is not needed stays in the wallet. `costs` is what someone's expenses come to, `sponsored` the part sponsors pay, and `share` what is left. The amount per head people are asked for does not change. `sponsored_parts()` in the database does the same for the shared link, and `pnpm test:db` compares both on random events. Someone who is already in an expense cannot be made a sponsor in the app. If two devices still cause that, the sponsor's card says so, because nobody would pay that share.
 
@@ -79,6 +79,22 @@ A sponsor is a row in `trip_members` with a `sponsor_label`. They only add money
 Expected amounts (`trip_member_groups.amount_paise` and `trips.per_head_paise`) are targets. `src/lib/expected.ts` compares them with what each active member has put in. They never change splits or the wallet, and change what a person owes only in the **Per head** view. A person has one amount: saving a group with an amount takes its people out of other groups with an amount. The app does this, not the database, because offline changes arrive one at a time. If two co-admins still put someone in two such groups, the older group counts. Groups without an amount only pick people for a split and may overlap.
 
 Expense dates are calendar dates. `toDateOnly` and `fromDateOnly` avoid conversion through UTC, which would shift local midnight in some time zones.
+
+## The shared link
+
+Visitors read the event, its expenses and its people under the policies for the link. Everything else comes from `shared_overview()`, which checks the link and PIN itself: what is collected and left, the amount per head of each group, and for each person what they paid with their own money, what they already got back and what their expenses come to. `personWallets` uses those costs when the splits are missing, so the balances are the same as for an admin. `src/tests/shared-overview.ts` works out the same with the code of the app, and `pnpm test:db` compares both on random events.
+
+Three switches in the share window decide what visitors see, and the database keeps back the rest:
+
+| Column of `trips` | At first | When it is off |
+| --- | --- | --- |
+| `share_show_people` | on | No people in `shared_overview()`, and `fund_transactions` cannot be read |
+| `share_show_per_head` | on | No groups in `shared_overview()` |
+| `share_show_split` | off | `expense_splits` cannot be read, and expenses and people do not open |
+
+Visitors always see who paid an expense. They can also always read the row of the event, so `trips.per_head_paise`, the amount asked from everyone outside a group, is hidden on the page but not in the API. Amounts of groups are in `trip_member_groups`, which visitors cannot read.
+
+`shared_person_money()` is for apps that were opened before `shared_overview()` existed. On a database without `shared_overview()` the page shows only the totals and the expenses.
 
 ## Writes and concurrency
 

@@ -17,6 +17,7 @@ import { useResyncExpenses } from '@/features/expenses/hooks/useExpenses'
 import { useTrip, useUpdateTrip } from '@/features/trips/hooks/useTrip'
 import { useTripAccess } from '@/features/trips/hooks/useTripAccess'
 import { useToast } from '@/hooks/use-toast'
+import { sharedText } from '@/lib/share'
 import { eventKind } from '@/lib/event-kinds'
 import { createTripBackup, downloadFile, exportFilename } from '@/lib/export'
 import { recalculateAllTripSplits, type RoundingMode } from '@/lib/money'
@@ -77,7 +78,7 @@ export default function TripSettingsPage() {
       </SettingsSection>
 
       <SettingsSection icon={Share2} title="Sharing and payments">
-        <SettingsRow title="Shared link" help={trip.share_enabled ? `On${trip.share_pin ? ', with a PIN' : ''}. Anyone with the link can see the expenses${trip.share_show_split ? ' and what each person has to pay' : ''}.` : 'Off. Only admins can see this event.'}
+        <SettingsRow title="Shared link" help={trip.share_enabled ? `On${trip.share_pin ? ', with a PIN' : ''}. Anyone with the link can see ${sharedText(trip)}.` : 'Off. Only admins can see this event.'}
           action={<ShareDialog trip={trip}><Button variant="outline" size="sm">{can('sharing') ? 'Manage link' : 'View link'}</Button></ShareDialog>} />
         <UpiSettings trip={trip} isOwner={isOwner} />
       </SettingsSection>

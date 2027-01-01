@@ -12,7 +12,7 @@
       (function () {
         var mode, color
         try { mode = localStorage.getItem('app-theme'); color = localStorage.getItem('app-theme-color') } catch (e) { /* Storage is blocked. */ }
-        if (!mode) mode = /^\/(shared|p)\//.test(location.pathname) ? 'light' : 'dark'
+        if (!mode) mode = 'dark'
         var dark = mode === 'system' ? matchMedia('(prefers-color-scheme: dark)').matches : mode === 'dark'
         var root = document.documentElement
         root.classList.add(dark ? 'dark' : 'light')

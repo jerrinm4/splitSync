@@ -12,6 +12,12 @@ import { useToast } from '@/hooks/use-toast'
 import { copyText, shareText, shareUrl } from '@/lib/share'
 import type { Trip, TripDetails } from '@/types/trip'
 
+const SHOWN = [
+  { key: 'share_show_people', label: 'People', help: 'What each person paid, and what they owe or get back.' },
+  { key: 'share_show_per_head', label: 'Amount per head', help: 'For each group, when they are different.' },
+  { key: 'share_show_split', label: 'Split of every expense', help: 'Who shares each expense, and how much.' },
+] as const
+
 export function ShareDialog({ trip, children }: { trip: TripDetails; children: ReactNode }) {
   const canChange = useTripAccess(trip).can('sharing')
   const updateTrip = useUpdateTrip()
@@ -35,7 +41,7 @@ export function ShareDialog({ trip, children }: { trip: TripDetails; children: R
         <DialogHeader>
           <DialogTitle>Share event</DialogTitle>
           <DialogDescription>
-            Anyone with this link can view the expenses of <strong>{trip.name}</strong>{trip.share_show_split ? ' and what each person has to pay' : ', but not what each person has to pay'}. Receipt images are available only to the owner and admins. Your UPI payment link is managed separately.
+            Anyone with this link can see the expenses of <strong>{trip.name}</strong>, and what is collected, spent and left. Receipt images are only for the owner and admins. Your UPI payment link is managed separately.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-5">
@@ -52,15 +58,20 @@ export function ShareDialog({ trip, children }: { trip: TripDetails; children: R
           </div>
 
           {trip.share_enabled && trip.share_token && <>
-            {/* A server without this update does not know it yet, and then the page shows no split. */}
-            {trip.share_show_split !== undefined && <div className="flex items-center justify-between gap-4 rounded-xl border border-border p-4">
-              <div>
-                <Label htmlFor="share_show_split" className="font-semibold">Show the split</Label>
-                <p id="share-split-help" className="mt-0.5 text-sm text-muted-foreground">{trip.share_show_split ? "On: everyone's share shows too, and what they have to pay or get back." : 'Off: only the expenses show.'}</p>
-              </div>
-              <Switch id="share_show_split" checked={!!trip.share_show_split} aria-describedby="share-split-help" disabled={!canChange || updateTrip.isPending || !online}
-                onCheckedChange={share_show_split => { void change({ share_show_split }, 'Sharing was not updated') }} />
-            </div>}
+            {/* A server without an update does not know its switch yet. */}
+            {SHOWN.some(({ key }) => trip[key] !== undefined) && <fieldset className="divide-y divide-border rounded-xl border border-border px-4">
+              <legend className="sr-only">What the link also shows</legend>
+              {SHOWN.filter(({ key }) => trip[key] !== undefined).map(({ key, label, help }) => (
+                <div key={key} className="flex items-center justify-between gap-4 py-3">
+                  <div>
+                    <Label htmlFor={key} className="font-semibold">{label}</Label>
+                    <p id={`${key}-help`} className="mt-0.5 text-sm text-muted-foreground">{help}</p>
+                  </div>
+                  <Switch id={key} checked={!!trip[key]} aria-describedby={`${key}-help`} disabled={!canChange || updateTrip.isPending || !online}
+                    onCheckedChange={checked => { void change({ [key]: checked }, 'Sharing was not updated') }} />
+                </div>
+              ))}
+            </fieldset>}
             <div className="flex items-center gap-2">
               <Input aria-label="Share link" readOnly value={link} onFocus={event => event.target.select()} className="font-mono text-muted-foreground" />
               <Button className="shrink-0" onClick={async () => { if (await copyText(link, 'Copy this link to share:')) toast({ title: 'Link copied to clipboard' }) }}>Copy</Button>

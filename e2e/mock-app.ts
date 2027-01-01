@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import type { Page } from '@playwright/test'
 import { personWallets } from '../src/lib/cash'
+import { sharedOverview } from '../src/tests/shared-overview'
 import { ownerId, sampleTrip } from './fixtures'
 import type { PayerShare, TripDetails, UpiSettings } from '../src/types/trip'
 
@@ -108,6 +109,11 @@ export async function setup(page: Page, signedIn = true, options: { theme?: stri
     }))
     else if (url.pathname.endsWith('/rpc/get_trip_admins')) result = admins
     // Like the real server: only the people who were given money, and not how much they still have to spend or return.
+    else if (url.pathname.endsWith('/rpc/shared_overview')) {
+      // A database without the last update does not know it.
+      if (trip.share_show_people === undefined) { await route.fulfill({ status: 404, json: { code: 'PGRST202', message: 'Could not find the function public.shared_overview' } }); return }
+      result = sharedOverview(trip)
+    }
     else if (url.pathname.endsWith('/rpc/shared_person_money')) result = Object.entries(personWallets(trip))
       .filter(([id]) => trip.cash_handovers!.some(handover => handover.member_id === id) || trip.expenses.some(expense => expense.cash_member_id === id || expense.expense_payers.some(payer => payer.member_id === id && payer.given_paise)))
       .map(([member_id, wallet]) => ({ member_id, own_paid_paise: wallet.own, kept_paise: Math.min(wallet.inHand, Math.max(wallet.balance, 0)) }))
@@ -208,7 +214,7 @@ export async function setup(page: Page, signedIn = true, options: { theme?: stri
       const event = result as TripDetails
       // The shared page does not ask for it, and would not get it.
       result = url.searchParams.has('share_token')
-        ? { ...event, cash_handovers: undefined, expenses: event.expenses.map(({ cash_member_id: _hidden, ...expense }) => ({ ...expense, expense_splits: event.share_show_split ? expense.expense_splits : [], expense_payers: withoutGiven(expense.expense_payers) })) }
+        ? { ...event, cash_handovers: undefined, trip_member_groups: undefined, fund_transactions: event.share_show_people === false ? [] : event.fund_transactions, expenses: event.expenses.map(({ cash_member_id: _hidden, ...expense }) => ({ ...expense, expense_splits: event.share_show_split ? expense.expense_splits : [], expense_payers: withoutGiven(expense.expense_payers) })) }
         : { ...event, expenses: event.expenses.map(({ cash_member_id, ...expense }) => ({
             ...expense, expense_payers: withoutGiven(expense.expense_payers),
             expense_cash: cash_member_id ? [{ member_id: cash_member_id, amount_paise: null }] : expense.expense_payers.filter(payer => payer.given_paise).map(payer => ({ member_id: payer.member_id, amount_paise: payer.given_paise })),

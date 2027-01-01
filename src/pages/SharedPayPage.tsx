@@ -26,7 +26,7 @@ export default function SharedPayPage() {
   const shareToken = longToken || lookup.data || ''
   const link = useSharedLink(shareToken)
   const payment = useSharedPayment(link.token, link.pin)
-  useTheme('light')
+  useTheme()
 
   if (!longToken) {
     if (direct.data) {

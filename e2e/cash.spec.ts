@@ -581,7 +581,6 @@ test('an event where nobody holds money looks the same as before', async ({ page
 test('the shared link never asks for or shows who has money to spend', async ({ page }) => {
   const { trip } = await wallet(page, [handover('GIVE', 700000)])
   trip.expenses = [{ ...sampleTrip.expenses[1]!, cash_member_id: maya }]
-  trip.share_show_split = true
   const asked: string[] = []
   page.on('request', request => { if (request.url().includes('/rest/v1/')) asked.push(decodeURIComponent(request.url())) })
   await page.goto('/shared/goa/sample-share-token')
@@ -590,8 +589,7 @@ test('the shared link never asks for or shows who has money to spend', async ({ 
   expect(asked.join('\n')).not.toContain('cash')
   await expect(page.getByText(/With people|in hand|In the wallet/)).toHaveCount(0)
   // Aarav put in ₹10,000 and ₹2,400 was spent. How much of the rest is with Maya is not said.
-  await expect(page.getByText('Money left')).toBeVisible()
-  await expect(page.getByText('₹7,600')).toBeVisible()
-  await page.getByText('Members (4)').click()
-  await expect(page.getByRole('button', { name: /^Maya/ })).toContainText('Owes₹600')
+  await expect(page.getByRole('region', { name: 'Totals' })).toContainText('Collected₹10,000Spent₹2,400Left₹7,600')
+  await page.getByText('People (4)').click()
+  await expect(page.getByRole('region', { name: 'People' }).getByRole('listitem').filter({ hasText: 'Maya' })).toContainText('Owes₹600')
 })

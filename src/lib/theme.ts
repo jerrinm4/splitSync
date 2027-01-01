@@ -23,10 +23,10 @@ system?.addEventListener('change', event => change({ systemDark: event.matches }
 
 const subscribe = (notify: () => void) => { listeners.add(notify); return () => { listeners.delete(notify) } }
 
-/** Until someone chooses, the app is dark and shared pages are light. Nothing is stored before that choice, so opening a shared link does not change the app. */
-export function useTheme(fallback: ThemeMode = 'dark') {
+/** Until someone chooses, every page is dark. */
+export function useTheme() {
   const current = useSyncExternalStore(subscribe, () => theme)
-  const mode = current.mode ?? fallback
+  const mode = current.mode ?? 'dark'
   const isDark = mode === 'system' ? current.systemDark : mode === 'dark'
 
   useEffect(() => {

@@ -214,11 +214,13 @@ test('a server without the update has no close button, and the sheet still works
   const { trip } = await end(page)
   delete trip.closed_at
   delete trip.share_show_split
+  delete trip.share_show_people
+  delete trip.share_show_per_head
   await page.goto(closing)
   await expect(region(page, 'Result')).toContainText('Everything adds up.')
   await expect(page.getByRole('button', { name: 'Close event' })).toHaveCount(0)
   await page.goto(`/trips/${tripId}`)
   await page.getByRole('button', { name: 'Share', exact: true }).click()
   await expect(page.getByRole('switch', { name: 'Shared link' })).toBeVisible()
-  await expect(page.getByRole('switch', { name: 'Show the split' })).toHaveCount(0)
+  await expect(page.getByRole('switch', { name: 'Split of every expense' })).toHaveCount(0)
 })

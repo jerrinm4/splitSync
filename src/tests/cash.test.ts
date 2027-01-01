@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { sharedOverview } from './shared-overview'
 import { expenseFields, currentFields, type ExpenseInput } from '../features/expenses/hooks/useExpenses'
 import { withCashHolders } from '../features/trips/hooks/useTrip'
 import { inWallet, moneyLeft, personWallets } from '../lib/cash'
@@ -123,6 +124,15 @@ describe('the money of one person', () => {
     const page = event(undefined, full.expenses, { person_money: [{ member_id: 'rahul', own_paid_paise: 55000, kept_paise: 0 }] })
     expect(rahul(page).balance).toBe(rahul(full).balance)
     expect(moneyLeft(page)).toBe(inWallet(full))
+  })
+
+  it('gives the shared page the same balances without how the expenses are split', () => {
+    const full = event([give('rahul', 300000)], [asHolder('Food', 355000, 'rahul', share), fromWallet('Hall', 90000, share)])
+    const { collected, left, people } = sharedOverview(full)
+    const hidden = event(undefined, full.expenses.map(expense => ({ ...expense, expense_splits: [] })), { person_money: people! })
+    for (const { id } of full.trip_members) expect(personWallets(hidden)[id]!.balance).toBe(personWallets(full)[id]!.balance)
+    expect(collected - left).toBe(445000)
+    expect(left).toBe(inWallet(full))
   })
 })
 

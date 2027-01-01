@@ -349,6 +349,7 @@ try {
     'change link and PIN': row("UPDATE trips SET share_token = 'new', share_pin = '1' WHERE id = $1", [event]),
     'close the event': row('UPDATE trips SET closed_at = now() WHERE id = $1', [event]),
     'show the split on the shared link': row('UPDATE trips SET share_show_split = true WHERE id = $1', [event]),
+    'hide people on the shared link': row('UPDATE trips SET share_show_people = false WHERE id = $1', [event]), 'hide the amount per head there': row('UPDATE trips SET share_show_per_head = false WHERE id = $1', [event]),
     'add receipt': row("INSERT INTO storage.objects (bucket_id, name) VALUES ('receipts', $1)", [`${event}/new.png`]),
     'delete receipt': row("DELETE FROM storage.objects WHERE name = $1", [`${event}/old.png`]),
     'invent expense history': row("INSERT INTO audit_logs (trip_id, actor_user_id, entity_type, entity_id, action) VALUES ($1, $2, 'EXPENSE', $1, 'UPDATE')", [event, admin]),
@@ -368,7 +369,7 @@ try {
     'change whose money paid': ['expenses.edit'], 'give money directly': ['wallet.withdraw'], 'clear whose money paid directly': ['expenses.edit'],
     'add group': ['members.add'], 'edit group': ['members.edit'], 'delete group': ['members.delete'], 'delete wallet entry': [],
     'rename event': ['settings'], 'change rounding': ['settings'], 'turn sharing off': ['sharing'], 'change link and PIN': ['sharing'],
-    'close the event': ['settings'], 'show the split on the shared link': ['sharing'],
+    'close the event': ['settings'], 'show the split on the shared link': ['sharing'], 'hide people on the shared link': ['sharing'], 'hide the amount per head there': ['sharing'],
     'add receipt': ['expenses.add', 'expenses.edit', 'expenses.edit_own'], 'delete receipt': ['expenses.edit'],
     'invent expense history': ['expenses.add', 'expenses.edit', 'expenses.edit_own'], 'invent member history': [],
     'raise own access': [], 'add a co-admin': [], 'remove a co-admin': [], 'delete event': [],
@@ -467,6 +468,34 @@ try {
   assert.deepEqual(await visitorAfter(withPin), [], 'a missing PIN gets nothing')
   assert.deepEqual(await visitorAfter(withPin, { 'x-share-token': 'preset-token', 'x-share-pin': '9999' }), [], 'a wrong PIN gets nothing')
   assert.deepEqual(await visitorAfter(withPin, { 'x-share-token': 'preset-token', 'x-share-pin': '1234' }), [[asha, 2000, 900]])
+
+  // The overview for the shared page. What an admin hides is not sent at all.
+  const overviewAfter = async (changes, headers = { 'x-share-token': 'preset-token' }) => {
+    await db.exec('BEGIN')
+    try {
+      await db.exec('RESET ROLE')
+      for (const [text, ...values] of changes) await db.query(text, values)
+      await login('', 'anon', headers)
+      const { overview } = (await db.query('SELECT shared_overview() AS overview')).rows[0]
+      const rows = async table => (await db.query(`SELECT count(*)::int AS n FROM ${table}`)).rows[0].n
+      return { overview, funds: await rows('fund_transactions'), splits: await rows('expense_splits'), money: (await db.query('SELECT * FROM shared_person_money()')).rows.length }
+    } finally { await db.exec('ROLLBACK') }
+  }
+  const shows = (...values) => [['UPDATE trips SET share_show_people = $2, share_show_per_head = $3, share_show_split = $4 WHERE id = $1', event, ...values]]
+  const usual = await overviewAfter(shows(true, true, false))
+  // Asha and Ravi paid 2000 and 100 with their own money and the wallet got 5000. 900 of the given money is Asha's to keep.
+  assert.deepEqual(Object.keys(usual.overview).sort(), ['collected', 'groups', 'left', 'people'])
+  assert.deepEqual(usual.overview.people.find(item => item.member_id === asha), { member_id: asha, own_paid_paise: 2000, kept_paise: 900, costs_paise: 1000 })
+  assert.deepEqual([usual.overview.groups.length > 0, usual.funds > 0, usual.splits, usual.money], [true, true, 0, 1], 'at first people and amounts per head show, and no split')
+  const hidden = await overviewAfter(shows(false, false, false))
+  assert.deepEqual(hidden, { overview: { collected: usual.overview.collected, left: usual.overview.left, people: null, groups: null }, funds: 0, splits: 0, money: 0 }, 'with everything hidden only the totals are left')
+  assert.deepEqual([(await overviewAfter(shows(true, false, false))).overview.groups, (await overviewAfter(shows(false, true, false))).overview.people], [null, null], 'each part is hidden on its own')
+  const onlySplit = await overviewAfter(shows(false, true, true))
+  assert.deepEqual([onlySplit.splits > 0, onlySplit.overview.people, onlySplit.funds], [true, null, 0], 'the split does not show people')
+  for (const headers of [{}, { 'x-share-token': 'wrong' }]) assert.equal((await overviewAfter([], headers)).overview, null, 'without the right link there is no overview')
+  assert.equal((await overviewAfter([['UPDATE trips SET share_enabled = false WHERE id = $1', event]])).overview, null, 'sharing that is off has no overview')
+  const withPinNow = [["UPDATE trips SET share_pin = '1234' WHERE id = $1", event]]
+  assert.deepEqual([(await overviewAfter(withPinNow)).overview, (await overviewAfter(withPinNow, { 'x-share-token': 'preset-token', 'x-share-pin': '1234' })).overview?.left], [null, usual.overview.left], 'and a PIN is checked')
 
   // Sponsors: a person with a label.
   await login(owner)
@@ -616,12 +645,16 @@ try {
 
   // The database and the app must give the same amounts, for any event. Each of these is made by chance, and the same every time.
   const { module: { personWallets } } = await runnerImport('/src/lib/cash.ts', { configFile: false, logLevel: 'error', resolve: { alias: { '@': fileURLToPath(new URL('../src', import.meta.url)) } } })
+  const { module: { sharedOverview } } = await runnerImport('/src/tests/shared-overview.ts', { configFile: false, logLevel: 'error', resolve: { alias: { '@': fileURLToPath(new URL('../src', import.meta.url)) } } })
   let seed = 7
   const random = limit => { seed = (seed * 48271) % 2147483647; return seed % limit }
   const events = 25
   for (let round = 0; round < events; round++) {
     const id = crypto.randomUUID()
-    const people = Array.from({ length: 2 + random(6) }, (_, index) => ({ id: crypto.randomUUID(), name: `P${index}`, sponsor_label: index > 1 && random(3) === 0 ? 'Sponsor' : null }))
+    const people = Array.from({ length: 2 + random(6) }, (_, index) => ({ id: crypto.randomUUID(), name: `P${index}`, sponsor_label: index > 1 && random(3) === 0 ? 'Sponsor' : null, status: random(5) ? 'ACTIVE' : 'INACTIVE' }))
+    // Some groups have no amount, and some people are in two groups.
+    const trip_member_groups = Array.from({ length: random(4) }, (_, index) => ({ id: crypto.randomUUID(), name: `G${index}`, amount_paise: random(3) ? 1000 * (1 + random(5)) : null, member_ids: people.filter(() => random(2)).map(person => person.id), created_at: `2026-12-${20 + random(3)}T10:00:00.000Z` }))
+    const [per_head_paise, closed_at] = [random(2) ? 7000 : null, random(4) ? null : '2027-01-01T18:00:00Z']
     const sharing = people.filter(person => !person.sponsor_label)
     const pick = list => list[random(list.length)].id
     const fund_transactions = Array.from({ length: random(8) }, () => ({ member_id: pick(people), transaction_type: random(5) ? 'ADD' : 'REMOVE', amount_paise: 1 + random(9000), status: random(6) ? 'ACTIVE' : 'VOIDED' }))
@@ -636,8 +669,9 @@ try {
         expense_payers: own ? [{ member_id: member, amount_paise, given_paise }] : [], expense_splits: shares }
     })
     await db.exec('BEGIN')
-    await db.query("INSERT INTO trips (id, owner_id, name) VALUES ($1, $2, 'By chance')", [id, owner])
-    for (const person of people) await db.query('INSERT INTO trip_members (id, trip_id, name, sponsor_label) VALUES ($1, $2, $3, $4)', [person.id, id, person.name, person.sponsor_label])
+    await db.query("INSERT INTO trips (id, owner_id, name, per_head_paise, share_enabled, share_token) VALUES ($1, $2, 'By chance', $3, true, 'by-chance')", [id, owner, per_head_paise])
+    for (const person of people) await db.query('INSERT INTO trip_members (id, trip_id, name, sponsor_label, status) VALUES ($1, $2, $3, $4, $5)', [person.id, id, person.name, person.sponsor_label, person.status])
+    for (const group of trip_member_groups) await db.query('INSERT INTO trip_member_groups (id, trip_id, name, amount_paise, member_ids, created_at) VALUES ($1, $2, $3, $4, $5, $6)', [group.id, id, group.name, group.amount_paise, group.member_ids, group.created_at])
     for (const fund of fund_transactions) await db.query('INSERT INTO fund_transactions (trip_id, member_id, transaction_type, amount_paise, status, idempotency_key, created_by) VALUES ($1, $2, $3, $4, $5, gen_random_uuid(), $6)', [id, fund.member_id, fund.transaction_type, fund.amount_paise, fund.status, owner])
     for (const item of cash_handovers) await db.query('INSERT INTO cash_handovers (trip_id, member_id, type, amount_paise, idempotency_key, created_by) VALUES ($1, $2, $3, $4, gen_random_uuid(), $5)', [id, item.member_id, item.type, item.amount_paise, owner])
     for (const expense of expenses) {
@@ -649,12 +683,18 @@ try {
       if (expense.cash_member_id) await db.query('INSERT INTO expense_cash (expense_id, member_id) VALUES ($1, $2)', [expense.id, expense.cash_member_id])
     }
     const saved = (await db.query('SELECT s.*, COALESCE(p.amount_paise, 0) AS sponsored FROM person_sums($1::uuid) s LEFT JOIN sponsored_parts($1::uuid) p USING (member_id)', [id])).rows
+    await db.query('UPDATE trips SET closed_at = $2 WHERE id = $1', [id, closed_at])
+    await login('', 'anon', { 'x-share-token': 'by-chance' })
+    const shown = (await db.query('SELECT shared_overview() AS overview')).rows[0].overview
     await db.exec('ROLLBACK')
     const wallets = personWallets({ trip_members: people, fund_transactions, cash_handovers, expenses })
     const inApp = people.map(person => { const { own, putIn, costs, sponsored, inHand, over } = wallets[person.id]; return [person.id, inHand - over, own, putIn, costs, sponsored] }).sort()
     assert.deepEqual(saved.map(item => [item.member_id, ...[item.given_left, item.own, item.put_in, item.costs, item.sponsored].map(Number)]).sort(), inApp, `the app and the database agree, event ${round}`)
+    const wanted = sharedOverview({ trip_members: people, trip_member_groups, fund_transactions, cash_handovers, expenses, per_head_paise, closed_at })
+    const byPerson = ({ people, ...rest }) => ({ ...rest, people: [...people].sort((a, b) => a.member_id < b.member_id ? -1 : 1) })
+    assert.deepEqual(byPerson(shown), byPerson(wanted), `the shared page shows what the app works out, event ${round}`)
   }
-  console.log(`Database checks passed: ${migrations.length} migrations; owner/admin writes, idempotency, input validation, stale edits, RLS, PIN sharing, receipt ownership, history protection, wallet refunds, money with people, activity details, paging, UPI access, closed events, sponsor money in ${events} events and ${accessLists.length} co-admin access lists.`)
+  console.log(`Database checks passed: ${migrations.length} migrations; owner/admin writes, idempotency, input validation, stale edits, RLS, PIN sharing, receipt ownership, history protection, wallet refunds, money with people, activity details, paging, UPI access, closed events, the shared overview, sponsor money in ${events} events and ${accessLists.length} co-admin access lists.`)
 } finally {
   await db.close()
 }

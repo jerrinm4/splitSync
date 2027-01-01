@@ -49,6 +49,7 @@ export const activityKind = (log: ActivityLog): ActivityKind =>
     : log.action === 'DELETE' || log.action === 'VOID' ? 'DELETED' : 'CHANGED'
 
 const yesNo = (value: unknown) => value ? 'On' : 'Off'
+const shownText = (value: unknown) => value ? 'Shown' : 'Hidden'
 const text = (value: unknown) => value === null || value === undefined || value === '' ? EMPTY : String(value)
 
 /**
@@ -116,10 +117,10 @@ const OTHER_FIELDS: Record<string, Record<string, [string, (value: any, context:
   GROUP: { name: ['Name', text], amount_paise: ['Amount per head', (value, context) => value ? formatMoney(value, context.currency) : EMPTY], members: ['Members', value => value?.length ? value.join(', ') : EMPTY] },
   TRIP: {
     kind: ['Type', value => eventKind(value).label], name: ['Name', text], note: ['Note', text], start_date: ['Start date', text], end_date: ['End date', text], status: ['Status', text],
-    share_enabled: ['Sharing', yesNo], has_pin: ['Sharing PIN', value => value ? 'Set' : EMPTY], share_show_split: ['Split on the shared link', value => value ? 'Shown' : 'Hidden'],
+    share_enabled: ['Sharing', yesNo], has_pin: ['Sharing PIN', value => value ? 'Set' : EMPTY], share_show_split: ['Split on the shared link', shownText], share_show_people: ['People on the shared link', shownText], share_show_per_head: ['Amount per head on the shared link', shownText],
     rounding_mode: ['Rounding', value => value === 'FLOOR' ? 'Floor' : value === 'CEIL' ? 'Ceil' : 'Keep paise'],
     per_head_paise: ['Amount per person', (value, context) => value ? formatMoney(value, context.currency) : EMPTY],
-    show_estimated_per_head: ['Estimated per head', value => value ? 'Shown' : 'Hidden'], closed_at: ['Event', value => value ? 'Closed' : 'Open'],
+    show_estimated_per_head: ['Estimated per head', shownText], closed_at: ['Event', value => value ? 'Closed' : 'Open'],
   },
   ADMIN: { email: ['Email', text], permissions: ['Access', value => Array.isArray(value) ? describeAccess(value) : EMPTY] },
   UPI: {

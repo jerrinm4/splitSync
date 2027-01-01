@@ -38,7 +38,7 @@ type Event = Pick<TripDetails, 'trip_members' | 'expenses' | 'fund_transactions'
 
 export const NO_MONEY: PersonWallet = { added: 0, takenOut: 0, given: 0, returned: 0, spent: 0, inHand: 0, over: 0, own: 0, putIn: 0, costs: 0, sponsored: 0, share: 0, balance: 0 }
 
-/** The one place where balances are worked out. Every page, file and message uses it. Keep it the same as shared_person_money() and cash_left() in the database. */
+/** The one place where balances are worked out. Every page, file and message uses it. Keep it the same as shared_overview() and cash_left() in the database. */
 export function personWallets(event: Event): Record<string, PersonWallet> {
   const wallets: Record<string, PersonWallet> = Object.fromEntries(event.trip_members.map(({ id }) => [id, { ...NO_MONEY }]))
   const add = (memberId: string, key: 'added' | 'takenOut' | 'given' | 'returned' | 'spent' | 'own' | 'costs', amount: number) => {
@@ -53,7 +53,7 @@ export function personWallets(event: Event): Record<string, PersonWallet> {
     for (const { member_id, given, own } of buyersOf(expense)) { add(member_id, 'spent', given); add(member_id, 'own', own) }
     for (const share of expense.expense_splits || []) add(share.member_id, 'costs', share.amount_paise)
   }
-  // The shared page may not see who was given money, only what that means for a balance.
+  // The shared page may not see who was given money or how expenses are split, only what that means for a balance.
   const known = new Map((event.person_money || []).map(item => [item.member_id, item]))
   for (const [id, wallet] of Object.entries(wallets)) {
     const left = wallet.given - wallet.returned - wallet.spent
@@ -61,6 +61,7 @@ export function personWallets(event: Event): Record<string, PersonWallet> {
     wallet.own = known.get(id)?.own_paid_paise ?? wallet.own + wallet.over
     wallet.inHand = known.get(id)?.kept_paise ?? Math.max(left, 0)
     wallet.putIn = wallet.own + wallet.added - wallet.takenOut
+    wallet.costs = known.get(id)?.costs_paise ?? wallet.costs
   }
   spreadSponsorMoney(event.trip_members, wallets)
   for (const wallet of Object.values(wallets)) {
