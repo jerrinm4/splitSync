@@ -1,13 +1,15 @@
 import { useMemo, useState } from 'react'
 import { useParams } from '@tanstack/react-router'
 import { format } from 'date-fns'
-import { ChevronDown, Receipt } from 'lucide-react'
+import { ChevronDown, Download, Receipt } from 'lucide-react'
 import { CategoryLine } from '@/components/expenses/CategoryLine'
 import { ExpenseDetails } from '@/components/expenses/ExpenseDetails'
 import { ExpenseLine } from '@/components/expenses/ExpenseLine'
+import { ExportMenu } from '@/components/expenses/ExportMenu'
 import { ThemeMenu } from '@/components/layout/ThemeMenu'
 import { MemberLine } from '@/components/members/MemberLine'
 import { SharedLinkStatus } from '@/components/shared/SharedLinkStatus'
+import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Hero, HeroFigures } from '@/components/ui/hero'
 import { Segmented } from '@/components/ui/segmented'
@@ -196,7 +198,13 @@ export default function SharedTripPage() {
           <p className="mt-0.5 text-sm text-muted-foreground">{[dates, countText(members.length)].filter(Boolean).join(' · ')}</p>
           {trip.note && <p className="mt-1 text-sm text-muted-foreground">{trip.note}</p>}
         </div>
-        <ThemeMenu />
+        <div className="flex shrink-0 items-center gap-1">
+          {/* The file has what the page shows, in the same order. */}
+          {expenses.length > 0 && <ExportMenu trip={trip} expenses={sortExpenses(expenses, 'DATE_DESC')} hasShares={showSplit}>
+            <Button variant="ghost" className="max-sm:w-11 max-sm:px-0" aria-label="Export expenses"><Download /> <span className="max-sm:hidden">Export</span></Button>
+          </ExportMenu>}
+          <ThemeMenu />
+        </div>
       </div>
 
       <Hero label="Totals">

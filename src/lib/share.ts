@@ -1,4 +1,5 @@
 import { amountText } from './money'
+import { NO_AMOUNT, type UpiAmount } from './upi'
 import type { Trip } from '@/types/trip'
 
 /** The readable part of a shared address. Only the token opens it. */
@@ -16,9 +17,9 @@ export function sharedText(trip: Pick<Trip, keyof typeof SHOWN>) {
   return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : 'the expenses and their total'
 }
 
-/** A short address for the payment page. The start of the token is enough: `open_pay_link` in the database finds the rest. Without an amount the page asks for the one in the UPI settings. */
-export const payUrl = (shareToken: string, amountPaise?: number) =>
-  `${window.location.origin}/p/${shareToken.replaceAll('-', '').slice(0, 16)}${amountPaise ? `?amount=${amountText(amountPaise)}` : ''}`
+/** A short address for the payment page. The start of the token is enough: `open_pay_link` in the database finds the rest. When it is left out, the page asks for the amount in the UPI settings. */
+export const payUrl = (shareToken: string, amountPaise?: UpiAmount) =>
+  `${window.location.origin}/p/${shareToken.replaceAll('-', '').slice(0, 16)}${amountPaise === undefined ? '' : `?amount=${amountPaise === null ? NO_AMOUNT : amountText(amountPaise)}`}`
 
 /** Returns false when the browser refused, after showing the text so it can be copied by hand. */
 export async function copyText(text: string, label: string): Promise<boolean> {

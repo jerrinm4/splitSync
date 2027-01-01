@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
 import { bought, party } from '../src/tests/closing-event'
 import { ownerId, sampleTrip, tripId } from './fixtures'
 import { setup } from './mock-app'
@@ -59,6 +60,41 @@ test('the shared link shows the totals, the amount per head of each group, the e
   await page.reload()
   await page.getByText('Categories', { exact: true }).click()
   await expect(categories).toContainText('per person')
+})
+
+test('visitors can save the expenses, with each share only when the link shows the split', async ({ page }) => {
+  const { trip } = await visit(page)
+  const menu = page.getByRole('menu')
+  const csv = async () => {
+    const download = page.waitForEvent('download')
+    await menu.getByRole('menuitem', { name: 'CSV for Excel' }).click()
+    return readFile((await (await download).path())!, 'utf8')
+  }
+  await page.getByRole('button', { name: 'Export expenses' }).click()
+  await expect(menu).toContainText('Export 4 expenses')
+  await expect(menu.getByRole('menuitemcheckbox')).toHaveCount(0)
+  const plain = await csv()
+  expect(plain.split('\r\n').map(line => line.split('","')[1])).toEqual(['Description', 'Cake', 'Lights', 'Garden', 'Beer'])
+  expect(plain).not.toMatch(/Shares|Chand/)
+
+  await page.getByRole('button', { name: 'Export expenses' }).click()
+  await menu.getByRole('menuitem', { name: 'PDF report' }).click()
+  const download = page.waitForEvent('download')
+  await page.getByRole('dialog').getByRole('button', { name: 'Download PDF' }).click()
+  const file = await download
+  expect(file.suggestedFilename()).toMatch(/^Party-expenses-.*\.pdf$/)
+  expect((await readFile((await file.path())!)).subarray(0, 5).toString()).toBe('%PDF-')
+
+  trip.share_show_split = true
+  await page.reload()
+  await page.getByRole('button', { name: 'Export expenses' }).click()
+  await menu.getByRole('menuitemcheckbox', { name: "With each person's share" }).click()
+  expect(await csv()).toMatch(/"Shares"[^]*Chand: 465\.63/)
+  // Nothing to save, no button.
+  trip.expenses = []
+  await page.reload()
+  await expect(page.getByText('No expenses yet')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Export expenses' })).toHaveCount(0)
 })
 
 test('with everything hidden only the totals and the expenses are left', async ({ page }) => {

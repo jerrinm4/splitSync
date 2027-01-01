@@ -157,11 +157,12 @@ async function report(trip: TripDetails, title: string, landscape: boolean, opti
   return { cards, paragraph, table, finish }
 }
 
-export async function buildExpensesPDF(trip: TripDetails, expenses: Expense[], options: ReportOptions = {}) {
+/** With each person's share the pages are wide, to make room for one more column. */
+export async function buildExpensesPDF(trip: TripDetails, expenses: Expense[], withShares: boolean, options: ReportOptions = {}) {
   const selected = activeExpenses(expenses)
   const paid = selected.filter(expense => expense.is_paid !== false)
   const estimated = selected.filter(expense => expense.is_paid === false)
-  const pdf = await report(trip, 'Expense report', true, options)
+  const pdf = await report(trip, 'Expense report', withShares, options)
   pdf.cards([
     { label: `Paid expenses (${paid.length})`, amount: sum(paid) },
     { label: `Estimated expenses (${estimated.length})`, amount: sum(estimated) },
@@ -170,14 +171,16 @@ export async function buildExpensesPDF(trip: TripDetails, expenses: Expense[], o
   pdf.paragraph(`${selected.length} of ${activeExpenses(trip.expenses).length} expenses included, in the selected order. Estimates are planned costs and do not affect current balances. Payment sources for estimates are planned.`)
   if (!selected.length) pdf.paragraph('No expenses in this selection.')
   else pdf.table({
-    head: [['Date', 'Expense / category / note', 'Status', 'Amount', 'Paid by / planned source', 'Member shares']],
+    head: [['Date', 'Expense / category / note', 'Status', 'Amount', 'Paid by / planned source', ...(withShares ? ['Member shares'] : [])]],
     body: selected.map(expense => [
       dateLabel(expense.expense_date),
       [expense.title, trip.expense_categories.find(category => category.id === expense.category_id)?.name || 'Uncategorized', expense.note].filter(Boolean).join('\n'),
       expenseStatus(expense), formatPDFMoney(expense.amount_paise, trip.currency), paymentLabel(expense, trip),
-      expense.expense_splits.map(split => `${nameOf(trip.trip_members, split.member_id)}: ${formatPDFMoney(split.amount_paise, trip.currency)}`).join('\n') || 'No shares recorded',
+      ...(withShares ? [expense.expense_splits.map(split => `${nameOf(trip.trip_members, split.member_id)}: ${formatPDFMoney(split.amount_paise, trip.currency)}`).join('\n') || 'No shares recorded'] : []),
     ]),
-    columnStyles: { 0: { cellWidth: 25 }, 1: { cellWidth: 59 }, 2: { cellWidth: 24 }, 3: { cellWidth: 33, halign: 'right' }, 4: { cellWidth: 61 }, 5: { cellWidth: 'auto' } },
+    columnStyles: withShares
+      ? { 0: { cellWidth: 25 }, 1: { cellWidth: 59 }, 2: { cellWidth: 24 }, 3: { cellWidth: 33, halign: 'right' }, 4: { cellWidth: 61 }, 5: { cellWidth: 'auto' } }
+      : { 0: { cellWidth: 25 }, 1: { cellWidth: 'auto' }, 2: { cellWidth: 23 }, 3: { cellWidth: 32, halign: 'right' }, 4: { cellWidth: 48 } },
   })
   return pdf.finish()
 }
@@ -329,8 +332,8 @@ export async function exportClosingPDF(trip: TripDetails) {
   doc.save(exportFilename(`${trip.name}-closing`, 'pdf'))
 }
 
-export async function exportExpensesPDF(trip: TripDetails, expenses: Expense[]) {
-  const doc = await buildExpensesPDF(trip, expenses)
+export async function exportExpensesPDF(trip: TripDetails, expenses: Expense[], withShares: boolean) {
+  const doc = await buildExpensesPDF(trip, expenses, withShares)
   doc.save(exportFilename(`${trip.name}-expenses`, 'pdf'))
 }
 

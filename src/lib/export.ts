@@ -9,9 +9,10 @@ function csvCell(value: string | number): string {
   return `"${text.replaceAll('"', '""')}"`
 }
 
-export function expensesToCsv(trip: TripDetails, expenses: Expense[]): string {
+/** `withShares` adds what each person pays of every expense. */
+export function expensesToCsv(trip: TripDetails, expenses: Expense[], withShares: boolean): string {
   const memberName = (id: string | null) => trip.trip_members.find(member => member.id === id)?.name || 'Unknown member'
-  const rows: (string | number)[][] = [['Date', 'Description', 'Amount', 'Currency', 'Status', 'Category', 'Paid by', 'Shares', 'Note']]
+  const rows: (string | number)[][] = [['Date', 'Description', 'Amount', 'Currency', 'Status', 'Category', 'Paid by', ...(withShares ? ['Shares'] : []), 'Note']]
   for (const expense of expenses) {
     const payers = buyersOf(expense).map(payer => `${memberName(payer.member_id)}: ${(payer.amount_paise / 100).toFixed(2)}${payer.given ? ` (given money ${(payer.given / 100).toFixed(2)})` : ''}`).join('; ')
     rows.push([
@@ -19,7 +20,7 @@ export function expensesToCsv(trip: TripDetails, expenses: Expense[]): string {
       expense.is_paid === false ? 'Estimated' : 'Paid',
       trip.expense_categories.find(category => category.id === expense.category_id)?.name || 'Uncategorized',
       payers || (expense.payment_source === 'TRIP_WALLET' ? 'Shared wallet' : 'Unknown member'),
-      (expense.expense_splits || []).map(split => `${memberName(split.member_id)}: ${(split.amount_paise / 100).toFixed(2)}`).join('; '),
+      ...(withShares ? [(expense.expense_splits || []).map(split => `${memberName(split.member_id)}: ${(split.amount_paise / 100).toFixed(2)}`).join('; ')] : []),
       expense.note || '',
     ])
   }

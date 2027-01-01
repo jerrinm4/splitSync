@@ -149,7 +149,7 @@ test('each group with its own amount has its own QR code and link, and any other
     await dialog.getByRole('button', { name: 'Copy link' }).click()
     return page.evaluate(() => { const { copied } = window as unknown as { copied: string }; const { pathname, search } = new URL(copied); return pathname + search })
   }
-  await expect(amounts).toHaveText(['₹2,000', 'With alcohol', 'Without alcohol', 'Custom'])
+  await expect(amounts).toHaveText(['₹2,000', 'With alcohol', 'Without alcohol', 'No amount', 'Custom'])
   await expect(picture).toHaveAccessibleName('UPI QR code to pay ₹2,000 to Maya')
   expect(await link()).toBe('/p/pay0token0123456')
   await audit(page)
@@ -166,7 +166,15 @@ test('each group with its own amount has its own QR code and link, and any other
   await expect(picture).toHaveAccessibleName('UPI QR code to pay ₹1,200 to Maya')
   expect(await link()).toBe('/p/pay0token0123456?amount=1200')
 
+  // One without an amount, for people to type it themselves.
   await amounts.nth(3).click()
+  await expect(picture).toHaveAccessibleName('UPI QR code to pay any amount to Maya')
+  expect(await link()).toBe('/p/pay0token0123456?amount=any')
+  const [open] = await Promise.all([page.waitForEvent('download'), dialog.getByRole('button', { name: 'Download' }).click()])
+  expect(open.suggestedFilename()).toMatch(/^Goa-Long-weekend-No-amount-UPI-QR-.+\.png$/)
+  await audit(page)
+
+  await amounts.nth(4).click()
   await expect(dialog.getByRole('button', { name: 'Copy link' })).toBeDisabled()
   const typed = dialog.getByLabel('Any amount (₹)')
   await typed.fill('0')
