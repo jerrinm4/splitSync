@@ -60,7 +60,7 @@ export function useTrip(tripId: string) {
   return { data, isLoading: !data && query.isLoading, error: data ? null : query.error, refetch: query.refetch }
 }
 
-const SHARING_FIELDS = ['share_enabled', 'share_token', 'share_pin', 'share_show_split']
+const SHARING_FIELDS = ['share_enabled', 'share_token', 'share_pin', 'share_show_split', 'share_show_people', 'share_show_per_head']
 
 export function useUpdateTrip() {
   const queryClient = useQueryClient()

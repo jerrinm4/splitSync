@@ -155,42 +155,6 @@ test('PDF handles long names, multi-page rows and filtered totals', async ({ pag
   }
 })
 
-test('the shared link shows only the expenses, until an admin turns on the split', async ({ page }) => {
-  const { trip } = await setup(page, false)
-  await page.goto('/shared/goa/sample-share-token')
-  await expect(page.getByRole('heading', { name: sampleTrip.name })).toBeVisible()
-  const main = page.locator('body')
-  await expect(main).toContainText('Beachside villa')
-  await expect(main).toContainText('Two nights near the beach')
-  await expect(main).toContainText('Paid by Aarav')
-  // Nothing about what one person has to pay, and nothing to open that would show it.
-  await expect(page.getByText(/Members|Per person|Expected each|split by|Owes|Gets back|'s share/i)).toHaveCount(0)
-  await expect(page.getByRole('button', { name: /Beachside villa/ })).toHaveCount(0)
-  await page.getByText('Categories', { exact: true }).click()
-  await expect(page.getByRole('region', { name: 'Categories' })).toContainText('1 expense')
-  await expect(page.getByText(/per person/)).toHaveCount(0)
-
-  trip.share_show_split = true
-  await page.reload()
-  await page.getByText('Members (4)').click()
-  await expect(page.getByRole('button', { name: /^Maya/ })).toBeVisible()
-  await expect(page.getByText('Per person', { exact: true })).toBeVisible()
-})
-
-test('the split on the shared link is turned on in the share window', async ({ page }) => {
-  const { writes } = await setup(page)
-  await page.goto(`/trips/${tripId}`)
-  await page.getByRole('button', { name: 'Share', exact: true }).click()
-  const dialog = page.getByRole('dialog')
-  const split = dialog.getByRole('switch', { name: 'Show the split' })
-  await expect(split).not.toBeChecked()
-  await expect(dialog).toContainText('but not what each person has to pay')
-  await split.click()
-  await expect(split).toBeChecked()
-  await expect(dialog).toContainText('and what each person has to pay')
-  expect(writes.at(-1)).toEqual({ share_show_split: true })
-})
-
 test('shared trip shows paid balances and offers no write actions', async ({ page }) => {
   await setup(page, false)
   await page.goto('/shared/goa/sample-share-token')

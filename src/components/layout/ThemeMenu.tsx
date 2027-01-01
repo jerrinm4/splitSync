@@ -8,8 +8,8 @@ const MODES: { value: ThemeMode; label: string; icon: typeof Sun }[] = [
 ]
 const COLORS: { value: ThemeColor; label: string; dot: string }[] = [{ value: 'default', label: 'Purple', dot: '#7c5cf0' }, { value: 'yellow', label: 'Yellow', dot: '#f0b90b' }]
 
-export function ThemeMenu({ fallback }: { fallback?: ThemeMode }) {
-  const { mode, color, setMode, setColor } = useTheme(fallback)
+export function ThemeMenu() {
+  const { mode, color, setMode, setColor } = useTheme()
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label="Theme and colour"><Palette /></Button></DropdownMenuTrigger>

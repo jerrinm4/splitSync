@@ -23,7 +23,7 @@ export type CashHandover = {
   occurred_at: string; created_at: string; created_by: string; idempotency_key: string
 } & Pending
 export type MemberGroup = Row<'trip_member_groups'> & { /** What each person in it should pay. Empty when it is only used to pick people. */ amount_paise?: number | null }
-export type Trip = Row<'trips'> & { kind?: EventKind; /** What everyone outside a group with an amount should pay. */ per_head_paise?: number | null; show_estimated_per_head?: boolean; rounding_mode?: 'PAISE' | 'FLOOR' | 'CEIL'; /** When an admin closed the event. Nothing that changes a share can be saved after that, until it is opened again. */ closed_at?: string | null; /** The shared link also shows each person's share and balance. Off: only the expenses. */ share_show_split?: boolean } & /** The event itself is not on the server yet. */ Pending
+export type Trip = Row<'trips'> & { kind?: EventKind; /** What everyone outside a group with an amount should pay. */ per_head_paise?: number | null; show_estimated_per_head?: boolean; rounding_mode?: 'PAISE' | 'FLOOR' | 'CEIL'; /** When an admin closed the event. Nothing that changes a share can be saved after that, until it is opened again. */ closed_at?: string | null; /** The shared link also shows who shares each expense, and how much. */ share_show_split?: boolean; /** What each person paid, and what they owe or get back. Missing when the database does not know it yet. */ share_show_people?: boolean; share_show_per_head?: boolean } & /** The event itself is not on the server yet. */ Pending
 export type TripDetails = Trip & {
   /** Missing on copies saved before co-admin permissions existed. */
   trip_admins?: { user_id: string; permissions?: string[] }[]
@@ -34,8 +34,19 @@ export type TripDetails = Trip & {
   fund_transactions: FundTransaction[]
   /** Missing on the shared page, and on copies saved before money could be given to people. */
   cash_handovers?: CashHandover[]
-  /** Only on the shared page, for the people who were given money. See shared_person_money() in the database. */
-  person_money?: { member_id: string; own_paid_paise: number; kept_paise: number }[]
+  /** Only on the shared page: results it cannot work out, because it is not told who was given money and how expenses are split. */
+  person_money?: PersonMoney[]
+  /** Only on the shared page. Missing while the database does not have shared_overview() yet. */
+  overview?: SharedOverview
+}
+export interface PersonMoney { member_id: string; own_paid_paise: number; kept_paise: number; /** Their part of every expense they are in. */ costs_paise?: number }
+/** What shared_overview() in the database answers. Groups and people are null when an admin hides them. */
+export interface SharedOverview {
+  collected: number
+  left: number
+  /** People with the same amount per head. No name means everyone outside the groups, and no share that there are no costs yet. */
+  groups: { name: string | null; people: number; asked: number | null; share: number | null; lowest: number | null; highest: number | null }[] | null
+  people: PersonMoney[] | null
 }
 export interface UpiSettings {
   trip_id: string

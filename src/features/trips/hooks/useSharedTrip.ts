@@ -31,7 +31,7 @@ export function useSharedTrip(shareToken: string, sharePin?: string) {
     queryFn: async () => {
       const client = sharedClient(shareHeaders(shareToken, sharePin))
       // The function answers with nothing for a wrong link or PIN, and then the event itself is refused.
-      const [{ data, error }, { data: person_money, error: moneyError }] = await Promise.all([client
+      const [{ data, error }, { data: overview, error: overviewError }] = await Promise.all([client
         .from('trips')
         .select(`
           *,
@@ -45,9 +45,14 @@ export function useSharedTrip(shareToken: string, sharePin?: string) {
           fund_transactions (*)
         `)
         .eq('share_token', shareToken)
-        .single(), client.rpc('shared_person_money')])
+        .single(), client.rpc('shared_overview')])
 
-      if (error || moneyError) throw error || moneyError
+      if (error) throw error
+      if (!overviewError) return { ...data, overview, person_money: overview?.people || [] } as TripDetails
+      // A database without the last update does not have it yet. The page then shows only the expenses and their totals.
+      if (overviewError.code !== 'PGRST202') throw overviewError
+      const { data: person_money, error: moneyError } = await client.rpc('shared_person_money')
+      if (moneyError) throw moneyError
       return { ...data, person_money: person_money || [] } as TripDetails
     },
     enabled: !!shareToken

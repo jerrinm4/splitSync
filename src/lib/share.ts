@@ -8,6 +8,14 @@ export function shareUrl({ name, share_token }: Pick<Trip, 'name' | 'share_token
   return `${window.location.origin}/shared/${encodeURIComponent(linkName(name))}/${share_token}`
 }
 
+const SHOWN = { share_show_people: 'what each person paid and owes', share_show_per_head: 'the amount per head', share_show_split: 'how each expense is split' }
+
+/** What visitors of the shared link see, in words. */
+export function sharedText(trip: Pick<Trip, keyof typeof SHOWN>) {
+  const parts = ['the expenses', ...(Object.keys(SHOWN) as (keyof typeof SHOWN)[]).filter(key => trip[key]).map(key => SHOWN[key])]
+  return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : 'the expenses and their total'
+}
+
 /** A short address for the payment page. The start of the token is enough: `open_pay_link` in the database finds the rest. Without an amount the page asks for the one in the UPI settings. */
 export const payUrl = (shareToken: string, amountPaise?: number) =>
   `${window.location.origin}/p/${shareToken.replaceAll('-', '').slice(0, 16)}${amountPaise ? `?amount=${amountText(amountPaise)}` : ''}`
