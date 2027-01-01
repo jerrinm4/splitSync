@@ -126,8 +126,9 @@ test('PDF handles long names, multi-page rows and filtered totals', async ({ pag
     trip.name = 'A long weekend with friends along the beautiful Konkan coast and beyond'
     trip.trip_members[0]!.name = 'Alexandra Marie Fernández-Silva'
     const expenses = Array.from({ length: 35 }, (_, index) => ({ ...trip.expenses[0]!, id: `test-${index}`, title: `Expense ${index + 1}: shared beachside accommodation`, note: 'A detailed note for the group. '.repeat(20) }))
-    const doc = await buildExpensesPDF({ ...trip, expenses }, expenses)
-    const filtered = await buildExpensesPDF(trip, [trip.expenses[1]!])
+    const doc = await buildExpensesPDF({ ...trip, expenses }, expenses, true)
+    const plain = await buildExpensesPDF({ ...trip, expenses }, expenses, false)
+    const filtered = await buildExpensesPDF(trip, [trip.expenses[1]!], true)
     // Include an expense paid by this member even when none of its cost is assigned to them.
     const payerOnly = { ...trip.expenses[0]!, expense_splits: trip.expenses[0]!.expense_splits.slice(1) }
     const statement = await buildMemberPDF({ ...trip, expenses: [payerOnly], fund_transactions: [] }, trip.trip_members[0]!, 'ACTUAL')
@@ -139,12 +140,14 @@ test('PDF handles long names, multi-page rows and filtered totals', async ({ pag
     }, trip.trip_members[0]!, 'ACTUAL')
     return {
       given: holder.lastAutoTable.body.map((row: { cells: Record<string, { text: string[] }> }) => [2, 3].map(cell => row.cells[cell]!.text.join(' '))),
+      columns: [doc, plain].map(file => file.lastAutoTable.columns.length), plain: plain.output('datauristring').split(',')[1],
       pages: doc.getNumberOfPages(), report: doc.output('datauristring').split(',')[1],
       rows: filtered.lastAutoTable.body.map((row: { cells: Record<string, { text: string[] }> }) => row.cells[1]!.text.join(' ')),
       memberRows: statement.lastAutoTable.body.length,
     }
   }, structuredClone(sampleTrip))
   expect(result.pages).toBeGreaterThan(2)
+  expect(result.columns).toEqual([6, 5])
   expect(result.rows).toHaveLength(1)
   expect(result.rows[0]).toContain('Sunset dinner')
   expect(result.memberRows).toBe(1)
@@ -152,6 +155,7 @@ test('PDF handles long names, multi-page rows and filtered totals', async ({ pag
   if (process.env.CAPTURE_PDFS) {
     await mkdir('tmp/pdfs', { recursive: true })
     await writeFile('tmp/pdfs/stress.pdf', Buffer.from(result.report, 'base64'))
+    await writeFile('tmp/pdfs/stress-without-shares.pdf', Buffer.from(result.plain, 'base64'))
   }
 })
 

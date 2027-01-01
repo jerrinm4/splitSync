@@ -189,6 +189,20 @@ test('visitors change the amount only for themselves, and only when allowed', as
   await expect(edit).toHaveCount(0)
 })
 
+test('a payment link without an amount lets people type it in their UPI app', async ({ page }) => {
+  await setup(page, false, { upi: { ...upi, allow_amount_edit: true } })
+  await page.setViewportSize({ width: 320, height: 740 })
+  await page.goto('/p/pay0token0123456?amount=any')
+  await expect(page.getByRole('heading', { name: 'Pay Maya', exact: true })).toBeVisible()
+  await expect(page.getByText('Enter the amount in your UPI app.')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Pay with UPI app' })).toHaveAttribute('href', 'upi://pay?pa=maya.trip@okbank&pn=Maya&cu=INR&tn=Goa%20advance')
+  await expect(page.getByRole('img', { name: 'UPI QR code to pay any amount to Maya' })).toBeVisible()
+  await expect(page.getByText('Scan, then enter the amount')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Edit amount' })).toHaveCount(0)
+  await expect(page.getByText('₹')).toHaveCount(0)
+  await audit(page)
+})
+
 test('the shared expenses page shows nothing about paying', async ({ page }) => {
   await setup(page, false, { upi })
   const asked: string[] = []

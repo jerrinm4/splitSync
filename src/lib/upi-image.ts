@@ -1,10 +1,10 @@
-import { formatUpiAmount, upiPictureHint } from './upi'
+import { formatUpiAmount, upiPictureHint, type UpiAmount } from './upi'
 
 export interface UpiImageDetails {
   eventName: string
   payeeName: string
   upiId: string
-  amountPaise: number
+  amountPaise: UpiAmount
   note: string
 }
 
@@ -59,7 +59,7 @@ export function drawUpiImage(canvas: HTMLCanvasElement, qr: { path: string; squa
   const payee = block(details.payeeName, 700, 60, '#18181b', 2)
   // Never shortened: people may type the ID by hand.
   const upiId = block(details.upiId, 500, 40, '#52525b', Infinity)
-  const amount = block(formatUpiAmount(details.amountPaise), 800, 108, PURPLE, 1)
+  const amount = block(details.amountPaise === null ? '' : formatUpiAmount(details.amountPaise), 800, 108, PURPLE, 1)
   const note = block(details.note.trim().toLowerCase() === details.eventName.trim().toLowerCase() ? '' : details.note, 500, 42, '#3f3f46', 2)
   const scan = block(upiPictureHint(details.amountPaise), 600, 44, '#ffffff', 1)
   const brand = block('SplitSync', 800, 36, '#e9e4ff', 1)

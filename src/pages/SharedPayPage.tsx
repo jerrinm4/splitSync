@@ -9,16 +9,15 @@ import { useOnline } from '@/hooks/use-online'
 import { isConnectionError } from '@/lib/offline/send'
 import { linkName } from '@/lib/share'
 import { useTheme } from '@/lib/theme'
-import { parseUpiAmount, upiAmountError } from '@/lib/upi'
-import type { UpiSettings } from '@/types/trip'
+import { NO_AMOUNT, parseUpiAmount, upiAmountError, type UpiDetails } from '@/lib/upi'
 
 /** The page behind a payment link: only what someone needs to pay. */
 export default function SharedPayPage() {
   const { shareToken: longToken, payCode = '' } = useParams({ strict: false }) as { shareToken?: string; payCode?: string }
-  // The link for a group has its own amount. Anyone can change an address, so anything that is not an amount is ignored.
+  // The link for a group has its own amount, and one link has none. Anyone can change an address, so anything that is not an amount is ignored.
   const { amount } = useSearch({ strict: false }) as { amount?: unknown }
   const amountPaise = parseUpiAmount(String(amount ?? ''))
-  const asked = <Settings extends Pick<UpiSettings, 'amount_paise'>>(upi: Settings): Settings => upiAmountError(amountPaise) ? upi : { ...upi, amount_paise: amountPaise }
+  const asked = (upi: UpiDetails): UpiDetails => amount === NO_AMOUNT ? { ...upi, amount_paise: null } : upiAmountError(amountPaise) ? upi : { ...upi, amount_paise: amountPaise }
   const direct = useOpenPayLink(longToken ? '' : payCode)
   const legacyCode = !longToken && direct.isSuccess && direct.data === null ? payCode : ''
   const lookup = usePayToken(legacyCode)

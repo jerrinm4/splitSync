@@ -222,6 +222,36 @@ test('ticked expenses hidden by a filter are left alone, and export holds only t
   expect(csv).not.toContain('Airport transfers')
 })
 
+test('an export leaves out how each expense is split, unless it is ticked', async ({ page }) => {
+  await setup(page)
+  await page.setViewportSize({ width: 320, height: 740 })
+  await page.goto(`/trips/${tripId}/expenses`)
+  const open = () => page.getByRole('button', { name: 'Export expenses' }).click()
+  const shares = page.getByRole('menuitemcheckbox', { name: "With each person's share" })
+  const csv = async () => {
+    const download = page.waitForEvent('download')
+    await page.getByRole('menuitem', { name: 'CSV for Excel' }).click()
+    return readFile((await (await download).path())!, 'utf8')
+  }
+  await open()
+  await expect(shares).not.toBeChecked()
+  const plain = await csv()
+  expect(plain).toContain('"Paid by","Note"')
+  expect(plain).not.toContain('Maya: 1000.00')
+  await open()
+  await page.getByRole('menuitem', { name: 'PDF report' }).click()
+  await expect(page.getByRole('dialog')).toContainText('with paid and estimated totals and who paid.')
+  await page.keyboard.press('Escape')
+  await open()
+  // The menu stays open after the tick, to choose the file next.
+  await shares.click()
+  await expect(shares).toBeChecked()
+  expect(await csv()).toContain('"Paid by","Shares","Note"')
+  await open()
+  await page.getByRole('menuitem', { name: 'PDF report' }).click()
+  await expect(page.getByRole('dialog')).toContainText("who paid and each person's share.")
+})
+
 test('a co-admin can select anything to export, but change only their own', async ({ page }) => {
   const { writes } = await setup(page, true, { access: ['expenses.add', 'expenses.edit_own', 'expenses.delete_own'] })
   await page.goto(url)

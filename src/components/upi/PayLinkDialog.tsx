@@ -30,7 +30,7 @@ function Amount({ settings, choice: { id, label, amountPaise, note }, eventName,
   const keep = useCallback((image: File | undefined) => onImage(id, image), [id, onImage])
   const own = useMemo(() => ({ ...settings, amount_paise: amountPaise, note }), [settings, amountPaise, note])
 
-  if (!settings.show_qr) return <p className="break-words rounded-xl bg-muted/60 px-3 py-6 text-center text-sm text-foreground"><strong className="block text-2xl">{formatUpiAmount(amountPaise)}</strong> to {settings.payee_name}{note.trim() && <span className="mt-1 block text-muted-foreground">{note}</span>}</p>
+  if (!settings.show_qr) return <p className="break-words rounded-xl bg-muted/60 px-3 py-6 text-center text-sm text-foreground"><strong className="block text-2xl">{amountPaise === null ? 'Any amount' : formatUpiAmount(amountPaise)}</strong> to {settings.payee_name}{note.trim() && <span className="mt-1 block text-muted-foreground">{note}</span>}</p>
   return draw ? <UpiQrImage settings={own} eventName={eventName} fileName={id === 'saved' ? eventName : `${eventName}-${label}`} onImage={keep} className={className} /> : <UpiQrPlace className={className} />
 }
 
@@ -85,7 +85,7 @@ function PayActions({ trip, settings }: { trip: TripDetails; settings: UpiSettin
       ]} />
       <p className="text-center text-xs text-muted-foreground">{settings.pay_token ? 'Separate from the shared expenses link. Only shows payment details.' : 'The payment link will appear once saved online.'}</p>
       <div className="flex gap-2">
-        {settings.pay_token && <Button type="button" className={ACTION} disabled={!url} onClick={async () => { if (url && await copyText(url, 'Copy this payment link:')) toast({ title: 'Payment link copied', description: chosen && `Asks for ${formatUpiAmount(chosen.amountPaise)}.` }) }}><Copy /> Copy link</Button>}
+        {settings.pay_token && <Button type="button" className={ACTION} disabled={!url} onClick={async () => { if (url && await copyText(url, 'Copy this payment link:')) toast({ title: 'Payment link copied', description: chosen && (chosen.amountPaise === null ? 'People type the amount themselves.' : `Asks for ${formatUpiAmount(chosen.amountPaise)}.`) }) }}><Copy /> Copy link</Button>}
         {typeof navigator.share === 'function' && (settings.pay_token || (settings.show_qr && typeof navigator.canShare === 'function')) && (
           <Button type="button" variant="outline" className={ACTION} disabled={!files && !url} onClick={share}><Share2 /> Share</Button>
         )}

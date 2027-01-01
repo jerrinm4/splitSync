@@ -43,11 +43,20 @@ describe('expense regressions', () => {
   })
   it('exports only selected rows with safe CSV cells and exact decimals', () => {
     const expense = { ...sampleTrip.expenses[0]!, title: '=SUM(1,2)', note: 'A "quoted"\nnote', amount_paise: 101 }
-    const csv = expensesToCsv(sampleTrip, [expense])
+    const csv = expensesToCsv(sampleTrip, [expense], true)
     expect(csv).toContain('"\'=SUM(1,2)"')
     expect(csv).toContain('"1.01"')
     expect(csv).toContain('A ""quoted""\nnote')
     expect(csv).not.toContain('Sunset dinner')
+  })
+  it('leaves each person\'s share out of the CSV unless it is asked for', () => {
+    const columns = (withShares: boolean) => expensesToCsv(sampleTrip, sampleTrip.expenses, withShares).split('\r\n').map(line => line.split('","'))
+    const [plain, full] = [columns(false), columns(true)]
+    expect(plain[0]).not.toContain('Shares')
+    expect(full[0]).toContain('Shares')
+    // Only that column is gone, also when a cell is empty.
+    expect(plain.map(line => line.length)).toEqual(full.map(line => line.length - 1))
+    expect(plain.join()).toContain('Paid by')
   })
   it('includes complete shares in a backup without account or sharing credentials', () => {
     const backup = createTripBackup({ ...sampleTrip, per_head_paise: 50000, trip_member_groups: [{ id: 'g', trip_id: sampleTrip.id, name: 'Veg', member_ids: [], amount_paise: 30000, created_at: '', updated_at: '' }] })
