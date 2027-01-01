@@ -9,6 +9,8 @@ interface ConfirmModalProps {
   onClose: () => void
   onConfirm: () => void | Promise<void>
   confirmLabel?: string
+  /** On the button while it is busy. */
+  pendingLabel?: string
   title: string
   description?: string
   requiredText?: string
@@ -23,7 +25,8 @@ export function ConfirmModal({
   description, 
   requiredText,
   isDestructive = true,
-  confirmLabel = 'Confirm'
+  confirmLabel = 'Confirm',
+  pendingLabel = 'Preparing...'
 }: ConfirmModalProps) {
   const [inputText, setInputText] = useState('')
   const [pending, setPending] = useState(false)
@@ -100,7 +103,7 @@ export function ConfirmModal({
             disabled={!isValid || pending}
             onClick={handleConfirm}
           >
-            {pending ? 'Preparing...' : confirmLabel}
+            {pending ? pendingLabel : confirmLabel}
           </Button>
         </DialogFooter>
       </DialogContent>

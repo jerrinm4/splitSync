@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Copy, Share2 } from 'lucide-react'
+import { MessagePreview } from '@/components/members/MessagePreview'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
@@ -14,20 +15,6 @@ import { sponsorsOf } from '@/lib/sponsors'
 import type { TripDetails, TripMember } from '@/types/trip'
 
 interface CopyDialogProps { trip: TripDetails; /** Without the sponsors. */ members: TripMember[]; board: MoneyBoard }
-
-/** The message as a chat shows it: what is between stars is bold. */
-function Preview({ text }: { text: string }) {
-  return (
-    // It can be long, so it scrolls by itself, also with the keyboard.
-    <div role="region" aria-label="Message" tabIndex={0} className="max-h-[38dvh] overflow-y-auto overscroll-contain rounded-2xl rounded-tl-md border border-border bg-muted/60 px-4 py-3 text-sm leading-relaxed [overflow-wrap:anywhere] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-      {text.split('\n').map((line, index) => {
-        const bold = /^\*(.+)\*$/.exec(line)?.[1]
-        if (/^-+$/.test(line)) return <hr key={index} className="my-1.5 border-border" />
-        return <p key={index} className={bold ? 'min-h-2 font-bold' : line.startsWith(' ') ? 'pl-5 text-muted-foreground' : 'min-h-2'}>{bold ?? line.trim()}</p>
-      })}
-    </div>
-  )
-}
 
 function CopyBody({ trip, members, board: pageBoard, onDone }: CopyDialogProps & { onDone: () => void }) {
   const { toast } = useToast()
@@ -68,7 +55,7 @@ function CopyBody({ trip, members, board: pageBoard, onDone }: CopyDialogProps &
       {counts[who] === 0
         ? <p className="rounded-2xl border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground">{choice.nobody}. Nothing to copy.</p>
         : <>
-            <Preview text={text} />
+            <MessagePreview text={text} />
             {canDetail && <div className="flex items-center justify-between gap-4">
               <Label htmlFor="copy-details" className="font-medium">{who === 'HOLDS' ? 'Show got and spent' : topic.id === 'BALANCES' ? 'Show paid and share' : 'Show every payment'}</Label>
               <Switch id="copy-details" checked={details} onCheckedChange={setDetails} />

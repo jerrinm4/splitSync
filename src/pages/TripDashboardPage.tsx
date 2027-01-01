@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from '@tanstack/react-router'
-import { ArrowRight, ChevronRight, CircleCheck, Clock, HandCoins, MoreVertical, Pencil, Plus, QrCode, Receipt, Share2, Tag, Trash2, UserPlus, Users, Wallet } from 'lucide-react'
+import { ArrowRight, ChevronRight, CircleCheck, ClipboardCheck, Clock, HandCoins, MoreVertical, Pencil, Plus, QrCode, Receipt, Share2, Tag, Trash2, UserPlus, Users, Wallet } from 'lucide-react'
+import { ClosedNote } from '@/components/closing/ClosedNote'
 import { BalanceCard } from '@/components/events/BalanceCard'
 import { CollectionCard } from '@/components/events/CollectionCard'
 import { EditEventDialog } from '@/components/events/EditEventDialog'
@@ -33,11 +34,11 @@ import { useTripAccess } from '@/features/trips/hooks/useTripAccess'
 import { useOnline } from '@/hooks/use-online'
 import { useToast } from '@/hooks/use-toast'
 import { eventKind } from '@/lib/event-kinds'
-import { activeExpenses, NO_FILTERS, saveFilters, savePlace, summarizeExpenses } from '@/lib/expense-list'
-import { expectedCost } from '@/lib/expected'
+import { activeExpenses, isEstimated, NO_FILTERS, saveFilters, savePlace, summarizeExpenses } from '@/lib/expense-list'
+import { expectedCost, type MoneyBoard as Board } from '@/lib/expected'
 import { applyRounding, formatMoney } from '@/lib/money'
 import type { TripAccess } from '@/lib/permissions'
-import { peopleOf, sponsorsOf } from '@/lib/sponsors'
+import { averageShare, peopleOf, sponsorsOf } from '@/lib/sponsors'
 import { cn } from '@/lib/utils'
 import type { TripDetails } from '@/types/trip'
 
@@ -53,7 +54,7 @@ function PeopleRow({ trip }: { trip: TripDetails }) {
   const more = members.length - FACES
   return (
     <Link to="/trips/$tripId/members" params={{ tripId: trip.id }} className="flex min-h-14 items-center gap-3 rounded-2xl border border-border/60 bg-background/40 p-3 transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-      <span aria-hidden="true" className="grid max-[359px]:hidden h-9 w-9 shrink-0 place-items-center rounded-xl bg-primary/15 text-primary"><Users className="h-5 w-5" /></span>
+      <span aria-hidden="true" className="grid max-[399px]:hidden h-9 w-9 shrink-0 place-items-center rounded-xl bg-primary/15 text-primary"><Users className="h-5 w-5" /></span>
       <span className="flex-1 whitespace-nowrap text-sm font-bold">{members.length ? `${members.length} ${members.length === 1 ? 'person' : 'people'}` : 'No people yet'}{sponsors > 0 && <span className="block text-xs font-medium text-muted-foreground">{sponsors} {sponsors === 1 ? 'sponsor' : 'sponsors'}</span>}</span>
       {members.length > 0
         ? <span aria-hidden="true" className="flex -space-x-2.5">
@@ -66,14 +67,14 @@ function PeopleRow({ trip }: { trip: TripDetails }) {
 }
 
 /** The shared money, what the event costs so far, and who is in it. */
-function WalletCard({ trip, inWallet }: { trip: TripDetails; inWallet: number }) {
+function WalletCard({ trip, board: { inWallet, wallets } }: { trip: TripDetails; board: Board }) {
   const money = (amount: number) => formatMoney(amount, trip.currency)
   const { spent, expected } = useMemo(() => {
     const expenses = activeExpenses(trip.expenses)
     return { spent: summarizeExpenses(expenses, []).spent, expected: expectedCost(expenses, trip.expense_categories) }
   }, [trip])
   const people = peopleOf(trip).length
-  const perPerson = (amount: number) => people ? money(applyRounding(Math.round(amount / people), trip.rounding_mode, 'COLLECT')) : '—'
+  const perPerson = (amount: number) => people ? money(applyRounding(averageShare(trip, wallets, amount), trip.rounding_mode, 'COLLECT')) : '—'
   const figures: HeroFigure[] = [
     { label: 'Spent', value: money(spent), icon: CircleCheck },
     ...(expected > 0 ? [{ label: 'Expected', value: money(expected), icon: Clock, tone: 'warning' as const }] : []),
@@ -158,6 +159,18 @@ function Categories({ trip }: { trip: TripDetails }) {
   )
 }
 
+/** For the end of the event. Only there when something was spent. */
+function ClosingLink({ trip }: { trip: TripDetails }) {
+  if (!activeExpenses(trip.expenses).some(expense => !isEstimated(expense))) return null
+  return (
+    <Link to="/trips/$tripId/closing" params={{ tripId: trip.id }} className="flex min-h-14 items-center gap-3 rounded-2xl border border-border bg-card p-3 pr-4 transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      <span aria-hidden="true" className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-primary/15 text-primary"><ClipboardCheck className="h-5 w-5" /></span>
+      <span className="min-w-0 flex-1"><span className="block text-sm font-bold">Closing sheet</span><span className="block text-xs text-muted-foreground">What each person pays or gets at the end, and why</span></span>
+      <ChevronRight aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" />
+    </Link>
+  )
+}
+
 export default function TripDashboardPage() {
   const { tripId } = useParams({ strict: false }) as { tripId: string }
   const { data: trip, isLoading, error, refetch } = useTrip(tripId)
@@ -215,10 +228,11 @@ export default function TripDashboardPage() {
 
       <div className="grid items-start gap-4 lg:grid-cols-3 lg:grid-rows-[auto_1fr]">
         <div className="min-w-0 space-y-4 lg:col-span-2">
-          <WalletCard trip={trip} inWallet={board.inWallet} />
+          <WalletCard trip={trip} board={board} />
           <QuickButtons trip={trip} access={access} onAdd={() => setAdding({ type: 'ADD' })} onGive={() => setGiving({ type: 'GIVE' })} />
           {trip.trip_members.length > 0 && <MoneyBoard trip={trip} board={board} hideLeft={Object.keys(board.expected).length > 0} />}
           <SpendLimitCard trip={trip} />
+          {trip.closed_at ? <ClosedNote trip={trip} /> : <ClosingLink trip={trip} />}
         </div>
         <div className="min-w-0 space-y-4 lg:col-start-3 lg:row-span-2 lg:row-start-1">
           <BalanceCard trip={trip} board={board} can={{ add: access.can('wallet.add'), withdraw: access.can('wallet.withdraw') }}

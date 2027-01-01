@@ -116,10 +116,10 @@ const OTHER_FIELDS: Record<string, Record<string, [string, (value: any, context:
   GROUP: { name: ['Name', text], amount_paise: ['Amount per head', (value, context) => value ? formatMoney(value, context.currency) : EMPTY], members: ['Members', value => value?.length ? value.join(', ') : EMPTY] },
   TRIP: {
     kind: ['Type', value => eventKind(value).label], name: ['Name', text], note: ['Note', text], start_date: ['Start date', text], end_date: ['End date', text], status: ['Status', text],
-    share_enabled: ['Sharing', yesNo], has_pin: ['Sharing PIN', value => value ? 'Set' : EMPTY],
+    share_enabled: ['Sharing', yesNo], has_pin: ['Sharing PIN', value => value ? 'Set' : EMPTY], share_show_split: ['Split on the shared link', value => value ? 'Shown' : 'Hidden'],
     rounding_mode: ['Rounding', value => value === 'FLOOR' ? 'Floor' : value === 'CEIL' ? 'Ceil' : 'Keep paise'],
     per_head_paise: ['Amount per person', (value, context) => value ? formatMoney(value, context.currency) : EMPTY],
-    show_estimated_per_head: ['Estimated per head', value => value ? 'Shown' : 'Hidden'],
+    show_estimated_per_head: ['Estimated per head', value => value ? 'Shown' : 'Hidden'], closed_at: ['Event', value => value ? 'Closed' : 'Open'],
   },
   ADMIN: { email: ['Email', text], permissions: ['Access', value => Array.isArray(value) ? describeAccess(value) : EMPTY] },
   UPI: {
@@ -191,6 +191,7 @@ export function describeActivity(log: ActivityLog, trip?: TripDetails): Activity
   }
 
   if (kind === 'CHANGED') {
+    if (log.entity_type === 'TRIP' && 'closed_at' in after && !before.closed_at !== !after.closed_at) result.verb = after.closed_at ? 'closed event' : 'opened again event'
     const legacy = isExpense && !Array.isArray(before.splits)
     const from = show(before)
     // Older entries name one payer only, so compare that and not the full list.

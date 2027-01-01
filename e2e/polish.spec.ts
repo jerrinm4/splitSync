@@ -350,14 +350,14 @@ test('a custom split has one line per person, and an amount can go back to autom
   expect(shares).toEqual(Object.fromEntries(trip.trip_members.map(({ id }, index) => [id, index === 3 ? 10000 : 30000])))
 })
 
-test('the menu shows the open event with its six pages, and the other events below', async ({ page }) => {
+test('the menu shows the open event with its seven pages, and the other events below', async ({ page }) => {
   const party = { ...structuredClone(sampleTrip), id: '20000000-0000-4000-8000-000000000002', name: 'New Year party' }
   await setup(page, true, { others: [party] })
   await page.setViewportSize(phone)
   await page.goto(url())
   await page.getByRole('button', { name: 'Open navigation' }).click()
   const menu = page.getByRole('dialog', { name: 'Event navigation' })
-  await expect(menu.getByRole('region', { name: 'Open event' }).getByRole('listitem')).toHaveText(['Home', 'Expenses', 'Members', 'Funds', 'Activity', 'Settings'])
+  await expect(menu.getByRole('region', { name: 'Open event' }).getByRole('listitem')).toHaveText(['Home', 'Expenses', 'Members', 'Funds', 'Closing', 'Activity', 'Settings'])
   await expect(menu.getByRole('region', { name: 'Other events' }).getByRole('listitem')).toHaveText(['New Year party'])
   // It floats, with room around it.
   const box = (await menu.boundingBox())!

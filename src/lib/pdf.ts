@@ -3,9 +3,11 @@ import autoTable, { type UserOptions } from 'jspdf-autotable'
 import { format } from 'date-fns'
 import { fromDateOnly } from './dates'
 import { NO_MONEY, type PersonWallet } from './cash'
+import { addsUp, closingSheet } from './closing'
 import { moneyBoard, type MoneyView, type Position } from './expected'
 import { buyersOf } from './expense-list'
 import { exportFilename } from './export'
+import { formatMoney } from './money'
 import { isOwn, MONEY_LABEL, MONEY_SIGN, moneyHistory, passbook, type MoneyEntry, type MoneyKind } from './member-money'
 import { isSponsor, sponsorGave } from './sponsors'
 import type { Expense, TripDetails, TripMember } from '@/types/trip'
@@ -124,6 +126,8 @@ async function report(trip: TripDetails, title: string, landscape: boolean, opti
       styles: { font: 'NotoSans', fontSize: 8.5, textColor: INK, cellPadding: 3, overflow: 'linebreak', valign: 'top', lineColor: [229, 231, 238], lineWidth: { bottom: 0.15 } },
       headStyles: { fillColor: PURPLE, textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 8 },
       alternateRowStyles: { fillColor: [249, 249, 252] },
+      // Names of columns stand above their amounts.
+      didParseCell: ({ section, column, cell }) => { if (section === 'head') cell.styles.halign = settings.columnStyles?.[column.index]?.halign ?? 'left' },
       ...settings,
     })
     y = (doc as jsPDF & { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 8
@@ -188,7 +192,7 @@ export async function buildMembersPDF(trip: TripDetails, members: TripMember[], 
     { label: 'In the shared wallet', amount: board.inWallet },
     ...(board.withPeople.amount > 0 ? [{ label: 'With people, not spent yet', amount: board.withPeople.amount }] : []),
   ])
-  pdf.paragraph(`${people} ${people === 1 ? 'member' : 'members'}${sponsors ? ` and ${sponsors} ${sponsors === 1 ? 'sponsor' : 'sponsors'}` : ''} included. ${view === 'PER_HEAD' ? 'Everyone pays the amount per head, or their share when that is more.' : 'Everyone pays their share of the paid expenses.'} Estimated and voided entries are excluded.`)
+  pdf.paragraph(`${people} ${people === 1 ? 'member' : 'members'}${sponsors ? ` and ${sponsors} ${sponsors === 1 ? 'sponsor' : 'sponsors'}` : ''} included. ${view === 'PER_HEAD' ? 'Everyone pays the amount per head, or their share when that is more.' : 'Everyone pays their share of the paid expenses.'}${sponsors ? ' What sponsors gave lowers each share.' : ''} Estimated and voided entries are excluded.`)
   if (!members.length) pdf.paragraph('No members yet.')
   else pdf.table({
     head: [['Member', 'Own money paid', 'Added to wallet', view === 'PER_HEAD' ? 'Should pay' : 'Expense share', 'Amount', 'Position']],
@@ -227,6 +231,7 @@ export async function buildMemberPDF(trip: TripDetails, member: TripMember, view
     sponsor ? `Gave ${exact(amount)} to the event.` : `Result: ${text.toLowerCase()}${amount ? ` ${exact(amount)}` : ''}.`,
     !sponsor && wallet.inHand > 0 && `To settle: ${exact(wallet.inHand)} given money left${position.toPay > 0 ? ` + ${exact(position.toPay)} left to pay` : above > 0 ? ` - ${exact(above)} paid extra` : ''}.`,
     !sponsor && position.needed > wallet.share && `The share of the costs so far is ${exact(wallet.share)}.`,
+    wallet.sponsored > 0 && `Their expenses come to ${exact(wallet.costs)}, and sponsors pay ${exact(wallet.sponsored)} of that.`,
     'Own money is what was added to the wallet and what was paid from their own pocket. Given money is wallet money to buy things for the event, and is never counted as paid by them.',
   ].filter(Boolean).join(' '))
   // The font has no real minus sign, so it is a hyphen here.
@@ -261,6 +266,67 @@ export async function buildMemberPDF(trip: TripDetails, member: TripMember, view
     if (expenses.some(({ expense }) => expense.is_paid === false)) pdf.paragraph('Estimated rows are planned, and not part of any amount above.')
   }
   return pdf.finish()
+}
+
+/** The closing sheet with the name of everyone, to keep or to hand out. */
+export async function buildClosingPDF(trip: TripDetails, options: ReportOptions = {}) {
+  const sheet = closingSheet(trip)
+  const { result, board } = sheet
+  const exact = (paise: number) => formatPDFMoney(paise, trip.currency)
+  // Like on the page: what really has to be paid, in whole rupees where the event rounds.
+  const money = (paise: number) => formatMoney(paise, trip.currency)
+  const rounded = (trip.rounding_mode || 'PAISE') !== 'PAISE'
+  const count = (people: number) => `${people} ${people === 1 ? 'person' : 'people'}`
+  const names = (people: TripMember[]) => people.map(({ name }) => name).join(', ')
+  const pdf = await report(trip, 'Closing sheet', false, options)
+  pdf.cards([{ label: `Spent, ${sheet.expenses} ${sheet.expenses === 1 ? 'expense' : 'expenses'}`, amount: sheet.spent }, ...(sheet.sponsorUsed > 0 ? [{ label: 'Paid by sponsors', amount: sheet.sponsorUsed }] : []), { label: 'In the wallet now', amount: result.wallet }])
+  pdf.paragraph([trip.closed_at ? `Closed on ${format(new Date(trip.closed_at), 'dd MMM yyyy')}.` : 'This event is not closed yet, so the amounts can still change.', `${sheet.settled} of ${count(sheet.people)} settled.`, 'Everyone pays their share of the real costs. Sponsor money lowers the shares.'].join(' '))
+  const amounts = { halign: 'right' as const, cellWidth: 32 }
+  const line = (label: string, before: number, after: number, sign = '') => [label, ...(rounded ? [`${sign}${exact(before)}`] : []), `${sign}${money(after)}`]
+  pdf.table({
+    head: [['Result', ...(rounded ? ['Exact', 'Rounded'] : ['Amount'])]],
+    body: [
+      line('In the wallet now', result.wallet, result.wallet), line(`To collect, ${count(result.collect.people)}`, result.collect.exact, result.collect.amount, '+'),
+      ...(result.hold.people ? [line(`Event money to return, ${count(result.hold.people)}`, result.hold.exact, result.hold.amount, '+')] : []),
+      line(`To give back, ${count(result.give.people)}`, result.give.exact, result.give.amount, '-'), line('Left at the end', result.left.exact, result.left.amount),
+    ],
+    columnStyles: { 1: amounts, 2: amounts },
+  })
+  if (!addsUp(sheet)) pdf.paragraph(`This does not add up: ${exact(Math.abs(result.left.exact - sheet.sponsorMoney + sheet.sponsorUsed))} was spent that nobody has to pay for.`)
+  if (sheet.costs.length) pdf.table({
+    head: [['What it cost', 'People', 'Costs', 'Sponsors', 'Share of each']],
+    body: sheet.costs.map(({ name, people, costs, sponsored, share, lowest, highest }) => [[name, names(people)].filter(Boolean).join('\n'), String(people.length), exact(costs), exact(-sponsored).replace('-', sponsored ? '-' : ''),
+      highest - lowest > sheet.expenses + 1 ? `${exact(lowest)} to ${exact(highest)}` : exact(share)]),
+    columnStyles: { 0: { cellWidth: 62 }, 1: { cellWidth: 16, halign: 'right' }, 2: amounts, 3: amounts, 4: { halign: 'right' } },
+  })
+  if (sheet.collect.length) pdf.table({
+    head: [['To collect', 'Paid', 'Share', 'Each pays']],
+    body: sheet.collect.map(({ name, people, putIn, share, amount }) => [[name && `${name}, ${count(people.length)}`, names(people)].filter(Boolean).join('\n'), exact(putIn), exact(share), money(amount)]),
+    columnStyles: { 1: amounts, 2: amounts, 3: amounts },
+  })
+  if (sheet.give.length) pdf.table({
+    head: [['To give back', 'Paid', 'Share', 'Gets back']],
+    body: sheet.give.map(({ member, putIn, share, kept, amount }) => [[member.name, kept > 0 && `${exact(kept)} in hand already`].filter(Boolean).join('\n'), exact(putIn), exact(share), money(amount)]),
+    columnStyles: { 1: amounts, 2: amounts, 3: amounts },
+  })
+  if (sheet.hold.length) pdf.table({
+    head: [['Event money to return', 'Got', 'Spent', 'Returns']],
+    body: sheet.hold.map(({ member, given, spent, amount }) => [member.name, exact(given), exact(spent), money(amount)]), columnStyles: { 1: amounts, 2: amounts, 3: amounts },
+  })
+  if (sheet.days.length) pdf.table({
+    head: [['How the costs grew', 'Spent', ...sheet.columns]],
+    body: sheet.days.map(({ day, spent, shares }) => [dateLabel(day), exact(spent), ...shares.map(exact)]), columnStyles: Object.fromEntries([1, 2, 3, 4].map(index => [index, { halign: 'right' as const }])),
+  })
+  if (sheet.sponsors.length) pdf.table({ head: [['Sponsors', 'Gave']], body: sheet.sponsors.map(({ member, gave }) => [member.name, exact(gave)]), columnStyles: { 1: amounts } })
+  const rest = [sheet.done.length > 0 && `Settled: ${names(sheet.done.map(({ member }) => member))}.`, sheet.absent.length > 0 && `Did not take part: ${names(sheet.absent)}.`].filter(Boolean)
+  if (rest.length) pdf.paragraph(rest.join(' '))
+  if (board.withPeople.amount > 0) pdf.paragraph('Event money is wallet money that people got to buy things with. It is never counted as paid by them.')
+  return pdf.finish()
+}
+
+export async function exportClosingPDF(trip: TripDetails) {
+  const doc = await buildClosingPDF(trip)
+  doc.save(exportFilename(`${trip.name}-closing`, 'pdf'))
 }
 
 export async function exportExpensesPDF(trip: TripDetails, expenses: Expense[]) {

@@ -14,7 +14,7 @@ export interface Expected {
   extra: number
 }
 
-type Event = Pick<TripDetails, 'trip_members' | 'trip_member_groups'> & { per_head_paise?: number | null }
+type Event = Pick<TripDetails, 'trip_members' | 'trip_member_groups'> & { per_head_paise?: number | null; closed_at?: string | null }
 
 export const hasAmount = (group: Pick<MemberGroup, 'amount_paise'>) => (group.amount_paise || 0) > 0
 
@@ -26,13 +26,14 @@ export const groupsWithAmount = (groups: MemberGroup[] | undefined) =>
 export const amountGroupOf = (groups: MemberGroup[] | undefined, memberId: string) =>
   groupsWithAmount(groups).find(group => group.member_ids.includes(memberId))
 
-/** True when people have an amount to pay that was set, for everyone or for a group. */
-export const hasPerHead = (event: Pick<Event, 'trip_member_groups' | 'per_head_paise'>) => !!event.per_head_paise || groupsWithAmount(event.trip_member_groups).length > 0
+/** True when people have an amount to pay that was set, for everyone or for a group. In a closed event only the actual cost counts. */
+export const hasPerHead = (event: Pick<Event, 'trip_member_groups' | 'per_head_paise' | 'closed_at'>) => !event.closed_at && (!!event.per_head_paise || groupsWithAmount(event.trip_member_groups).length > 0)
 
 /** Only people who have an amount to pay are listed. Disabled members and sponsors are not asked to pay. */
 export function expectedByMember(event: Event, wallets: Record<string, PersonWallet>): Record<string, Expected> {
-  const groups = groupsWithAmount(event.trip_member_groups)
   const result: Record<string, Expected> = {}
+  if (!hasPerHead(event)) return result
+  const groups = groupsWithAmount(event.trip_member_groups)
   for (const member of event.trip_members) {
     const { id, status } = member
     if (status === 'INACTIVE' || isSponsor(member)) continue
@@ -53,9 +54,9 @@ export function collectionTotals(event: Event, wallets: Record<string, PersonWal
   const line = (id: string, name: string, amount: number, list: Expected[]): CollectionLine => ({
     id, name, amount, people: list.length, expected: list.reduce((sum, item) => sum + item.expected, 0), left: list.reduce((sum, item) => sum + item.left, 0),
   })
-  const groups = groupsWithAmount(event.trip_member_groups)
+  const groups = event.closed_at ? [] : groupsWithAmount(event.trip_member_groups)
   const lines = groups.map(group => line(group.id, group.name, group.amount_paise || 0, all.filter(item => item.group?.id === group.id)))
-  if (event.per_head_paise) lines.push(line('others', groups.length ? 'Everyone else' : 'Everyone', event.per_head_paise, all.filter(item => !item.group)))
+  if (event.per_head_paise && !event.closed_at) lines.push(line('others', groups.length ? 'Everyone else' : 'Everyone', event.per_head_paise, all.filter(item => !item.group)))
   const { expected, left } = line('', '', 0, all)
   return { expected, left, collected: expected - left, lines }
 }

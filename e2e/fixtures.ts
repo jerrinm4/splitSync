@@ -24,7 +24,7 @@ export const sampleTrip: TripDetails = {
   id: tripId, owner_id: ownerId, name: 'Goa · Long weekend', note: 'Four friends, one shared adventure.', currency: 'INR',
   start_date: '2026-09-21', end_date: '2026-09-25', status: 'ACTIVE', share_enabled: true,
   share_token: 'sample-share-token', share_pin: null, created_at: stamp, updated_at: stamp,
-  rounding_mode: 'PAISE', show_estimated_per_head: true,
+  rounding_mode: 'PAISE', show_estimated_per_head: true, closed_at: null, share_show_split: false,
   trip_members: ['Aarav', 'Maya', 'Neha', 'Rohan'].map((name, index) => ({
     id: ids[index]!, trip_id: tripId, name, note: null, status: 'ACTIVE', created_at: stamp, updated_at: stamp,
   })),

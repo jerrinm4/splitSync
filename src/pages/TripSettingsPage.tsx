@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useParams } from '@tanstack/react-router'
 import { Calculator, CalendarDays, Database, Share2 } from 'lucide-react'
 import { EditEventDialog } from '@/components/events/EditEventDialog'
+import { ClosedNote } from '@/components/closing/ClosedNote'
 import { ShareDialog } from '@/components/events/ShareDialog'
 import { LoadError } from '@/components/layout/LoadError'
 import { AdminsSection } from '@/components/settings/AdminsSection'
@@ -30,7 +31,7 @@ const ROUNDING: { value: RoundingMode; label: string; help: string }[] = [
 export default function TripSettingsPage() {
   const { tripId } = useParams({ strict: false }) as { tripId: string }
   const { data: trip, isLoading, refetch } = useTrip(tripId)
-  const { isOwner, can } = useTripAccess(trip)
+  const { isOwner, can, closed } = useTripAccess(trip)
   const updateTrip = useUpdateTrip()
   const resyncExpenses = useResyncExpenses()
   const { toast } = useToast()
@@ -67,7 +68,8 @@ export default function TripSettingsPage() {
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <PageHeader title="Event settings" />
-      {!(canChange && can('sharing') && can('expenses.edit')) && <p className="text-sm text-muted-foreground">Some settings are locked for you. Ask the event owner if you need to change them.</p>}
+      {closed && <ClosedNote trip={trip} />}
+      {!(canChange && can('sharing') && (can('expenses.edit') || closed)) && <p className="text-sm text-muted-foreground">Some settings are locked for you. Ask the event owner if you need to change them.</p>}
 
       <SettingsSection icon={CalendarDays} title="Event">
         <SettingsRow title={trip.name} help={`${eventKind(trip.kind).label}${trip.note ? ` · ${trip.note}` : ''}`}
@@ -75,7 +77,7 @@ export default function TripSettingsPage() {
       </SettingsSection>
 
       <SettingsSection icon={Share2} title="Sharing and payments">
-        <SettingsRow title="Shared link" help={trip.share_enabled ? `On${trip.share_pin ? ', with a PIN' : ''}. Anyone with the link can see the expenses.` : 'Off. Only admins can see this event.'}
+        <SettingsRow title="Shared link" help={trip.share_enabled ? `On${trip.share_pin ? ', with a PIN' : ''}. Anyone with the link can see the expenses${trip.share_show_split ? ' and what each person has to pay' : ''}.` : 'Off. Only admins can see this event.'}
           action={<ShareDialog trip={trip}><Button variant="outline" size="sm">{can('sharing') ? 'Manage link' : 'View link'}</Button></ShareDialog>} />
         <UpiSettings trip={trip} isOwner={isOwner} />
       </SettingsSection>

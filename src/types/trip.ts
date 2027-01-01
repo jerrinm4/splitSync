@@ -23,7 +23,7 @@ export type CashHandover = {
   occurred_at: string; created_at: string; created_by: string; idempotency_key: string
 } & Pending
 export type MemberGroup = Row<'trip_member_groups'> & { /** What each person in it should pay. Empty when it is only used to pick people. */ amount_paise?: number | null }
-export type Trip = Row<'trips'> & { kind?: EventKind; /** What everyone outside a group with an amount should pay. */ per_head_paise?: number | null; show_estimated_per_head?: boolean; rounding_mode?: 'PAISE' | 'FLOOR' | 'CEIL' } & /** The event itself is not on the server yet. */ Pending
+export type Trip = Row<'trips'> & { kind?: EventKind; /** What everyone outside a group with an amount should pay. */ per_head_paise?: number | null; show_estimated_per_head?: boolean; rounding_mode?: 'PAISE' | 'FLOOR' | 'CEIL'; /** When an admin closed the event. Nothing that changes a share can be saved after that, until it is opened again. */ closed_at?: string | null; /** The shared link also shows each person's share and balance. Off: only the expenses. */ share_show_split?: boolean } & /** The event itself is not on the server yet. */ Pending
 export type TripDetails = Trip & {
   /** Missing on copies saved before co-admin permissions existed. */
   trip_admins?: { user_id: string; permissions?: string[] }[]

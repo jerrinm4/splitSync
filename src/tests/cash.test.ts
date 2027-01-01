@@ -30,8 +30,7 @@ const rahul = (trip: TripDetails) => personWallets(trip).rahul!
 const shown = (trip: TripDetails, view: 'PER_HEAD' | 'ACTUAL' = 'ACTUAL') => { const { label, amount, toReturn } = moneyBoard(trip, view).positions.rahul!; return [label, amount, toReturn] }
 /** What everyone put in and did not use is either in the wallet or in somebody's hand. */
 const expectNothingLost = (trip: TripDetails) => {
-  const wallets = personWallets(trip)
-  expect(moneyLeft(wallets)).toBe(inWallet(trip))
+  expect(moneyLeft(trip)).toBe(inWallet(trip))
 }
 
 describe('the money of one person', () => {
@@ -123,7 +122,7 @@ describe('the money of one person', () => {
     const full = event([give('rahul', 300000)], [asHolder('Food', 355000, 'rahul', share)])
     const page = event(undefined, full.expenses, { person_money: [{ member_id: 'rahul', own_paid_paise: 55000, kept_paise: 0 }] })
     expect(rahul(page).balance).toBe(rahul(full).balance)
-    expect(moneyLeft(personWallets(page))).toBe(inWallet(full))
+    expect(moneyLeft(page)).toBe(inWallet(full))
   })
 })
 

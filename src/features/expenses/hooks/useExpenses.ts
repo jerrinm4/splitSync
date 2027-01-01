@@ -1,7 +1,7 @@
 import { toDateOnly } from '@/lib/dates'
 import { payersOf } from '@/lib/expense-list'
 import { calculateEqualSplits } from '@/lib/money'
-import type { ExpenseFields, PendingReceipt } from '@/lib/offline/operations'
+import type { ExpenseFields, Operation, PendingReceipt } from '@/lib/offline/operations'
 import { useQueuedMutation } from '@/lib/offline/useQueuedMutation'
 import { useMutation } from '@tanstack/react-query'
 import { submitOperations, submitWithUndo } from '@/lib/offline/outbox'
@@ -92,16 +92,18 @@ export function useChangeExpenses() {
   })
 }
 
+/** The change that splits an expense equally between these people. */
+export function resplitOperation(expense: Expense, members: string[]): Operation {
+  const fields = { ...currentFields(expense), split_method: 'EQUAL', expense_splits: toRows(calculateEqualSplits(expense.amount_paise, [...new Set(members)])) }
+  return { kind: 'expense.update', id: expense.id, expectedVersion: expense.version, fields }
+}
+
 /** Splits expenses equally again, after someone was added or taken out. `people` says who shares each one now. */
 export function useResplitExpenses() {
   return useMutation({
     networkMode: 'always',
     mutationFn: async ({ tripId, expenses, people }: { tripId: string; expenses: Expense[]; people: (current: string[]) => string[] }) => {
-      await submitOperations(tripId, expenses.map(expense => {
-        const members = [...new Set(people(expense.expense_splits.map(share => share.member_id)))]
-        const fields = { ...currentFields(expense), split_method: 'EQUAL', expense_splits: toRows(calculateEqualSplits(expense.amount_paise, members)) }
-        return { kind: 'expense.update', id: expense.id, expectedVersion: expense.version, fields }
-      }))
+      await submitOperations(tripId, expenses.map(expense => resplitOperation(expense, people(expense.expense_splits.map(share => share.member_id)))))
     },
   })
 }

@@ -21,7 +21,7 @@ export default function EditExpensePage() {
 
   if (isLoading) return <PageSkeleton />
   if (!trip || !expense) return <LoadError retry={refetch} />
-  if (!access.canEditExpense(expense)) return <NoAccess tripId={tripId} action="edit this expense" />
+  if (!access.canEditExpense(expense)) return <NoAccess tripId={tripId} action="edit this expense" closed={access.closed} />
 
   const save = async ({ version, ...data }: ExpenseFormData) => {
     await updateExpense.mutateAsync({ tripId, expenseId, expectedVersion: version, ...data })

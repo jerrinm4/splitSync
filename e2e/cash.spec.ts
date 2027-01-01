@@ -216,7 +216,7 @@ test('what is above the given money comes from their own pocket by itself', asyn
 
   await page.goto(`/trips/${tripId}/members/${maya}`)
   // A share of ₹887.50, and ₹550 of their own money.
-  await expect(page.getByRole('region', { name: 'Own money' })).toContainText('Paid from own pocket+₹550Paid₹550Share of the costs−₹887.5Left to pay₹337.5')
+  await expect(page.getByRole('region', { name: 'Own money' })).toContainText('Paid from own pocket+₹550Paid₹550Share of the costs−₹887.50Left to pay₹337.50')
   await expect(page.getByRole('region', { name: 'Given money' })).toContainText('Got₹3,000Spent on 1 expense₹3,000Left₹0')
   await page.goto(funds)
   await expect(person(page)).toContainText('All used')
@@ -581,6 +581,7 @@ test('an event where nobody holds money looks the same as before', async ({ page
 test('the shared link never asks for or shows who has money to spend', async ({ page }) => {
   const { trip } = await wallet(page, [handover('GIVE', 700000)])
   trip.expenses = [{ ...sampleTrip.expenses[1]!, cash_member_id: maya }]
+  trip.share_show_split = true
   const asked: string[] = []
   page.on('request', request => { if (request.url().includes('/rest/v1/')) asked.push(decodeURIComponent(request.url())) })
   await page.goto('/shared/goa/sample-share-token')

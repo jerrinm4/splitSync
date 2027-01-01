@@ -16,3 +16,9 @@ export const sponsorsOf = <T extends Members>(event: T) => event.trip_members.fi
 
 /** What a sponsor gave in total. Wallet money they were given is their own money back, because they buy nothing. */
 export const sponsorGave = ({ putIn, inHand }: Pick<PersonWallet, 'putIn' | 'inHand'>) => putIn - inHand
+
+/** What these costs are for one person on average. Sponsors pay their part first. */
+export function averageShare(event: Members, wallets: Record<string, PersonWallet>, costs: number) {
+  const sponsors = sponsorsOf(event).reduce((sum, { id }) => sum + Math.max(sponsorGave(wallets[id]!), 0), 0)
+  return Math.round(Math.max(costs - sponsors, 0) / Math.max(peopleOf(event).length, 1))
+}

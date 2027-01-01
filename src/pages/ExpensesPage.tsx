@@ -1,6 +1,7 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useParams } from '@tanstack/react-router'
 import { Download, ListChecks, Plus, Receipt, SearchX } from 'lucide-react'
+import { ClosedNote } from '@/components/closing/ClosedNote'
 import { ExpenseFilters } from '@/components/expenses/ExpenseFilters'
 import { ExpenseRow } from '@/components/expenses/ExpenseRow'
 import { ExpenseSelectBar } from '@/components/expenses/ExpenseSelectBar'
@@ -119,6 +120,7 @@ function ExpenseList({ trip }: { trip: TripDetails }) {
         {/* Phones have the round button above the tabs. */}
         {canAdd && <Button asChild className="max-md:hidden"><Link to="/trips/$tripId/expenses/new" params={{ tripId: trip.id }} aria-label="Add expense"><Plus /> Add expense</Link></Button>}
       </PageHeader>
+      {access.closed && <ClosedNote trip={trip} />}
 
       <div className={cn('grid items-start gap-4 lg:gap-6', showSummary && 'lg:grid-cols-[minmax(0,1fr)_21rem]')}>
         {showSummary && <div className="min-w-0 lg:sticky lg:top-0 lg:col-start-2 lg:row-start-1">

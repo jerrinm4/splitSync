@@ -14,7 +14,10 @@ SplitSync is a shared expense tracker for trips, parties, weddings, gifts and ho
 - **Given money and own money:** give shared wallet money to someone who buys for the event. On each expense, choose whether that money or their own pocket paid, or split it. Their page shows both apart, with what was left after every entry, and one result. **Settle** clears it in one step. Who has money to spend is only shown to the owner and co-admins, never on the shared link.
 - **Number board:** what to collect, what to give back, what is really in the wallet, what is still with people, and what is left when everyone has settled.
 - **Spend limit:** on the event page, the amounts per head plus what sponsors gave, less what is spent, is what the event may still spend. Below it is the money that is really there, less what people paid extra: what can be spent now.
-- **Sponsors:** someone who gives money to the event wallet, as often as they like and with a note each time, and is in no expense. Choose what they are called, and name them in the group message or leave them out.
+- **Sponsors:** someone who gives money to the event wallet, as often as they like and with a note each time, and is in no expense. Their money lowers everyone's share equally. Choose what they are called, and name them in the group message or leave them out.
+- **Not taking part:** for someone who paid and did not come, or left early. Choose which costs stay theirs, and whether their money stays as a sponsor, goes back, or stays in part. The new amounts show before saving, and it can be undone.
+- **Closing sheet:** one page for the end of an event, for the owner and co-admins: what it cost for each group, who still pays and who gets money back, and why, and whether everything adds up. Copy it as a message with or without names, or save it as a PDF.
+- **Close an event:** expenses and sponsor money cannot change any more, and paying and giving back still work. It can be opened again.
 - **Co-admin access:** choose what each co-admin may add, edit or delete, from presets such as Expenses only, Own expenses only or View only.
 - **Flexible expenses:** equal or custom shares, one or multiple payers, wallet payments, private receipt images (JPEG/PNG/WebP, up to 10 MB before compression), categories, and paid or estimated costs.
 - **Accurate balances:** integer paise, deterministic remainder handling, separate actual and estimated spending, and wallet refunds. **Settle** beside a person who owes money fills in who pays and how much.
@@ -149,7 +152,7 @@ docs/                  Architecture, deployment and screenshots
 - The app keeps itself, your events and unsent changes on the device, so it opens and works without internet. Changes are sent while the app is open, and in Chrome and Edge also after it is closed. Signing out removes them from the device.
 - JSON backup is an export format; automatic import/restore is not implemented. Receipt image files are not embedded.
 - Receipts use a **private bucket** after the September 28 migration. Only the owner and admins can open them through links that expire after five minutes. Shared-trip visitors cannot view receipt images.
-- Members with financial history can be disabled; individual deletion is blocked to preserve existing records.
+- Members with financial history can be marked as not taking part; individual deletion is blocked to preserve existing records.
 - Earlier Git revisions contained credentials and local data. Read [Security](SECURITY.md) before publishing this repository.
 
 

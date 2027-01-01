@@ -80,8 +80,8 @@ function AddMembersForm({ trip, access, onClose }: { trip: TripDetails; access: 
 
   return (
     <form onSubmit={save} className="space-y-4">
-      <Segmented label="What to add" value={kind} onChange={setKind} options={[{ value: 'MEMBER', label: 'Member' }, { value: 'SPONSOR', label: 'Sponsor' }]} />
-      {sponsor && <p className="text-xs text-muted-foreground">A sponsor gives money to the event wallet and is in no expense. Add their money after this, as often as needed.</p>}
+      {!access.closed && <Segmented label="What to add" value={kind} onChange={setKind} options={[{ value: 'MEMBER', label: 'Member' }, { value: 'SPONSOR', label: 'Sponsor' }]} />}
+      {sponsor && <p className="text-xs text-muted-foreground">A sponsor gives money to the event wallet and is in no expense. It lowers what everyone else pays. Add their money after this, as often as needed.</p>}
       <AddPeopleFields name={name} onName={setName} suggestions={sponsor ? [] : suggestions} chosen={sponsor ? [] : chosen} onChosen={setChosen} existing={members.map(member => member.name)} />
       {sponsor && <SponsorLabelField value={label} onChange={setLabel} />}
       {(sponsor || !chosen.length || typedName) && <div className="space-y-2">
@@ -114,7 +114,7 @@ export function AddMembersDialog({ trip, access, children }: { trip: TripDetails
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Add members</DialogTitle>
-          <DialogDescription>Add one person, several from your other events, or a sponsor.</DialogDescription>
+          <DialogDescription>{access.closed ? 'Add one person, or several from your other events.' : 'Add one person, several from your other events, or a sponsor.'}</DialogDescription>
         </DialogHeader>
         <AddMembersForm trip={trip} access={access} onClose={() => setOpen(false)} />
       </DialogContent>

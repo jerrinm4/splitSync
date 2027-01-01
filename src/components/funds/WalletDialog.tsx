@@ -10,7 +10,7 @@ import { useMoneySteps, type MoneyStep } from '@/features/funds/hooks/useMoneySt
 import { useMoneyView } from '@/features/trips/hooks/useMoneyBoard'
 import { useTripAccess } from '@/features/trips/hooks/useTripAccess'
 import { useToast } from '@/hooks/use-toast'
-import { moneyBoard } from '@/lib/expected'
+import { moneyBoard, type MoneyView } from '@/lib/expected'
 import { amountText, formatMoney, parseMoneyToPaise } from '@/lib/money'
 import { isSponsor, peopleOf } from '@/lib/sponsors'
 import type { TripDetails } from '@/types/trip'
@@ -20,13 +20,16 @@ export interface WalletMove { type: 'ADD' | 'REMOVE'; memberId?: string; /** Fil
 
 const NOTE_LENGTH = 200
 
-function WalletForm({ trip: current, move, onClose }: { trip: TripDetails; move: WalletMove; onClose: () => void }) {
+interface WalletDialogProps { trip: TripDetails; move: WalletMove | null; /** For pages that always count one way. Left out, it is what the person chose on the board. */ view?: MoneyView; onClose: () => void }
+
+function WalletForm({ trip: current, move, view: fixedView, onClose }: WalletDialogProps & { move: WalletMove }) {
   // A change counts as soon as it is queued. Keep the amounts from before it while it is saving.
   const [saving, setSaving] = useState<TripDetails | null>(null)
   const trip = saving || current
   const adding = move.type === 'ADD'
   const access = useTripAccess(trip)
-  const { view, canChoose } = useMoneyView(trip)
+  const { view: chosenView, canChoose } = useMoneyView(trip)
+  const view = fixedView ?? chosenView
   const [memberId, setMemberId] = useState(move.memberId || '')
   const [receiverId, setReceiverId] = useState('')
   const [amount, setAmount] = useState(move.amountPaise ? amountText(move.amountPaise) : '')
@@ -93,7 +96,7 @@ function WalletForm({ trip: current, move, onClose }: { trip: TripDetails; move:
         <Label htmlFor="wallet-member">Member</Label>
         <Select id="wallet-member" value={memberId} aria-invalid={memberError} aria-describedby={memberError ? 'wallet-member-error' : undefined} onChange={event => setMemberId(event.target.value)}>
           <option value="">Choose a member</option>
-          <MemberOptions members={trip.trip_members} />
+          <MemberOptions members={access.closed ? peopleOf(trip) : trip.trip_members} />
         </Select>
         {memberError && <p id="wallet-member-error" role="alert" className="text-sm text-destructive">Choose who puts the money in.</p>}
       </div>}
@@ -125,7 +128,7 @@ function WalletForm({ trip: current, move, onClose }: { trip: TripDetails; move:
   )
 }
 
-export function WalletDialog({ trip, move, onClose }: { trip: TripDetails; move: WalletMove | null; onClose: () => void }) {
+export function WalletDialog({ trip, move, view, onClose }: WalletDialogProps) {
   const member = trip.trip_members.find(({ id }) => id === move?.memberId)
   const name = member?.name
   const adding = move?.type !== 'REMOVE'
@@ -136,7 +139,7 @@ export function WalletDialog({ trip, move, onClose }: { trip: TripDetails; move:
           <DialogTitle>{adding ? 'Add money' : `Give money back to ${name}`}</DialogTitle>
           <DialogDescription>{adding ? `Money ${name || 'someone'} puts in for the event.` : `${name}'s own money, out of the shared wallet. It lowers what ${name} ${isSponsor(member) ? 'gave' : 'paid'}.`}</DialogDescription>
         </DialogHeader>
-        {move && <WalletForm trip={trip} move={move} onClose={onClose} />}
+        {move && <WalletForm trip={trip} move={move} view={view} onClose={onClose} />}
       </DialogContent>
     </Dialog>
   )

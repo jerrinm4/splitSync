@@ -29,7 +29,9 @@ test('an expense shows who paid, every share and what can be done', async ({ pag
   await setup(page, true, { receipt: true })
   await page.setViewportSize({ width: 320, height: 740 })
   await page.goto(url)
-  await expect(page.getByRole('heading', { level: 2 })).toHaveText(['Thu, 24 Sep', 'Wed, 23 Sep', 'Tue, 22 Sep', 'Mon, 21 Sep'])
+  // Days of another year say which one.
+  const year = new Date().getFullYear() === 2026 ? '' : ' 2026'
+  await expect(page.getByRole('heading', { level: 2 })).toHaveText(['Thu, 24 Sep', 'Wed, 23 Sep', 'Tue, 22 Sep', 'Mon, 21 Sep'].map(day => day + year))
   await details(page, 'Beachside villa').click()
   const open = row(page, villa)
   await expect(open.getByRole('heading', { name: 'Paid by' }).locator('xpath=following-sibling::ul').getByRole('listitem')).toHaveText(['Aarav₹6,000', 'Maya₹6,000'])

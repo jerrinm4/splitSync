@@ -7,6 +7,7 @@ export const EVENT_PAGE_FILES = {
   members: () => import('../pages/MembersPage'),
   member: () => import('../pages/MemberDetailPage'),
   funds: () => import('../pages/FundsPage'),
+  closing: () => import('../pages/ClosingPage'),
   activity: () => import('../pages/ActivityPage'),
   settings: () => import('../pages/TripSettingsPage'),
 }

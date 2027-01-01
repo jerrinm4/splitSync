@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { useParams } from '@tanstack/react-router'
 import { ArrowUpDown, Download, Search, SearchX, UserPlus, Users } from 'lucide-react'
+import { ClosedNote } from '@/components/closing/ClosedNote'
 import { MoneyBoard } from '@/components/events/MoneyBoard'
 import { SettleDialog } from '@/components/funds/SettleDialog'
 import { WalletDialog, type WalletMove } from '@/components/funds/WalletDialog'
@@ -123,6 +124,7 @@ export default function MembersPage() {
       {trip.trip_members.length === 0 ? (
         <EmptyState icon={Users} title="No members yet">{canAdd ? 'Add the people who share the costs. You only need their names.' : 'The people who share the costs show here.'}</EmptyState>
       ) : <>
+        {access.closed && <ClosedNote trip={trip} />}
         <MoneyBoard trip={trip} board={board} filter={{ value: state === 'SETTLED' ? undefined : state, onChange: setState }} />
 
         <div className="space-y-2.5">
@@ -155,12 +157,12 @@ export default function MembersPage() {
         {shown === 0 && sponsors.length === 0 && <EmptyState icon={SearchX} title="No members match your search or filter" />}
         {active.length > 0 && <ul aria-label="Members" className="grid gap-2 md:grid-cols-2 md:gap-3">{active.map(card)}</ul>}
         {disabled.length > 0 && <section aria-labelledby="disabled-members" className="space-y-2">
-          <h2 id="disabled-members" className="px-1 pt-2 text-sm font-semibold text-muted-foreground">Disabled, not in new expenses</h2>
+          <h2 id="disabled-members" className="px-1 pt-2 text-sm font-semibold text-muted-foreground">Not taking part, not in new expenses</h2>
           <ul className="grid gap-2 md:grid-cols-2 md:gap-3">{disabled.map(card)}</ul>
         </section>}
         {sponsors.length > 0 && <section aria-labelledby="sponsors" className="space-y-2">
-          <h2 id="sponsors" className="px-1 pt-2 text-sm font-semibold text-muted-foreground">Sponsors, their money is in the event wallet</h2>
-          <ul className="grid gap-2 md:grid-cols-2 md:gap-3">{sponsors.map(member => <SponsorCard key={member.id} trip={trip} member={member} wallet={board.wallets[member.id]!} onAdd={can.add ? () => setAdding({ type: 'ADD', memberId: member.id }) : undefined} />)}</ul>
+          <h2 id="sponsors" className="px-1 pt-2 text-sm font-semibold text-muted-foreground">Sponsors, their money lowers everyone's share</h2>
+          <ul className="grid gap-2 md:grid-cols-2 md:gap-3">{sponsors.map(member => <SponsorCard key={member.id} trip={trip} member={member} wallet={board.wallets[member.id]!} onAdd={can.add && !access.closed ? () => setAdding({ type: 'ADD', memberId: member.id }) : undefined} />)}</ul>
         </section>}
         {active.length >= SLIDER_FROM && sort.startsWith('NAME') && <LetterSlider people={active} onLetter={spot} />}
       </>}

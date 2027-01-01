@@ -28,6 +28,7 @@ Back up the database first and validate the upgrade on staging. Apply these migr
 11. `20261229000002_money_with_people.sql`
 12. `20261230000001_person_wallets_and_sponsors.sql`
 13. `20261231000001_given_and_own_money.sql`
+14. `20270101000001_closing_sheet.sql` (after this frontend, see below)
 
 These migrations replace old expense RPC overloads, restrict payer and receipt mutations, remove shared-link delete access, validate trip membership, add display settings, prevent deletion of members with financial history, and correct wallet refund checks. The new edit form sends `p_expected_version` to detect concurrent edits.
 
@@ -46,6 +47,8 @@ The money with people migration adds the `cash_handovers` and `expense_cash` tab
 The person wallets and sponsors migration adds the empty column `trip_members.sponsor_label` and the function `shared_person_money()`. It changes no saved amounts. The previous frontend keeps working after it, but in this frontend shared links do not open and sponsors cannot be added without it, so apply it first. Some balances change with this frontend: money given to a person now counts against what they paid for, which older versions kept apart.
 
 The given and own money migration adds the empty column `expense_cash.amount_paise` and lets more than one person use given money for an expense. It changes no saved amounts. The previous frontend keeps working after it, and its edits keep the part that was paid with given money. Until this frontend is live, balances on shared links can differ from what admins see, so release it soon after. Without the migration, this frontend saves the given part of a split expense as the payer's own money, so apply it first. Balances change again: given money and own money are separate, and each expense decides which one paid. Expenses that members added with the version before this one do not say so. Check those of people who had given money, and correct them by editing.
+
+The closing sheet migration adds the empty columns `trips.closed_at` and `trips.share_show_split` and the triggers that lock a closed event, and replaces `shared_person_money()`. It changes no saved amounts. **Release this frontend first**, then apply the migration a few minutes later. This frontend works without it: it only hides **Close event** and the switch for the split. The previous frontend works with it too, except that its shared links would show wrong balances, because the shares are no longer sent to visitors. Two things change for existing events: sponsor money lowers the shares as soon as this frontend is live, and shared links show only the expenses until **Show the split** is turned on.
 
 The permissions migration gives existing co-admins full access, so nothing changes for them until the owner chooses otherwise. The previous frontend keeps working after it, but it still shows every button; the database refuses what a co-admin may not do. Before the migration, this frontend opens events normally but cannot add co-admins or change their access.
 
