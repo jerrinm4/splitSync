@@ -33,7 +33,7 @@ export function createTripBackup(trip: TripDetails) {
     trip: {
       id: trip.id, name: trip.name, note: trip.note, currency: trip.currency,
       start_date: trip.start_date, end_date: trip.end_date, status: trip.status,
-      rounding_mode: trip.rounding_mode || 'PAISE', per_head_paise: trip.per_head_paise ?? null,
+      rounding_mode: trip.rounding_mode || 'PAISE', per_head_paise: trip.per_head_paise ?? null, closed_at: trip.closed_at ?? null,
       members: trip.trip_members.map(({ id, name, note, status, sponsor_label }) => ({ id, name, note, status, sponsor_label: sponsor_label ?? null })),
       groups: (trip.trip_member_groups || []).map(({ id, name, member_ids, amount_paise }) => ({ id, name, member_ids, amount_paise: amount_paise ?? null })),
       categories: trip.expense_categories.map(({ id, name, color, estimated_amount_paise }) => ({ id, name, color, estimated_amount_paise })),

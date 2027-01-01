@@ -7,15 +7,16 @@ import { SumLine } from '@/components/ui/sum-line'
 import { useMoneySteps, type MoneyStep } from '@/features/funds/hooks/useMoneySteps'
 import { useMoneyView } from '@/features/trips/hooks/useMoneyBoard'
 import { useToast } from '@/hooks/use-toast'
-import { moneyBoard } from '@/lib/expected'
+import { moneyBoard, type MoneyView } from '@/lib/expected'
 import { formatMoney } from '@/lib/money'
 import type { TripDetails, TripMember } from '@/types/trip'
 
-function SettleForm({ trip: current, member, onClose }: { trip: TripDetails; member: TripMember; onClose: () => void }) {
+function SettleForm({ trip: current, member, view: fixedView, onClose }: { trip: TripDetails; member: TripMember; view?: MoneyView; onClose: () => void }) {
   // A change counts as soon as it is queued. Keep the amounts from before it while it is saving.
   const [saving, setSaving] = useState<TripDetails | null>(null)
   const trip = saving || current
-  const { view, canChoose } = useMoneyView(trip)
+  const { view: chosenView, canChoose } = useMoneyView(trip)
+  const view = fixedView ?? chosenView
   const [note, setNote] = useState('')
   const steps = useMoneySteps()
   const { toast } = useToast()
@@ -76,7 +77,7 @@ function SettleForm({ trip: current, member, onClose }: { trip: TripDetails; mem
 }
 
 /** Clears one person who has given money left: it comes back to the wallet, and their own money is evened out. */
-export function SettleDialog({ trip, memberId, onClose }: { trip: TripDetails; memberId: string | null; onClose: () => void }) {
+export function SettleDialog({ trip, memberId, view, onClose }: { trip: TripDetails; memberId: string | null; /** For pages that always count one way. Left out, it is what the person chose on the board. */ view?: MoneyView; onClose: () => void }) {
   const member = trip.trip_members.find(({ id }) => id === memberId)
   return (
     <Dialog open={!!member} onOpenChange={open => { if (!open) onClose() }}>
@@ -85,7 +86,7 @@ export function SettleDialog({ trip, memberId, onClose }: { trip: TripDetails; m
           <DialogTitle>Settle with {member?.name}</DialogTitle>
           <DialogDescription>Given money and own money, cleared in one step.</DialogDescription>
         </DialogHeader>
-        {member && <SettleForm trip={trip} member={member} onClose={onClose} />}
+        {member && <SettleForm trip={trip} member={member} view={view} onClose={onClose} />}
       </DialogContent>
     </Dialog>
   )

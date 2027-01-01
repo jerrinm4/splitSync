@@ -160,12 +160,15 @@ test('member management dialogs and checkbox selection work with the keyboard', 
   await setup(page)
   await page.setViewportSize({ width: 320, height: 740 })
   await page.goto(`/trips/${tripId}/members/${sampleTrip.trip_members[0]!.id}`)
-  for (const action of ['Edit Details', 'Disable Member', 'Delete Member']) {
+  for (const action of ['Edit Details', 'Not taking part', 'Delete Member']) {
     await page.getByRole('button', { name: 'Member actions' }).click()
     await page.getByRole('menuitem', { name: action, exact: true }).click()
     await expect(page.getByRole('dialog')).toBeVisible()
     await audit(page)
-    if (action === 'Disable Member') {
+    if (action === 'Not taking part') {
+      await page.getByRole('radio', { name: 'I choose the expenses' }).focus()
+      await page.keyboard.press('Space')
+      await audit(page)
       const checkbox = page.getByRole('checkbox').first()
       await checkbox.focus()
       const previous = await checkbox.isChecked()
@@ -178,7 +181,8 @@ test('member management dialogs and checkbox selection work with the keyboard', 
 })
 
 test('shared member and category summaries and activity details are accessible', async ({ page }) => {
-  await setup(page)
+  const { trip } = await setup(page)
+  trip.share_show_split = true
   await page.setViewportSize({ width: 320, height: 740 })
   await page.goto('/shared/goa/sample-share-token')
   await page.getByRole('button', { name: /Beachside villa/ }).click()

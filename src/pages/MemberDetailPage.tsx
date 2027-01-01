@@ -10,8 +10,9 @@ import { WalletDialog, type WalletMove } from '@/components/funds/WalletDialog'
 import { LoadError } from '@/components/layout/LoadError'
 import { PendingBadge } from '@/components/layout/SyncStatus'
 import { ExpectedAmount } from '@/components/members/ExpectedAmount'
-import { DeleteMemberDialog, EditMemberDialog, MemberStatusDialog } from '@/components/members/MemberDialogs'
+import { DeleteMemberDialog, EditMemberDialog } from '@/components/members/MemberDialogs'
 import { OwnMoney } from '@/components/members/OwnMoney'
+import { TakingPartDialog } from '@/components/members/TakingPartDialog'
 import { Avatar } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -22,6 +23,7 @@ import { Hero, HeroAmount, HeroFigures, HeroLabel } from '@/components/ui/hero'
 import { PageHeader, SectionTitle } from '@/components/ui/page-header'
 import { Segmented } from '@/components/ui/segmented'
 import { PageSkeleton } from '@/components/ui/skeleton'
+import { takingPartLabel } from '@/features/members/taking-part'
 import { useMoneyBoard } from '@/features/trips/hooks/useMoneyBoard'
 import { useTrip } from '@/features/trips/hooks/useTrip'
 import { useTripAccess } from '@/features/trips/hooks/useTripAccess'
@@ -104,8 +106,10 @@ export default function MemberDetailPage() {
   const inactive = member.status === 'INACTIVE'
   const canEdit = access.can('members.edit')
   const canDelete = access.can('members.delete')
-  const canAddMoney = access.can('wallet.add')
-  const canWithdraw = access.can('wallet.withdraw')
+  // Sponsor money changes what everyone pays, so it is fixed once the event is closed.
+  const fixed = sponsor && access.closed
+  const canAddMoney = access.can('wallet.add') && !fixed
+  const canWithdraw = access.can('wallet.withdraw') && !fixed
   const canAddExpense = access.can('expenses.add') && !sponsor
   const step = sponsor ? canWithdraw && sponsorGave(wallet) > 0 ? 'GIVE_BACK' : undefined : settleStep(position, { add: canAddMoney, withdraw: canWithdraw })
   const back = () => setAdding({ type: 'REMOVE', memberId, amountPaise: sponsor ? undefined : position.amount })
@@ -119,7 +123,8 @@ export default function MemberDetailPage() {
           <DropdownMenuTrigger asChild><Button variant="outline" size="icon" aria-label="Member actions"><MoreVertical /></Button></DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-52">
             {canEdit && <DropdownMenuItem onSelect={() => setDialog('EDIT')}><Pencil /> Edit Details</DropdownMenuItem>}
-            {canEdit && <DropdownMenuItem onSelect={() => setDialog('STATUS')}>{inactive ? <><UserCheck /> Enable Member</> : <><UserMinus /> Disable Member</>}</DropdownMenuItem>}
+            {/* It changes what everyone pays, so it is done before the event is closed. */}
+            {canEdit && !access.closed && <DropdownMenuItem onSelect={() => setDialog('STATUS')}>{inactive ? <UserCheck /> : <UserMinus />} {takingPartLabel(member)}</DropdownMenuItem>}
             {canEdit && canDelete && <DropdownMenuSeparator />}
             {canDelete && <DropdownMenuItem onSelect={() => setDialog('DELETE')} className="text-negative focus:text-negative"><Trash2 /> Delete Member</DropdownMenuItem>}
           </DropdownMenuContent>
@@ -127,7 +132,7 @@ export default function MemberDetailPage() {
       </PageHeader>
       <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
         {sponsor ? <Badge variant="outline">{member.sponsor_label}</Badge> : <>Joined {format(new Date(member.created_at), 'MMM yyyy')}</>}{member.note && ` · ${member.note}`}
-        {inactive && <Badge variant="secondary">Inactive</Badge>}<PendingBadge show={member.pending} />
+        {inactive && <Badge variant="secondary">{sponsor ? 'Did not take part' : 'Inactive'}</Badge>}<PendingBadge show={member.pending} />
       </p>
 
       <div className="grid items-start gap-4 lg:grid-cols-[23rem_minmax(0,1fr)] lg:gap-6">
@@ -168,7 +173,7 @@ export default function MemberDetailPage() {
       <CashDialog trip={trip} move={moving} onClose={() => setMoving(null)} />
       <SettleDialog trip={trip} memberId={settling ? memberId : null} onClose={() => setSettling(false)} />
       {dialog === 'EDIT' && <EditMemberDialog trip={trip} member={member} onClose={() => setDialog(null)} />}
-      {dialog === 'STATUS' && <MemberStatusDialog trip={trip} member={member} access={access} onClose={() => setDialog(null)} />}
+      {dialog === 'STATUS' && <TakingPartDialog trip={trip} member={member} access={access} onClose={() => setDialog(null)} />}
       {dialog === 'DELETE' && <DeleteMemberDialog trip={trip} member={member} onClose={() => setDialog(null)} onDeleted={() => { void navigate({ to: '/trips/$tripId/members', params: { tripId } }) }} />}
       <ConfirmModal isOpen={exporting} onClose={() => setExporting(false)} title="Export member statement" confirmLabel="Download PDF" isDestructive={false}
         description="Own money, given money with every entry, and the share of each expense."

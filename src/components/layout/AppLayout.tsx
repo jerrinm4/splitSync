@@ -25,7 +25,7 @@ import { useTheme } from '@/lib/theme'
 import { cn } from '@/lib/utils'
 
 /** Pages with their own button at the bottom, or where adding an expense is not what someone came for. */
-const hasAddButton = (pathname: string) => !pathname.endsWith('/expenses/new') && !/\/expenses\/[^/]+\/edit$/.test(pathname) && eventPageOf(pathname) !== 'settings'
+const hasAddButton = (pathname: string) => !pathname.endsWith('/expenses/new') && !/\/expenses\/[^/]+\/edit$/.test(pathname) && !['settings', 'closing'].includes(eventPageOf(pathname))
 
 const PRELOAD_AFTER_MS = 1500
 

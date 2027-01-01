@@ -1,18 +1,20 @@
 // Making one of these is slow and takes memory, and a page shows hundreds of amounts.
 const formatters = new Map<string, Intl.NumberFormat>();
-const formatterFor = (currency: string): Intl.NumberFormat => {
-  const made = formatters.get(currency) ?? new Intl.NumberFormat('en-IN', {
+/** With both digits of the paise, or with none: ₹62.50 and ₹100. */
+const formatterFor = (currency: string, whole: boolean): Intl.NumberFormat => {
+  const key = `${currency}${whole}`;
+  const made = formatters.get(key) ?? new Intl.NumberFormat('en-IN', {
     style: 'currency',
     currency,
     currencyDisplay: 'narrowSymbol',
-    minimumFractionDigits: 0,
+    minimumFractionDigits: whole ? 0 : 2,
     maximumFractionDigits: 2,
   });
-  formatters.set(currency, made);
+  formatters.set(key, made);
   return made;
 };
 
-export const formatMoney = (amountPaise: number, currency: string = 'INR'): string => formatterFor(currency).format(amountPaise / 100);
+export const formatMoney = (amountPaise: number, currency: string = 'INR'): string => formatterFor(currency, amountPaise % 100 === 0).format(amountPaise / 100);
 
 export type RoundingMode = 'PAISE' | 'FLOOR' | 'CEIL';
 

@@ -2,6 +2,8 @@ import { PGlite } from '@electric-sql/pglite'
 import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto'
 import { readFile, readdir } from 'node:fs/promises'
 import assert from 'node:assert/strict'
+import { fileURLToPath } from 'node:url'
+import { runnerImport } from 'vite'
 import { PERMISSIONS, PRESETS } from '../src/lib/permissions.ts'
 
 // Minimal Supabase platform schemas; every application migration runs unchanged.
@@ -345,6 +347,8 @@ try {
     'change rounding': row("UPDATE trips SET rounding_mode = 'CEIL', show_estimated_per_head = false, per_head_paise = 50000 WHERE id = $1", [event]),
     'turn sharing off': row('UPDATE trips SET share_enabled = false WHERE id = $1', [event]),
     'change link and PIN': row("UPDATE trips SET share_token = 'new', share_pin = '1' WHERE id = $1", [event]),
+    'close the event': row('UPDATE trips SET closed_at = now() WHERE id = $1', [event]),
+    'show the split on the shared link': row('UPDATE trips SET share_show_split = true WHERE id = $1', [event]),
     'add receipt': row("INSERT INTO storage.objects (bucket_id, name) VALUES ('receipts', $1)", [`${event}/new.png`]),
     'delete receipt': row("DELETE FROM storage.objects WHERE name = $1", [`${event}/old.png`]),
     'invent expense history': row("INSERT INTO audit_logs (trip_id, actor_user_id, entity_type, entity_id, action) VALUES ($1, $2, 'EXPENSE', $1, 'UPDATE')", [event, admin]),
@@ -364,6 +368,7 @@ try {
     'change whose money paid': ['expenses.edit'], 'give money directly': ['wallet.withdraw'], 'clear whose money paid directly': ['expenses.edit'],
     'add group': ['members.add'], 'edit group': ['members.edit'], 'delete group': ['members.delete'], 'delete wallet entry': [],
     'rename event': ['settings'], 'change rounding': ['settings'], 'turn sharing off': ['sharing'], 'change link and PIN': ['sharing'],
+    'close the event': ['settings'], 'show the split on the shared link': ['sharing'],
     'add receipt': ['expenses.add', 'expenses.edit', 'expenses.edit_own'], 'delete receipt': ['expenses.edit'],
     'invent expense history': ['expenses.add', 'expenses.edit', 'expenses.edit_own'], 'invent member history': [],
     'raise own access': [], 'add a co-admin': [], 'remove a co-admin': [], 'delete event': [],
@@ -423,8 +428,13 @@ try {
   assert.equal((await db.query(heldRows)).rows[0].n, 0, 'outsiders cannot see who holds wallet money')
   await login('', 'anon', { 'x-share-token': 'preset-token' })
   assert.equal((await db.query('SELECT count(*)::int AS n FROM expenses')).rows[0].n, 3, 'the shared link still shows the expenses')
+  const visibleSplits = async () => { await login('', 'anon', { 'x-share-token': 'preset-token' }); return (await db.query('SELECT count(*)::int AS n FROM expense_splits')).rows[0].n }
+  assert.equal(await visibleSplits(), 0, 'the shared link does not show how expenses are split')
+  await login(owner)
+  await db.query('UPDATE trips SET share_show_split = true WHERE id = $1', [event])
+  assert.equal(await visibleSplits(), 5, 'unless an admin turned that on')
   for (const table of ['cash_handovers', 'expense_cash']) await assert.rejects(db.query(`SELECT * FROM ${table}`), /permission denied/, `the shared link cannot read ${table}`)
-  for (const call of ['wallet_in_hand($1::uuid)', 'cash_left($1::uuid, $1::uuid)']) await assert.rejects(db.query(`SELECT ${call}`, [event]), /permission denied/)
+  for (const call of ['wallet_in_hand($1::uuid)', 'cash_left($1::uuid, $1::uuid)', 'person_sums($1::uuid)', 'sponsored_parts($1::uuid)']) await assert.rejects(db.query(`SELECT ${call}`, [event]), /permission denied/)
   await assert.rejects(moveCash('GIVE', 1), /permission denied/)
 
   // The shared link gets correct balances without being told who still has wallet money. Asha was given 1000 and spent 100 of it, and paid 2000 from their own pocket.
@@ -467,6 +477,14 @@ try {
   assert.deepEqual(labels, [['UPDATE', 'Sponsor', 'Gold sponsor'], ['CREATE', undefined, 'Sponsor']], 'the label is in the history')
   await login('', 'anon', { 'x-share-token': 'preset-token' })
   assert.deepEqual((await db.query('SELECT name, sponsor_label FROM trip_members WHERE sponsor_label IS NOT NULL')).rows, [{ name: 'ABC Traders', sponsor_label: 'Gold sponsor' }], 'the shared link shows sponsors')
+  await login(owner)
+
+  // Their money lowers the share of everyone who has one. Ravi: 2 x 500 and 100, Asha: 2 x 500. So with 600, each pays 300 less.
+  await db.exec('RESET ROLE')
+  const parts = async () => Object.fromEntries((await db.query('SELECT * FROM sponsored_parts($1::uuid)', [event])).rows.map(item => [item.member_id, Number(item.amount_paise)]))
+  assert.deepEqual(await parts(), { [asha]: 0, [ravi]: 0 })
+  const sponsorGives = amount => ["INSERT INTO fund_transactions (trip_id, member_id, transaction_type, amount_paise, idempotency_key, created_by) VALUES ($1, $2, 'ADD', $3, gen_random_uuid(), $4)", event, sponsor, amount, owner]
+  assert.deepEqual((await visitorAfter([sponsorGives(600), handOver(asha, 'GIVE', 9000)])), [[asha, 2000, 6300]], 'with sponsor money, more of what someone has in hand is theirs to keep')
   await login(owner)
   await db.query('DELETE FROM trip_members WHERE id = $1', [sponsor])
 
@@ -527,23 +545,23 @@ try {
     return expense ? db.query(`SELECT update_expense(p_expense_id => $1::uuid, ${shared}${cash === undefined ? '' : `, p_cash_member_id => ${cash === null ? 'NULL' : `'${cash}'`}`})`, values)
       : db.query(`SELECT create_expense(p_trip_id => $1::uuid, ${shared}, p_idempotency_key => gen_random_uuid()) AS id`, values)
   }
-  const parts = async expense => (await db.query('SELECT member_id, amount_paise::int AS given FROM expense_cash WHERE expense_id = $1 ORDER BY amount_paise DESC', [expense])).rows.map(row => [row.member_id, row.given])
+  const givenParts = async expense => (await db.query('SELECT member_id, amount_paise::int AS given FROM expense_cash WHERE expense_id = $1 ORDER BY amount_paise DESC', [expense])).rows.map(row => [row.member_id, row.given])
   const split = (await together([{ member_id: asha, amount_paise: 900, given_paise: 700 }])).rows[0].id
-  assert.deepEqual([await parts(split), await held()], [[[asha, 700]], [3900, 300]], 'only the given part uses given money')
+  assert.deepEqual([await givenParts(split), await held()], [[[asha, 700]], [3900, 300]], 'only the given part uses given money')
   assert.deepEqual((await eventHistory(split))[0].after_data.payers, [{ name: 'Asha', member_id: asha, amount_paise: 900, given_paise: 700 }], 'the history shows the given part')
   // Asha: 2000 + 200 of this one from their own pocket.
   assert.deepEqual((await visitorAfter([])).find(([id]) => id === asha), [asha, 2200, 300])
   await login(owner)
   await together([{ member_id: asha, amount_paise: 800 }], { expense: split })
-  assert.deepEqual([await parts(split), await held()], [[[asha, 700]], [3900, 300]], 'an edit from an older app version keeps the given part')
+  assert.deepEqual([await givenParts(split), await held()], [[[asha, 700]], [3900, 300]], 'an edit from an older app version keeps the given part')
   await together([{ member_id: asha, amount_paise: 500 }], { expense: split })
-  assert.deepEqual(await parts(split), [[asha, 500]], 'as far as it still fits')
+  assert.deepEqual(await givenParts(split), [[asha, 500]], 'as far as it still fits')
   await together([{ member_id: ravi, amount_paise: 500 }], { expense: split })
-  assert.deepEqual([await parts(split), await held()], [[], [3900, 1000]], 'and not for someone else')
+  assert.deepEqual([await givenParts(split), await held()], [[], [3900, 1000]], 'and not for someone else')
   await together([{ member_id: asha, amount_paise: 600, given_paise: 400 }, { member_id: ravi, amount_paise: 300, given_paise: 100 }], { expense: split })
-  assert.deepEqual([await parts(split), await held(), await held(ravi)], [[[asha, 400], [ravi, 100]], [3900, 600], [3900, -100]], 'several people can each use given money')
+  assert.deepEqual([await givenParts(split), await held(), await held(ravi)], [[[asha, 400], [ravi, 100]], [3900, 600], [3900, -100]], 'several people can each use given money')
   await together([{ member_id: asha, amount_paise: 600, given_paise: 0 }, { member_id: ravi, amount_paise: 300, given_paise: 0 }], { expense: split })
-  assert.deepEqual([await parts(split), await held()], [[], [3900, 1000]], 'zero means all own money')
+  assert.deepEqual([await givenParts(split), await held()], [[], [3900, 1000]], 'zero means all own money')
   for (const given_paise of [901, -1]) await assert.rejects(together([{ member_id: asha, amount_paise: 900, given_paise }]), /Given money can only pay|amount_paise_check/)
   await assert.rejects(db.query('INSERT INTO expense_cash (expense_id, member_id, amount_paise) VALUES ($1, $2, 901)', [split, asha]), /Given money can only pay/)
   // The way it was saved before, changed by the version before this one, which names the person as the payer.
@@ -551,18 +569,92 @@ try {
   assert.deepEqual(await held(), [3900, 600])
   await assert.rejects(db.query('INSERT INTO expense_cash (expense_id, member_id) VALUES ($1, $2)', [whole, ravi]), /given money of one person/)
   await together([{ member_id: asha, amount_paise: 450 }], { expense: whole, cash: null })
-  assert.deepEqual([await parts(whole), await held()], [[[asha, 400]], [3900, 600]], 'what given money paid for stays paid with it')
+  assert.deepEqual([await givenParts(whole), await held()], [[[asha, 400]], [3900, 600]], 'what given money paid for stays paid with it')
   await together([{ member_id: asha, amount_paise: 450 }], { expense: whole, source: 'TRIP_WALLET' })
-  assert.deepEqual([await parts(whole), await held()], [[], [3450, 1000]], 'straight from the wallet leaves nobody behind')
+  assert.deepEqual([await givenParts(whole), await held()], [[], [3450, 1000]], 'straight from the wallet leaves nobody behind')
   for (const expense of [split, whole]) await db.query('DELETE FROM expenses WHERE id = $1', [expense])
 
   for (const change of ['UPDATE cash_handovers SET amount_paise = 1', 'DELETE FROM cash_handovers', 'UPDATE expense_cash SET member_id = NULL']) await assert.rejects(db.query(change), /permission denied/, 'even the owner cannot rewrite who held money')
   await moveCash('GIVE', 1, { member: spare })
   await assert.rejects(db.query('DELETE FROM trip_members WHERE id = $1', [spare]), /financial history/, 'a member who held money can only be disabled')
+
+  // A closed event: nothing that changes a share can be saved, whoever does it and however. Payments can.
+  const patron = (await db.query("INSERT INTO trip_members (trip_id, name, sponsor_label) VALUES ($1, 'ABC Traders', 'Sponsor') RETURNING id", [event])).rows[0].id
+  const fundsFor = (action, member) => db.query(`SELECT ${action}($1::uuid, $2::uuid, 100::bigint, '', $3::uuid)`, [event, member, crypto.randomUUID()])
+  await fundsFor('add_funds', patron)
+  const close = async value => { await login(owner); await db.query('UPDATE trips SET closed_at = $2 WHERE id = $1', [event, value]) }
+  await close('2027-01-01T18:00:00Z')
+  // Co-admins can only change splits through the app's functions, so this is tried with all rights. The rollback gives them back.
+  const withAllRights = (text, values) => async () => { await db.exec('RESET ROLE'); assert.ok((await db.query(`${text} RETURNING 1`, values)).rows.length) }
+  const locked = {
+    'add an expense': addExpense, 'edit an expense': () => editExpense(othersExpense), 'buy with given money': () => buy(100, asha), 'change whose money paid': () => editBuy(othersPurchase, 100, null),
+    'edit it directly': () => db.query("UPDATE expenses SET title = 'x' WHERE id = $1", [othersExpense]), 'delete it': () => db.query('DELETE FROM expenses WHERE id = $1', [othersExpense]),
+    'change a split': withAllRights('UPDATE expense_splits SET member_id = $2 WHERE expense_id = $1 AND member_id = $3', [othersExpense, spare, ravi]), 'delete a split': withAllRights('DELETE FROM expense_splits WHERE expense_id = $1', [othersExpense]),
+    'change a payer': withAllRights('UPDATE expense_payers SET member_id = $2 WHERE expense_id = $1', [othersExpense, ravi]), 'use no given money': withAllRights('DELETE FROM expense_cash WHERE expense_id = $1', [othersPurchase]),
+    'add sponsor money': () => fundsFor('add_funds', patron), 'give sponsor money back': () => fundsFor('remove_funds', patron), 'hand sponsor money over': () => moveCash('GIVE', 1, { member: patron }),
+    'move sponsor money to a person': withAllRights('UPDATE fund_transactions SET member_id = $2 WHERE member_id = $1', [patron, asha]),
+    'make someone a sponsor': () => db.query("UPDATE trip_members SET sponsor_label = 'Sponsor' WHERE id = $1", [spare]), 'make a sponsor a person': () => db.query('UPDATE trip_members SET sponsor_label = NULL WHERE id = $1', [patron]),
+  }
+  const refused = async run => {
+    await db.exec('BEGIN')
+    try { await run(); return 'saved' } catch (error) { return error.message } finally { await db.exec('ROLLBACK') }
+  }
+  for (const [name, run] of Object.entries(locked)) assert.match(await refused(run), /^This event is closed\. Open it again/, `in a closed event nobody can: ${name}`)
+  const possible = {
+    'collect money': () => fundsFor('add_funds', asha), 'give money back': () => fundsFor('remove_funds', asha), 'give event money': () => moveCash('GIVE', 1, { member: spare }), 'take event money back': () => moveCash('RETURN', 1),
+    'rename a person': () => db.query("UPDATE trip_members SET name = 'x', status = 'INACTIVE' WHERE id = $1", [asha]), 'rename a sponsor': () => db.query("UPDATE trip_members SET sponsor_label = 'Partner' WHERE id = $1", [patron]),
+    'rename the event': () => db.query("UPDATE trips SET name = 'x' WHERE id = $1", [event]),
+  }
+  for (const [name, run] of Object.entries(possible)) assert.equal(await refused(run), 'saved', `in a closed event it is still possible to: ${name}`)
+  assert.equal((await eventHistory(event))[0].after_data.closed_at.slice(0, 10), '2027-01-01', 'closing is in the history')
+  await close(null)
+  for (const [name, run] of Object.entries(locked)) assert.equal(await refused(run), 'saved', `after opening it again: ${name}`)
+  await close('2027-01-01T18:00:00Z')
   await db.query('DELETE FROM trips WHERE id = $1', [event])
   await db.exec('RESET ROLE')
-  assert.equal((await db.query(heldRows)).rows[0].n, 0, 'deleting the event removes its held money too')
-  console.log(`Database checks passed: ${migrations.length} migrations; owner/admin writes, idempotency, input validation, stale edits, RLS, PIN sharing, receipt ownership, history protection, wallet refunds, money with people, activity details, paging, UPI access and ${accessLists.length} co-admin access lists.`)
+  assert.equal((await db.query(heldRows)).rows[0].n, 0, 'deleting a closed event works, and removes its held money too')
+
+  // The database and the app must give the same amounts, for any event. Each of these is made by chance, and the same every time.
+  const { module: { personWallets } } = await runnerImport('/src/lib/cash.ts', { configFile: false, logLevel: 'error', resolve: { alias: { '@': fileURLToPath(new URL('../src', import.meta.url)) } } })
+  let seed = 7
+  const random = limit => { seed = (seed * 48271) % 2147483647; return seed % limit }
+  const events = 25
+  for (let round = 0; round < events; round++) {
+    const id = crypto.randomUUID()
+    const people = Array.from({ length: 2 + random(6) }, (_, index) => ({ id: crypto.randomUUID(), name: `P${index}`, sponsor_label: index > 1 && random(3) === 0 ? 'Sponsor' : null }))
+    const sharing = people.filter(person => !person.sponsor_label)
+    const pick = list => list[random(list.length)].id
+    const fund_transactions = Array.from({ length: random(8) }, () => ({ member_id: pick(people), transaction_type: random(5) ? 'ADD' : 'REMOVE', amount_paise: 1 + random(9000), status: random(6) ? 'ACTIVE' : 'VOIDED' }))
+    const cash_handovers = Array.from({ length: random(5) }, () => ({ member_id: pick(people), type: random(4) ? 'GIVE' : 'RETURN', amount_paise: 1 + random(4000) }))
+    const expenses = Array.from({ length: random(7) }, () => {
+      const shares = sharing.filter(() => random(3)).map(person => ({ member_id: person.id, amount_paise: 1 + random(5000) }))
+      if (!shares.length) shares.push({ member_id: sharing[0].id, amount_paise: 1 + random(5000) })
+      const amount_paise = shares.reduce((sum, share) => sum + share.amount_paise, 0)
+      const [member, own] = [pick(sharing), random(2) === 0]
+      const given_paise = own ? random(3) * Math.floor(amount_paise / 3) : 0
+      return { id: crypto.randomUUID(), amount_paise, is_paid: random(6) > 0, status: 'ACTIVE', payment_source: own ? 'MEMBER' : 'TRIP_WALLET', paid_by_member_id: own ? member : null, cash_member_id: !own && random(2) ? member : null,
+        expense_payers: own ? [{ member_id: member, amount_paise, given_paise }] : [], expense_splits: shares }
+    })
+    await db.exec('BEGIN')
+    await db.query("INSERT INTO trips (id, owner_id, name) VALUES ($1, $2, 'By chance')", [id, owner])
+    for (const person of people) await db.query('INSERT INTO trip_members (id, trip_id, name, sponsor_label) VALUES ($1, $2, $3, $4)', [person.id, id, person.name, person.sponsor_label])
+    for (const fund of fund_transactions) await db.query('INSERT INTO fund_transactions (trip_id, member_id, transaction_type, amount_paise, status, idempotency_key, created_by) VALUES ($1, $2, $3, $4, $5, gen_random_uuid(), $6)', [id, fund.member_id, fund.transaction_type, fund.amount_paise, fund.status, owner])
+    for (const item of cash_handovers) await db.query('INSERT INTO cash_handovers (trip_id, member_id, type, amount_paise, idempotency_key, created_by) VALUES ($1, $2, $3, $4, gen_random_uuid(), $5)', [id, item.member_id, item.type, item.amount_paise, owner])
+    for (const expense of expenses) {
+      await db.query(`INSERT INTO expenses (id, trip_id, title, amount_paise, expense_date, payment_source, paid_by_member_id, split_method, is_paid, created_by, idempotency_key) VALUES ($1, $2, 'x', $3, '2026-12-30', $4, $5, 'CUSTOM', $6, $7, gen_random_uuid())`,
+        [expense.id, id, expense.amount_paise, expense.payment_source, expense.paid_by_member_id, expense.is_paid, owner])
+      for (const share of expense.expense_splits) await db.query('INSERT INTO expense_splits (expense_id, member_id, amount_paise) VALUES ($1, $2, $3)', [expense.id, share.member_id, share.amount_paise])
+      for (const payer of expense.expense_payers) await db.query('INSERT INTO expense_payers (expense_id, member_id, amount_paise) VALUES ($1, $2, $3)', [expense.id, payer.member_id, payer.amount_paise])
+      for (const payer of expense.expense_payers) if (payer.given_paise) await db.query('INSERT INTO expense_cash (expense_id, member_id, amount_paise) VALUES ($1, $2, $3)', [expense.id, payer.member_id, payer.given_paise])
+      if (expense.cash_member_id) await db.query('INSERT INTO expense_cash (expense_id, member_id) VALUES ($1, $2)', [expense.id, expense.cash_member_id])
+    }
+    const saved = (await db.query('SELECT s.*, COALESCE(p.amount_paise, 0) AS sponsored FROM person_sums($1::uuid) s LEFT JOIN sponsored_parts($1::uuid) p USING (member_id)', [id])).rows
+    await db.exec('ROLLBACK')
+    const wallets = personWallets({ trip_members: people, fund_transactions, cash_handovers, expenses })
+    const inApp = people.map(person => { const { own, putIn, costs, sponsored, inHand, over } = wallets[person.id]; return [person.id, inHand - over, own, putIn, costs, sponsored] }).sort()
+    assert.deepEqual(saved.map(item => [item.member_id, ...[item.given_left, item.own, item.put_in, item.costs, item.sponsored].map(Number)]).sort(), inApp, `the app and the database agree, event ${round}`)
+  }
+  console.log(`Database checks passed: ${migrations.length} migrations; owner/admin writes, idempotency, input validation, stale edits, RLS, PIN sharing, receipt ownership, history protection, wallet refunds, money with people, activity details, paging, UPI access, closed events, sponsor money in ${events} events and ${accessLists.length} co-admin access lists.`)
 } finally {
   await db.close()
 }

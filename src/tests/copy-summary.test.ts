@@ -134,7 +134,14 @@ describe('sponsors in the message', () => {
 
   it('never asks them for a share or counts them as a person', () => {
     for (const who of ['OWES', 'GETS_BACK', 'NOT_PAID'] as const) expect(named(who)).not.toMatch(/Sponsor|ABC/)
-    expect(named('OWES')).toContain('1. Ben - ₹400 🚨\n2. Dev - ₹400 🚨')
     expect(named('NOT_PAID')).toContain('*Paid so far: 2 of 4*')
+  })
+
+  it('takes their money off what each person has to pay', () => {
+    // ₹10,000 is more than the ₹1,600 that everything cost.
+    expect(named('GETS_BACK', true)).toContain('1. Asha - ₹1,000 ✅\n    • Paid ₹1,000, share ₹0\n2. Chitra - ₹800 ✅')
+    const part = { ...(sponsored as object), fund_transactions: [...event.fund_transactions, fund('s', 'ADD', 40000, 21)] } as Partial<TripDetails>
+    expect(text('OWES', true, part)).toContain('1. Ben - ₹300 🚨\n    • Paid ₹0, share ₹300\n2. Dev - ₹300 🚨')
+    expect(text('OWES', true, { ...part, per_head_paise: 90000 }, 'ACTUAL')).toContain('\nBy actual cost: everyone pays only their share, and sponsors pay ₹400\n')
   })
 })

@@ -104,7 +104,7 @@ test('letters at the side jump through a long list, and get out of the way', asy
   await expect(slider).toHaveCount(0)
 })
 
-test('disabling someone in many expenses is quick, and every expense is changed once', async ({ page }) => {
+test('taking someone out of many expenses is quick, and every expense is changed once', async ({ page }) => {
   const COUNT = 80
   const { trip, requests } = await crowd(page, COUNT)
   const maya = trip.trip_members.find(({ name }) => name === 'Maya')!.id
@@ -112,20 +112,20 @@ test('disabling someone in many expenses is quick, and every expense is changed 
   await page.route('https://demo.supabase.co/**', async route => { await new Promise(resolve => setTimeout(resolve, 150)); await route.fallback() })
   await page.goto(`${members}/${maya}`)
   await page.getByRole('button', { name: 'Member actions' }).click()
-  await page.getByRole('menuitem', { name: 'Disable Member' }).click()
+  await page.getByRole('menuitem', { name: 'Not taking part' }).click()
   const dialog = page.getByRole('dialog')
-  await dialog.getByText(`All ${COUNT}`, { exact: true }).click()
+  await expect(dialog.getByText(`Taken out of ${COUNT} expenses`)).toBeVisible()
   const start = Date.now()
-  await dialog.getByRole('button', { name: 'Disable', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(dialog).toHaveCount(0)
   // It took a minute and a half before, and could end in a crash.
   expect(Date.now() - start).toBeLessThan(5000)
-  await expect(page.getByText(`${COUNT} expenses were split again.`, { exact: true })).toBeVisible()
+  await expect(page.getByText(`${COUNT} expenses split again.`, { exact: true })).toBeVisible()
   await expect(syncButton(page)).toHaveAttribute('aria-label', 'Sync: All saved')
   await expect.poll(() => requests.filter(request => request.endsWith('update_expense')).length).toBe(COUNT)
   expect(trip.expenses.every(expense => expense.version === 2 && expense.expense_splits.length === NAMES.length - 1 && !expense.expense_splits.some(({ member_id }) => member_id === maya))).toBe(true)
   await page.goto(members)
-  await expect(page.getByRole('region', { name: 'Disabled, not in new expenses' }).getByRole('listitem')).toHaveCount(1)
+  await expect(page.getByRole('region', { name: 'Not taking part, not in new expenses' }).getByRole('listitem')).toHaveCount(1)
   await expect(person(page, 'Maya')).toContainText('Inactive')
   await audit(page)
 })

@@ -80,6 +80,11 @@ export async function setup(page: Page, signedIn = true, options: { theme?: stri
     }
     let result: unknown = []
     const method = route.request().method()
+    // Like the real server: in a closed event nothing can change that changes a share.
+    if (trip.closed_at && /\/rpc\/(create|update)_expense$|\/expenses$/.test(url.pathname) && method !== 'GET') {
+      requests.push(`refused ${url.pathname.split('/').at(-1)}`)
+      await route.fulfill({ status: 400, json: { code: 'P0001', message: 'This event is closed. Open it again on the closing sheet to change expenses or sponsor money.' } }); return
+    }
     if (method !== 'GET' && !url.pathname.includes('/auth/')) requests.push(`${method} ${url.pathname.split('/').at(-1)}`)
     const id = url.searchParams.get('id')?.replace('eq.', '')
     if (url.pathname.endsWith('/auth/v1/user')) result = user
@@ -203,7 +208,7 @@ export async function setup(page: Page, signedIn = true, options: { theme?: stri
       const event = result as TripDetails
       // The shared page does not ask for it, and would not get it.
       result = url.searchParams.has('share_token')
-        ? { ...event, cash_handovers: undefined, expenses: event.expenses.map(({ cash_member_id: _hidden, ...expense }) => ({ ...expense, expense_payers: withoutGiven(expense.expense_payers) })) }
+        ? { ...event, cash_handovers: undefined, expenses: event.expenses.map(({ cash_member_id: _hidden, ...expense }) => ({ ...expense, expense_splits: event.share_show_split ? expense.expense_splits : [], expense_payers: withoutGiven(expense.expense_payers) })) }
         : { ...event, expenses: event.expenses.map(({ cash_member_id, ...expense }) => ({
             ...expense, expense_payers: withoutGiven(expense.expense_payers),
             expense_cash: cash_member_id ? [{ member_id: cash_member_id, amount_paise: null }] : expense.expense_payers.filter(payer => payer.given_paise).map(payer => ({ member_id: payer.member_id, amount_paise: payer.given_paise })),

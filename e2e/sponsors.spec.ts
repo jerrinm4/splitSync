@@ -97,7 +97,8 @@ test('a sponsor is in no expense, and the wallet they filled pays for it', async
   await expect(page.getByRole('region', { name: 'Wallet and costs' })).toBeVisible()
   await page.goto(members)
   await expect(sponsors(page)).toContainText('Gave ₹10,000')
-  await expect(page.getByRole('region', { name: 'Number board' }).getByRole('button', { name: /^To collect/ })).toContainText('₹4,000')
+  // All of it came from the sponsor, so nobody has to pay for the dinner.
+  await expect(page.getByRole('region', { name: 'Number board' }).getByRole('button', { name: /^To collect/ })).toContainText('₹0')
 
   // Someone who shares an expense cannot become a sponsor, because nobody would pay their share.
   await page.goto(`${members}/${maya}`)
@@ -195,12 +196,15 @@ test('the shared page names sponsors and does not count them as people', async (
   const { trip } = await party(page, 1000000)
   trip.expenses = [{ ...sampleTrip.expenses[1]!, title: 'Dinner', amount_paise: 200000, payment_source: 'TRIP_WALLET', paid_by_member_id: null, expense_payers: [],
     expense_splits: sampleTrip.trip_members.map(member => ({ member_id: member.id, amount_paise: 50000 })) }]
+  trip.share_show_split = true
+  trip.fund_transactions[0]!.amount_paise = 40000
   await page.goto('/shared/goa/sample-share-token')
   await expect(page.getByText('Dinner').first()).toBeVisible()
   await page.getByText('Members (4)').click()
-  await expect(page.getByRole('button', { name: /^Maya/ })).toContainText('Owes₹500')
+  // ₹500 each, and the ₹400 from the sponsor pays ₹100 of it.
+  await expect(page.getByRole('button', { name: /^Maya/ })).toContainText('Owes₹400')
   const list = page.getByRole('listitem').filter({ hasText: 'ABC Traders' })
   await expect(list).toContainText('Sponsor')
-  await expect(list).toContainText('₹10,000')
+  await expect(list).toContainText('₹400')
   await expectAccessible(page)
 })

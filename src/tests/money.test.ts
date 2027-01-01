@@ -4,7 +4,7 @@ import { formatMoney, isEqualSplit, parseMoneyToPaise, calculateEqualSplits } fr
 describe('Money Engine', () => {
   describe('formatMoney', () => {
     it('keeps currencies apart', () => {
-      expect([formatMoney(10000), formatMoney(10000, 'USD'), formatMoney(10050)]).toEqual(['₹100', '$100', '₹100.5']);
+      expect([formatMoney(10000), formatMoney(10000, 'USD'), formatMoney(10050)]).toEqual(['₹100', '$100', '₹100.50']);
     });
     it('formats positive amounts correctly', () => {
       expect(formatMoney(10000)).toBe('₹100');

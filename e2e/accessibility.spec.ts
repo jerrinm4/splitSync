@@ -14,6 +14,7 @@ const screens = [
   ['members', `/trips/${tripId}/members`, 'Members'],
   ['member', `/trips/${tripId}/members/${sampleTrip.trip_members[0]!.id}`, 'Aarav'],
   ['funds', `/trips/${tripId}/funds`, 'Shared wallet'],
+  ['closing', `/trips/${tripId}/closing`, 'Closing sheet'],
   ['activity', `/trips/${tripId}/activity`, 'Activity Log'],
   ['settings', `/trips/${tripId}/settings`, 'Event settings'],
   ['shared', '/shared/goa/sample-share-token', sampleTrip.name],

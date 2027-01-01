@@ -15,6 +15,7 @@ const EditExpensePage = lazyRouteComponent(EVENT_PAGE_FILES.editExpense)
 const MembersPage = lazyRouteComponent(EVENT_PAGE_FILES.members)
 const MemberDetailPage = lazyRouteComponent(EVENT_PAGE_FILES.member)
 const FundsPage = lazyRouteComponent(EVENT_PAGE_FILES.funds)
+const ClosingPage = lazyRouteComponent(EVENT_PAGE_FILES.closing)
 const ActivityPage = lazyRouteComponent(EVENT_PAGE_FILES.activity)
 const TripSettingsPage = lazyRouteComponent(EVENT_PAGE_FILES.settings)
 const SharedTripPage = lazyRouteComponent(() => import('../pages/SharedTripPage'))
@@ -148,6 +149,12 @@ const fundsRoute = createRoute({
   component: FundsPage,
 })
 
+const closingRoute = createRoute({
+  getParentRoute: () => tripDetailRoute,
+  path: '/closing',
+  component: ClosingPage,
+})
+
 const activityRoute = createRoute({
   getParentRoute: () => tripDetailRoute,
   path: '/activity',
@@ -183,6 +190,7 @@ const routeTree = rootRoute.addChildren([
       membersRoute,
       memberDetailRoute,
       fundsRoute,
+      closingRoute,
       activityRoute,
       settingsRoute,
     ]),

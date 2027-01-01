@@ -17,12 +17,12 @@ export function SponsorCard({ trip, member, wallet, onAdd }: { trip: TripDetails
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1 font-bold leading-snug">
           {/* The whole card is this link. */}
           <Link to="/trips/$tripId/members/$memberId" params={{ tripId: trip.id, memberId: member.id }} className="min-w-0 [overflow-wrap:anywhere] after:absolute after:inset-0 after:rounded-2xl after:content-[''] focus-visible:outline-none">{member.name}</Link>
-          <Badge variant="outline">{member.sponsor_label}</Badge><PendingBadge show={member.pending} />
+          <Badge variant="outline">{member.sponsor_label}</Badge>{member.status === 'INACTIVE' && <Badge variant="secondary">Did not take part</Badge>}<PendingBadge show={member.pending} />
         </p>
         {member.note && <p className="line-clamp-1 text-xs text-muted-foreground">{member.note}</p>}
         <p className="mt-0.5 text-xs text-muted-foreground">Gave <Money paise={sponsorGave(wallet)} currency={trip.currency} className="text-sm font-bold text-foreground" /></p>
         {/* Two people can change the event at the same time, so this can still happen. */}
-        {wallet.share > 0 && <p className="text-xs font-medium text-warning">Has a share of <Money paise={wallet.share} currency={trip.currency} />. Take them out of those expenses.</p>}
+        {wallet.costs > 0 && <p className="text-xs font-medium text-warning">Has a share of <Money paise={wallet.costs} currency={trip.currency} />. Take them out of those expenses.</p>}
       </div>
       {onAdd && <Button type="button" variant="outline" size="sm" aria-label={`Add money from ${member.name}`} onClick={onAdd} className="relative z-[1] shrink-0 rounded-full"><Plus /> Add</Button>}
     </li>

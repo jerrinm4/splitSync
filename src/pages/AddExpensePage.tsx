@@ -28,7 +28,7 @@ export default function AddExpensePage() {
 
   if (isLoading) return <PageSkeleton />
   if (!trip) return <LoadError retry={refetch} />
-  if (!access.can('expenses.add')) return <NoAccess tripId={tripId} action="add expenses" />
+  if (!access.can('expenses.add')) return <NoAccess tripId={tripId} action="add expenses" closed={access.closed} />
 
   const save = async ({ version: _version, ...data }: ExpenseFormData) => {
     await addExpense.mutateAsync({ tripId, ...data })

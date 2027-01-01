@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { ExpensePicker } from '@/components/expenses/ExpensePicker'
 import { SponsorLabelField } from '@/components/members/SponsorLabelField'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -7,11 +6,9 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
-import { useResplitExpenses } from '@/features/expenses/hooks/useExpenses'
 import { useDeleteMember, useUpdateMember } from '@/features/members/hooks/useMembers'
 import { useToast } from '@/hooks/use-toast'
 import { activeExpenses, buyersOf } from '@/lib/expense-list'
-import type { TripAccess } from '@/lib/permissions'
 import { isSponsor, SPONSOR } from '@/lib/sponsors'
 import type { TripDetails, TripMember } from '@/types/trip'
 
@@ -25,7 +22,9 @@ export function EditMemberDialog({ trip, member, onClose }: Props) {
   const [label, setLabel] = useState(member.sponsor_label || SPONSOR)
   // A sponsor is in no expense. Someone who is would leave a share behind that nobody pays.
   const expenses = activeExpenses(trip.expenses).filter(expense => [...expense.expense_splits, ...buyersOf(expense)].some(share => share.member_id === member.id)).length
-  const canSponsor = sponsor || expenses === 0
+  // In a closed event the shares stay as they are, and a sponsor changes them.
+  const closed = !!trip.closed_at
+  const canSponsor = !closed && (sponsor || expenses === 0)
   const updateMember = useUpdateMember()
   const { toast } = useToast()
   const save = async (event: React.FormEvent) => {
@@ -51,7 +50,7 @@ export function EditMemberDialog({ trip, member, onClose }: Props) {
           <div className="space-y-2"><Label htmlFor="editNote">Note (Optional)</Label><Textarea id="editNote" rows={2} value={note} onChange={event => setNote(event.target.value)} autoComplete="off" /></div>
           <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-4"><Label htmlFor="editSponsor" className="font-medium">Sponsor</Label><Switch id="editSponsor" checked={sponsor} disabled={!canSponsor} onCheckedChange={setSponsor} aria-describedby="editSponsorHelp" /></div>
-            <p id="editSponsorHelp" className="text-xs text-muted-foreground">{canSponsor ? 'Gives money to the event wallet, and is in no expense.'
+            <p id="editSponsorHelp" className="text-xs text-muted-foreground">{closed ? 'This cannot change while the event is closed.' : canSponsor ? "Gives money to the event wallet, and is in no expense. It lowers everyone's share."
               : `Only for someone who is in no expense. ${member.name} is in ${expenses === 1 ? '1 expense' : `${expenses} expenses`}: take them out of ${expenses === 1 ? 'it' : 'those'} first.`}</p>
           </div>
           {sponsor && <SponsorLabelField value={label} onChange={setLabel} />}
@@ -60,51 +59,6 @@ export function EditMemberDialog({ trip, member, onClose }: Props) {
             <Button type="submit" disabled={updateMember.isPending}>{updateMember.isPending ? 'Saving...' : 'Save'}</Button>
           </DialogFooter>
         </form>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-/** Takes someone out of new expenses, or puts them back, and changes earlier expenses with them if wanted. */
-export function MemberStatusDialog({ trip, member, access, onClose }: Props & { access: TripAccess }) {
-  // What was true when it opened, so the words do not change while it is saving.
-  const [disabling] = useState(member.status !== 'INACTIVE')
-  const [expenses] = useState(() => trip.expenses.filter(expense => expense.split_method === 'EQUAL' && access.canEditExpense(expense)
-    && expense.expense_splits.some(share => share.member_id === member.id) === disabling
-    // Someone has to share the cost, so an expense that is only for this person stays as it is.
-    && !(disabling && expense.expense_splits.length === 1)))
-  const [chosen, setChosen] = useState<string[]>([])
-  const [saving, setSaving] = useState(false)
-  const updateMember = useUpdateMember()
-  const resplit = useResplitExpenses()
-  const { toast } = useToast()
-  const save = async () => {
-    setSaving(true)
-    try {
-      await updateMember.mutateAsync({ tripId: trip.id, memberId: member.id, name: member.name, status: disabling ? 'INACTIVE' : 'ACTIVE' })
-      // As they are now, not as they were when this opened: someone else may have changed one in between.
-      const changed = trip.expenses.filter(({ id }) => chosen.includes(id))
-      await resplit.mutateAsync({ tripId: trip.id, expenses: changed, people: current => disabling ? current.filter(id => id !== member.id) : [...current, member.id] })
-      toast({ title: `${member.name} is ${disabling ? 'disabled' : 'active again'}`, description: changed.length ? `${changed.length} ${changed.length === 1 ? 'expense was' : 'expenses were'} split again.` : undefined })
-      onClose()
-    } catch (error) {
-      toast({ title: 'This was not saved', description: reason(error), variant: 'destructive' })
-      setSaving(false)
-    }
-  }
-  return (
-    <Dialog open onOpenChange={() => { if (!saving) onClose() }}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>{disabling ? 'Disable Member?' : 'Enable Member?'}</DialogTitle>
-          <DialogDescription>{disabling ? 'They are left out of new expenses. Everything so far stays, and you can enable them again at any time.' : 'They can be chosen in new expenses again.'}</DialogDescription>
-        </DialogHeader>
-        {!isSponsor(member) && <ExpensePicker title={disabling ? 'Also take out of earlier expenses?' : 'Also put back in earlier expenses?'} help="Only expenses that are split equally."
-          expenses={expenses} chosen={chosen} onChosen={setChosen} currency={trip.currency} people={now => disabling ? now - 1 : now + 1} />}
-        <DialogFooter>
-          <Button type="button" variant="outline" disabled={saving} onClick={onClose}>Cancel</Button>
-          <Button type="button" variant={disabling ? 'destructive' : 'default'} disabled={saving} onClick={() => { void save() }}>{saving ? 'Saving...' : disabling ? 'Disable' : 'Enable'}</Button>
-        </DialogFooter>
       </DialogContent>
     </Dialog>
   )
@@ -132,7 +86,7 @@ export function DeleteMemberDialog({ trip, member, onClose, onDeleted }: Props &
         <DialogHeader>
           <DialogTitle>Delete member</DialogTitle>
           <DialogDescription>{hasHistory
-            ? 'This member has financial history. Disable the member to keep existing expenses, payments and balances intact.'
+            ? 'This member has financial history. If they do not take part, choose Not taking part in their menu. Everything so far stays.'
             : 'This will permanently remove this member from the event.'}</DialogDescription>
         </DialogHeader>
         <DialogFooter>

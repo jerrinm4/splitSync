@@ -35,7 +35,7 @@ export function ShareDialog({ trip, children }: { trip: TripDetails; children: R
         <DialogHeader>
           <DialogTitle>Share event</DialogTitle>
           <DialogDescription>
-            Anyone with this link can view the expenses and member balances for <strong>{trip.name}</strong>. Receipt images are available only to the owner and admins. Your UPI payment link is managed separately.
+            Anyone with this link can view the expenses of <strong>{trip.name}</strong>{trip.share_show_split ? ' and what each person has to pay' : ', but not what each person has to pay'}. Receipt images are available only to the owner and admins. Your UPI payment link is managed separately.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-5">
@@ -52,6 +52,15 @@ export function ShareDialog({ trip, children }: { trip: TripDetails; children: R
           </div>
 
           {trip.share_enabled && trip.share_token && <>
+            {/* A server without this update does not know it yet, and then the page shows no split. */}
+            {trip.share_show_split !== undefined && <div className="flex items-center justify-between gap-4 rounded-xl border border-border p-4">
+              <div>
+                <Label htmlFor="share_show_split" className="font-semibold">Show the split</Label>
+                <p id="share-split-help" className="mt-0.5 text-sm text-muted-foreground">{trip.share_show_split ? "On: everyone's share shows too, and what they have to pay or get back." : 'Off: only the expenses show.'}</p>
+              </div>
+              <Switch id="share_show_split" checked={!!trip.share_show_split} aria-describedby="share-split-help" disabled={!canChange || updateTrip.isPending || !online}
+                onCheckedChange={share_show_split => { void change({ share_show_split }, 'Sharing was not updated') }} />
+            </div>}
             <div className="flex items-center gap-2">
               <Input aria-label="Share link" readOnly value={link} onFocus={event => event.target.select()} className="font-mono text-muted-foreground" />
               <Button className="shrink-0" onClick={async () => { if (await copyText(link, 'Copy this link to share:')) toast({ title: 'Link copied to clipboard' }) }}>Copy</Button>

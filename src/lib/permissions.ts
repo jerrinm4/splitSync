@@ -41,7 +41,7 @@ export const ACCESS_AREAS: AccessArea[] = [
   { label: 'People and groups', actions: [{ label: 'Add', key: 'members.add' }, { label: 'Edit', key: 'members.edit' }, { label: 'Delete', key: 'members.delete' }] },
   { label: 'Categories and budgets', actions: [{ label: 'Add', key: 'categories.add' }, { label: 'Edit', key: 'categories.edit' }, { label: 'Delete', key: 'categories.delete' }] },
   { label: 'Shared wallet', help: 'Give money is for buying things and for giving back. Add money also allows taking money back.', actions: [{ label: 'Add money', key: 'wallet.add' }, { label: 'Give money', key: 'wallet.withdraw' }] },
-  { label: 'Event settings', help: 'Name, type, note, rounding and estimates', actions: [{ label: 'Can change', key: 'settings' }] },
+  { label: 'Event settings', help: 'Name, type, note, rounding, estimates and closing the event', actions: [{ label: 'Can change', key: 'settings' }] },
   { label: 'Shared link and PIN', actions: [{ label: 'Can change', key: 'sharing' }] },
 ]
 
@@ -68,6 +68,8 @@ export function describeAccess(permissions: readonly string[]): string {
 
 export interface TripAccess {
   isOwner: boolean
+  /** The event is closed, so nobody can change an expense or sponsor money, whatever they are allowed to do. */
+  closed: boolean
   can: (permission: Permission) => boolean
   canEditExpense: (expense: Pick<Expense, 'created_by'>) => boolean
   canDeleteExpense: (expense: Pick<Expense, 'created_by'>) => boolean
@@ -77,15 +79,16 @@ export interface TripAccess {
  * What this person may change, used to decide which buttons to show. The database makes the real decision,
  * so when a saved copy does not say (it is from before permissions existed), the buttons are shown.
  */
-export function tripAccess(trip: Pick<TripDetails, 'owner_id' | 'trip_admins'> | null | undefined, userId: string | null): TripAccess {
+export function tripAccess(trip: Pick<TripDetails, 'owner_id' | 'trip_admins' | 'closed_at'> | null | undefined, userId: string | null): TripAccess {
   const isOwner = !!trip && !!userId && trip.owner_id === userId
   const own = trip?.trip_admins?.find(admin => admin.user_id === userId)
   const known = !!own?.permissions || (!!trip?.trip_admins && !own)
-  const can = (permission: Permission) => isOwner || !known || !!own?.permissions?.includes(permission)
+  const closed = !!trip?.closed_at
+  const can = (permission: Permission) => !(closed && permission.startsWith('expenses.')) && (isOwner || !known || !!own?.permissions?.includes(permission))
   const canChange = (action: 'edit' | 'delete', createdBy: string) =>
     can(`expenses.${action}`) || (createdBy === userId && can(`expenses.${action}_own`))
   return {
-    isOwner, can,
+    isOwner, closed, can,
     canEditExpense: expense => canChange('edit', expense.created_by),
     canDeleteExpense: expense => canChange('delete', expense.created_by),
   }

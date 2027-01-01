@@ -112,8 +112,8 @@ describe('the message about balances, at every step until all is settled', () =>
   it('counts wallet money that is theirs to keep as money they got back, so each line adds up', () => {
     // Anil put in ₹3,500 and was handed ₹1,000 of it again.
     expect(message(party, 'BALANCES', 'PER_HEAD', { detailed: true })).toContain('2. Anil - got back ₹1,000, settled ✅\n    • Paid ₹3,500, got back ₹1,000, amount per head ₹2,500\n')
-    expect(message(party, 'GETS_BACK', 'ACTUAL', { detailed: true })).toContain('1. Anil - ₹881 ✅\n    • Paid ₹3,500, got back ₹1,000, share ₹1,619\n')
-    expect(message(party, 'GOT_BACK', 'ACTUAL')).toContain('1. Anil - ₹1,000 ✅, ₹881 more to give\n')
+    expect(message(party, 'GETS_BACK', 'ACTUAL', { detailed: true })).toContain('1. Anil - ₹943 ✅\n    • Paid ₹3,500, got back ₹1,000, share ₹1,557\n')
+    expect(message(party, 'GOT_BACK', 'ACTUAL')).toContain('1. Anil - ₹1,000 ✅, ₹943 more to give\n')
   })
 
   it('says who has to return event money, and what is left after that, only when an admin wants it', () => {

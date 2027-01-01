@@ -12,7 +12,7 @@ import type { TripDetails, TripMember } from '@/types/trip'
 
 /** What one person paid with their own money, against what they should pay. Wallet money they were given is never part of it. */
 export function OwnMoney({ trip, member, wallet, position }: { trip: TripDetails; member: TripMember; wallet: PersonWallet; position: Position }) {
-  const { added, takenOut, own, inHand, putIn, share } = wallet
+  const { added, takenOut, own, inHand, putIn, costs, sponsored, share } = wallet
   const { needed, settle } = position
   const sponsor = isSponsor(member)
   const perHead = needed > share
@@ -32,11 +32,12 @@ export function OwnMoney({ trip, member, wallet, position }: { trip: TripDetails
             {rows.map(({ label, amount }) => <SumLine key={label} label={label} paise={amount} currency={trip.currency} signed />)}
             {sponsor ? <SumLine label="Gave" paise={sponsorGave(wallet)} currency={trip.currency} strong /> : <>
               <SumLine label="Paid" paise={putIn} currency={trip.currency} strong />
-              <SumLine label={perHead ? 'Amount per head' : 'Share of the costs'} paise={-needed} currency={trip.currency} signed />
+              <SumLine label={perHead ? 'Amount per head' : 'Share of the costs'} paise={perHead ? -needed : -costs} currency={trip.currency} signed />
+              {!perHead && sponsored > 0 && <SumLine label="Paid by sponsors" paise={sponsored} currency={trip.currency} signed />}
               <SumLine label={settle.pay > 0 ? 'Left to pay' : settle.back > 0 ? 'Paid extra' : 'Even'} paise={settle.pay || settle.back} currency={trip.currency} strong />
             </>}
           </dl>}
-      {perHead && share > 0 && <p className="text-xs text-muted-foreground">The share of the costs so far is <Money paise={share} currency={trip.currency} />.</p>}
+      {perHead && share > 0 && <p className="text-xs text-muted-foreground">The share of the costs so far is <Money paise={share} currency={trip.currency} />{sponsored > 0 && <>, after <Money paise={sponsored} currency={trip.currency} /> from sponsors</>}.</p>}
       {entries.length > 0 && <MoneyEntries label={`Own money of ${member.name}`} tripId={trip.id} currency={trip.currency} entries={entries} />}
     </section></Card>
   )

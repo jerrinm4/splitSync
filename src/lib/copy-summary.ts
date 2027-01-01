@@ -49,7 +49,7 @@ const SHOW_GIVEN = 'copy-show-given'
 export const lastGivenChoice = () => localStorage.getItem(SHOW_GIVEN) === 'yes'
 export const saveGivenChoice = (shown: boolean) => shown ? localStorage.setItem(SHOW_GIVEN, 'yes') : localStorage.removeItem(SHOW_GIVEN)
 
-type Event = Pick<TripDetails, 'currency' | 'rounding_mode' | 'expenses' | 'expense_categories' | 'fund_transactions' | 'cash_handovers' | 'trip_members' | 'trip_member_groups' | 'per_head_paise'>
+type Event = Pick<TripDetails, 'currency' | 'rounding_mode' | 'closed_at' | 'expenses' | 'expense_categories' | 'fund_transactions' | 'cash_handovers' | 'trip_members' | 'trip_member_groups' | 'per_head_paise'>
 type Person = Pick<TripMember, 'id' | 'name'>
 
 /** What each person has put in so far. Someone who paid only part of an expected amount is in both lists. */
@@ -138,7 +138,8 @@ const BALANCE_TITLE: Record<CopyBalances, string> = { OWES: '*ðŸš¨ Left To Pay ð
 /** With an amount per head there are two ways to look at a balance, so the message says which one it is. */
 function basisLine(event: Event, { view, wallets }: MoneyBoard, money: (amount: number) => string): string[] {
   if (!hasPerHead(event)) return []
-  if (view === 'ACTUAL') return ['By actual cost: everyone pays only their share']
+  const sponsored = Object.values(wallets).reduce((sum, wallet) => sum + wallet.sponsored, 0)
+  if (view === 'ACTUAL') return [`By actual cost: everyone pays only their share${sponsored > 0 ? `, and sponsors pay ${money(sponsored)}` : ''}`]
   const lines = collectionTotals(event, wallets).lines.filter(({ people }) => people > 0)
   return [`By amount per head: ${lines.map(({ name, amount }) => lines.length > 1 || name !== 'Everyone' ? `${name} ${money(amount)}` : money(amount)).join(', ')}`]
 }

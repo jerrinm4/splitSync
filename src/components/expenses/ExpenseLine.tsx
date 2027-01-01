@@ -47,7 +47,7 @@ export function ExpenseLine({ trip, expense, showDay = false, share }: ExpenseLi
           {estimated && <Badge variant="warning" className="shrink-0 px-1.5 py-0">Est.</Badge>}
         </span>
         <span className="mt-0.5 block text-xs text-muted-foreground">
-          {[showDay && shortDay(expense.expense_date), category?.name, paidBy, share === undefined && split !== people && together(`split by ${split} of ${people}`)].filter(Boolean).join(' · ')}
+          {[showDay && shortDay(expense.expense_date), category?.name, paidBy, share === undefined && split > 0 && split !== people && together(`split by ${split} of ${people}`)].filter(Boolean).join(' · ')}
         </span>
         {expense.pending && <PendingBadge show />}
       </span>
